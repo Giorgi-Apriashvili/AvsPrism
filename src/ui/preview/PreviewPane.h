@@ -34,16 +34,21 @@ public:
     void clearCompareFrame();
     void setCachedRanges(std::vector<engine::FrameRange> ranges);
     void setTelemetryText(const QString& text);
-    void refreshThemeIcons(const QColor& icon_color);
+    void applyTheme(AppTheme theme);
+    void focusPreview();
 
     void togglePlayback();
     void stopPlayback();
     void stepFrames(int delta);
+    void jumpToFrame(int frame);
 
 signals:
     void seekRequested(int frame);
     void userScrubbed(int frame);
     void playbackStateChanged(bool playing);
+    void focusEditorRequested();
+    void previewFocusChanged(bool focused);
+    void errorBannerClicked();
 
 private:
     VideoViewport* viewport_ = nullptr;

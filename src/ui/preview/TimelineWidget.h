@@ -2,6 +2,8 @@
 
 #include "engine/BookmarkManager.h"
 #include "engine/FrameCache.h"
+#include "ui/ThemeManager.h"
+#include "ui/preview/VideoViewport.h"
 
 #include <QWidget>
 
@@ -22,15 +24,18 @@ public:
     void setTrimRanges(std::vector<engine::TrimRange> trims);
     void setLoopRange(int start_frame, int end_frame);
     void clearLoopRange();
+    void applyTheme(AppTheme theme);
 
     [[nodiscard]] int currentFrame() const noexcept { return current_frame_; }
     [[nodiscard]] int totalFrames() const noexcept { return total_frames_; }
 
 signals:
     void seekRequested(int frame);
+    void keyActionRequested(avsprism::ui::PreviewKeyAction action);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -53,6 +58,7 @@ private:
     std::vector<engine::FrameRange> cached_ranges_;
     std::vector<int> bookmarks_;
     std::vector<engine::TrimRange> trims_;
+    AppTheme theme_ = AppTheme::Dark;
 };
 
 }  // namespace avsprism::ui

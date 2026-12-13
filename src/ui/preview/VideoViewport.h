@@ -2,14 +2,36 @@
 
 #include "avs/FrameBuffer.h"
 #include "render/D3D11VideoRenderer.h"
+#include "ui/ThemeManager.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QPointF>
 #include <QWidget>
 
+#include <cstdint>
 #include <memory>
 
 namespace avsprism::ui {
+
+enum class PreviewKeyAction : std::uint8_t {
+    TogglePlay = 0,
+    StepPrevFrame,
+    StepNextFrame,
+    StepPrevSecond,
+    StepNextSecond,
+    StepPrev100,
+    StepNext100,
+    StepPrev50,
+    StepNext50,
+    JumpFirstFrame,
+    JumpLastFrame,
+    ZoomIn,
+    ZoomOut,
+    Zoom100,
+    ZoomFit,
+    FocusEditor,
+};
 
 class VideoViewport final : public QWidget {
     Q_OBJECT
@@ -19,6 +41,7 @@ public:
     ~VideoViewport() override;
 
     void setPrimaryFrame(std::shared_ptr<const avs::FrameBuffer> frame);
+    void clearPrimaryFrame();
     void setCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame);
     void clearCompareFrame();
 
@@ -30,8 +53,13 @@ public:
 
     void setFitToWindow();
     void setZoomPercent(double percent);
+    void zoomByFactor(double factor);
     void showErrorBanner(const QString& message);
     void clearErrorBanner();
+
+    void focusPreview();
+    [[nodiscard]] bool hasPreviewFocus() const noexcept;
+    void applyTheme(AppTheme theme);
 
 signals:
     void zoomChanged(double percent, bool fit_mode);
@@ -39,17 +67,21 @@ signals:
     void pixelHovered(int x, int y, const avsprism::avs::PixelSample& sample,
                       const avsprism::avs::PixelFormatInfo& format);
     void pixelHoverLeft();
-
-protected:
-    void resizeEvent(QResizeEvent* event) override;
+    void keyActionRequested(avsprism::ui::PreviewKeyAction action);
+    void focusChanged(bool focused);
+    void errorBannerClicked();
 
 private:
     class NativeD3DCanvas;
 
-    void positionOverlay();
+    void updateFocusIndicator(bool focused);
 
+    QWidget* focus_bar_ = nullptr;
+    QFrame* error_strip_ = nullptr;
+    QLabel* error_label_ = nullptr;
     NativeD3DCanvas* canvas_ = nullptr;
-    QLabel* error_banner_ = nullptr;
+    AppTheme theme_ = AppTheme::Dark;
+    bool focused_ = false;
 };
 
 }  // namespace avsprism::ui

@@ -1,9 +1,10 @@
 #include "ui/preview/PreviewPane.h"
 
-#include <QAction>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace avsprism::ui {
 
@@ -34,17 +35,34 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     playback_timer_->setTimerType(Qt::PreciseTimer);
     playback_timer_->setInterval(4);
 
-    // Viewport-scoped shortcuts so Space/Arrows never hijack editor typing
-    auto add_key = [this](const QKeySequence& seq, auto&& fn) {
-        auto* act = new QAction(this);
-        act->setShortcut(seq);
-        act->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-        connect(act, &QAction::triggered, this, std::forward<decltype(fn)>(fn));
-        addAction(act);
+    auto handlePreviewKey = [this](PreviewKeyAction act) {
+        const int fps_step = std::max(1, static_cast<int>(std::lround(playback_.nominalFps())));
+        switch (act) {
+            case PreviewKeyAction::TogglePlay: togglePlayback(); break;
+            case PreviewKeyAction::StepPrevFrame: stepFrames(-1); break;
+            case PreviewKeyAction::StepNextFrame: stepFrames(1); break;
+            case PreviewKeyAction::StepPrevSecond: stepFrames(-fps_step); break;
+            case PreviewKeyAction::StepNextSecond: stepFrames(fps_step); break;
+            case PreviewKeyAction::StepPrev50: stepFrames(-50); break;
+            case PreviewKeyAction::StepNext50: stepFrames(50); break;
+            case PreviewKeyAction::StepPrev100: stepFrames(-100); break;
+            case PreviewKeyAction::StepNext100: stepFrames(100); break;
+            case PreviewKeyAction::JumpFirstFrame: jumpToFrame(0); break;
+            case PreviewKeyAction::JumpLastFrame:
+                jumpToFrame(std::max(0, timeline_->totalFrames() - 1));
+                break;
+            case PreviewKeyAction::ZoomIn: viewport_->zoomByFactor(1.25); break;
+            case PreviewKeyAction::ZoomOut: viewport_->zoomByFactor(1.0 / 1.25); break;
+            case PreviewKeyAction::Zoom100: viewport_->setZoomPercent(100.0); break;
+            case PreviewKeyAction::ZoomFit: viewport_->setFitToWindow(); break;
+            case PreviewKeyAction::FocusEditor: emit focusEditorRequested(); break;
+        }
     };
-    add_key(QKeySequence(Qt::Key_Space), [this]() { togglePlayback(); });
-    add_key(QKeySequence(Qt::Key_Left), [this]() { stepFrames(-1); });
-    add_key(QKeySequence(Qt::Key_Right), [this]() { stepFrames(1); });
+
+    connect(viewport_, &VideoViewport::keyActionRequested, this, handlePreviewKey);
+    connect(timeline_, &TimelineWidget::keyActionRequested, this, handlePreviewKey);
+    connect(viewport_, &VideoViewport::focusChanged, this, &PreviewPane::previewFocusChanged);
+    connect(viewport_, &VideoViewport::errorBannerClicked, this, &PreviewPane::errorBannerClicked);
 
     connect(timeline_, &TimelineWidget::seekRequested, this, [this](int frame) {
         playback_.setCurrentFrame(frame);
@@ -113,9 +131,7 @@ void PreviewPane::presentCompareFrame(std::shared_ptr<const avs::FrameBuffer> fr
     viewport_->setCompareFrame(std::move(frame));
 }
 
-void PreviewPane::clearCompareFrame() {
-    viewport_->clearCompareFrame();
-}
+void PreviewPane::clearCompareFrame() { viewport_->clearCompareFrame(); }
 
 void PreviewPane::setCachedRanges(std::vector<engine::FrameRange> ranges) {
     timeline_->setCachedRanges(std::move(ranges));
@@ -125,8 +141,15 @@ void PreviewPane::setTelemetryText(const QString& text) {
     transport_->setTelemetryText(text);
 }
 
-void PreviewPane::refreshThemeIcons(const QColor& icon_color) {
-    transport_->refreshIcons(icon_color);
+void PreviewPane::applyTheme(AppTheme theme) {
+    const auto c = ThemeManager::colors(theme);
+    viewport_->applyTheme(theme);
+    timeline_->applyTheme(theme);
+    transport_->refreshIcons(c.text_primary);
+}
+
+void PreviewPane::focusPreview() {
+    viewport_->focusPreview();
 }
 
 void PreviewPane::togglePlayback() {
@@ -158,10 +181,16 @@ void PreviewPane::stepFrames(int delta) {
     if (playback_.state() == engine::PlaybackState::Playing) {
         togglePlayback();
     }
-    playback_.setCurrentFrame(timeline_->currentFrame() + delta);
-    const int clamped = playback_.currentFrame();
+    jumpToFrame(timeline_->currentFrame() + delta);
+}
+
+void PreviewPane::jumpToFrame(int frame) {
+    const int max_f = std::max(0, timeline_->totalFrames() - 1);
+    const int clamped = std::clamp(frame, 0, max_f);
+    playback_.setCurrentFrame(clamped);
     timeline_->setCurrentFrame(clamped);
     transport_->setCurrentFrame(clamped);
+    emit userScrubbed(clamped);
     emit seekRequested(clamped);
 }
 

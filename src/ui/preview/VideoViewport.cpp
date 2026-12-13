@@ -1,14 +1,71 @@
 #include "ui/preview/VideoViewport.h"
 
+#include <QFocusEvent>
+#include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QResizeEvent>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace avsprism::ui {
+
+namespace {
+
+std::optional<PreviewKeyAction> mapPreviewKey(const QKeyEvent* e) noexcept {
+    const auto mods = e->modifiers();
+    const bool ctrl = (mods & Qt::ControlModifier) != 0;
+    const bool shift = (mods & Qt::ShiftModifier) != 0;
+    const bool alt = (mods & Qt::AltModifier) != 0;
+    if (alt) {
+        return std::nullopt;
+    }
+    switch (e->key()) {
+        case Qt::Key_Space:
+            if (!ctrl && !shift) return PreviewKeyAction::TogglePlay;
+            break;
+        case Qt::Key_Left:
+            if (ctrl) return PreviewKeyAction::StepPrev100;
+            if (shift) return PreviewKeyAction::StepPrevSecond;
+            return PreviewKeyAction::StepPrevFrame;
+        case Qt::Key_Right:
+            if (ctrl) return PreviewKeyAction::StepNext100;
+            if (shift) return PreviewKeyAction::StepNextSecond;
+            return PreviewKeyAction::StepNextFrame;
+        case Qt::Key_Home: return PreviewKeyAction::JumpFirstFrame;
+        case Qt::Key_End: return PreviewKeyAction::JumpLastFrame;
+        case Qt::Key_PageUp: return PreviewKeyAction::StepPrev50;
+        case Qt::Key_PageDown: return PreviewKeyAction::StepNext50;
+        case Qt::Key_Plus:
+        case Qt::Key_Equal:
+            if (!ctrl) return PreviewKeyAction::ZoomIn;
+            break;
+        case Qt::Key_Minus:
+            if (!ctrl) return PreviewKeyAction::ZoomOut;
+            break;
+        case Qt::Key_0:
+            if (!ctrl) return PreviewKeyAction::Zoom100;
+            break;
+        case Qt::Key_F:
+            if (!ctrl) return PreviewKeyAction::ZoomFit;
+            break;
+        case Qt::Key_Escape:
+        case Qt::Key_F6:
+            return PreviewKeyAction::FocusEditor;
+        default: break;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
 
 class VideoViewport::NativeD3DCanvas final : public QWidget {
 public:
@@ -20,6 +77,7 @@ public:
         setAttribute(Qt::WA_OpaquePaintEvent, true);
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
+        setMinimumHeight(140);
     }
 
     QPaintEngine* paintEngine() const override { return nullptr; }
@@ -28,6 +86,13 @@ public:
         primary_frame_ = std::move(frame);
         if (primary_frame_ && attached_) {
             (void)renderer_.uploadPrimaryFrame(*primary_frame_);
+            presentNow();
+        }
+    }
+
+    void clearPrimaryFrame() {
+        primary_frame_.reset();
+        if (attached_) {
             presentNow();
         }
     }
@@ -76,6 +141,25 @@ public:
 
     [[nodiscard]] render::D3D11VideoRenderer* renderer() noexcept { return &renderer_; }
 
+    void focusNative() {
+        setFocus(Qt::MouseFocusReason);
+#ifdef _WIN32
+        if (auto* h = reinterpret_cast<HWND>(winId())) {
+            SetFocus(h);
+        }
+#endif
+    }
+
+    void zoomByFactor(double factor) {
+        auto st = renderer_.viewportState();
+        const float cur_zoom = effectiveZoom();
+        st.fit_to_window = false;
+        st.zoom = std::clamp(static_cast<float>(cur_zoom * factor), 0.1f, 32.0f);
+        renderer_.setViewportState(st);
+        presentNow();
+        emit owner_->zoomChanged(static_cast<double>(st.zoom) * 100.0, false);
+    }
+
     void presentNow() {
         if (!attached_) {
             ensureAttached();
@@ -104,23 +188,36 @@ protected:
 
     void paintEvent(QPaintEvent*) override { presentNow(); }
 
+    void focusInEvent(QFocusEvent* event) override {
+        QWidget::focusInEvent(event);
+        owner_->updateFocusIndicator(true);
+    }
+
+    void focusOutEvent(QFocusEvent* event) override {
+        QWidget::focusOutEvent(event);
+        owner_->updateFocusIndicator(false);
+    }
+
+    void keyPressEvent(QKeyEvent* event) override {
+        if (const auto act = mapPreviewKey(event); act.has_value()) {
+            emit owner_->keyActionRequested(*act);
+            event->accept();
+            return;
+        }
+        QWidget::keyPressEvent(event);
+    }
+
     void wheelEvent(QWheelEvent* event) override {
         const double delta = event->angleDelta().y();
         if (std::abs(delta) < 1.0) {
             return;
         }
-        auto st = renderer_.viewportState();
-        const float cur_zoom = effectiveZoom();
-        const float factor = (delta > 0.0) ? 1.15f : (1.0f / 1.15f);
-        st.fit_to_window = false;
-        st.zoom = std::clamp(cur_zoom * factor, 0.1f, 32.0f);
-        renderer_.setViewportState(st);
-        presentNow();
-        emit owner_->zoomChanged(static_cast<double>(st.zoom) * 100.0, false);
+        zoomByFactor(delta > 0.0 ? 1.15 : (1.0 / 1.15));
         event->accept();
     }
 
     void mousePressEvent(QMouseEvent* event) override {
+        focusNative();
         const auto& st = renderer_.viewportState();
         if (event->button() == Qt::LeftButton &&
             st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
@@ -136,6 +233,7 @@ protected:
             last_drag_pos_ = event->position();
             setCursor(Qt::ClosedHandCursor);
         }
+        QWidget::mousePressEvent(event);
     }
 
     void mouseMoveEvent(QMouseEvent* event) override {
@@ -260,15 +358,38 @@ VideoViewport::VideoViewport(std::shared_ptr<render::D3D11Device> device, QWidge
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    canvas_ = new NativeD3DCanvas(this, std::move(device));
-    layout->addWidget(canvas_);
+    // Subtle 2px top focus indicator bar (glows cyan when Video Preview owns keyboard focus)
+    focus_bar_ = new QWidget(this);
+    focus_bar_->setFixedHeight(2);
+    layout->addWidget(focus_bar_);
 
-    error_banner_ = new QLabel(this);
-    error_banner_->setWordWrap(true);
-    error_banner_->setVisible(false);
-    error_banner_->setStyleSheet(QStringLiteral(
-        "background: rgba(185, 28, 28, 232); color: #FFF5F5; "
-        "border: 1px solid #F87171; border-radius: 6px; padding: 8px 12px; font-weight: 500;"));
+    // Dedicated layout-managed error strip above the D3D11 HWND so DXGI never clips it
+    error_strip_ = new QFrame(this);
+    error_strip_->setObjectName(QStringLiteral("ErrorStrip"));
+    auto* err_lay = new QHBoxLayout(error_strip_);
+    err_lay->setContentsMargins(12, 6, 8, 6);
+    err_lay->setSpacing(8);
+
+    error_label_ = new QLabel(error_strip_);
+    error_label_->setWordWrap(true);
+    error_label_->setStyleSheet(QStringLiteral("color: #FFF5F5; font-weight: 500;"));
+    err_lay->addWidget(error_label_, 1);
+
+    auto* jump_btn = new QToolButton(error_strip_);
+    jump_btn->setProperty("compact", true);
+    jump_btn->setText(QStringLiteral("Go to Error"));
+    jump_btn->setStyleSheet(QStringLiteral(
+        "background: rgba(255,255,255,0.16); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.3);"));
+    connect(jump_btn, &QToolButton::clicked, this, &VideoViewport::errorBannerClicked);
+    err_lay->addWidget(jump_btn);
+
+    error_strip_->hide();
+    layout->addWidget(error_strip_);
+
+    canvas_ = new NativeD3DCanvas(this, std::move(device));
+    layout->addWidget(canvas_, 1);
+
+    applyTheme(AppTheme::Dark);
 }
 
 VideoViewport::~VideoViewport() = default;
@@ -277,33 +398,24 @@ void VideoViewport::setPrimaryFrame(std::shared_ptr<const avs::FrameBuffer> fram
     canvas_->setPrimaryFrame(std::move(frame));
 }
 
+void VideoViewport::clearPrimaryFrame() {
+    canvas_->clearPrimaryFrame();
+}
+
 void VideoViewport::setCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame) {
     canvas_->setCompareFrame(std::move(frame));
 }
 
-void VideoViewport::clearCompareFrame() {
-    canvas_->clearCompareFrame();
-}
-
+void VideoViewport::clearCompareFrame() { canvas_->clearCompareFrame(); }
 void VideoViewport::setViewportState(const render::ViewportState& state) {
     canvas_->setViewportState(state);
 }
-
 const render::ViewportState& VideoViewport::viewportState() const noexcept {
     return canvas_->viewportState();
 }
-
-float VideoViewport::effectiveZoom() const noexcept {
-    return canvas_->effectiveZoom();
-}
-
-bool VideoViewport::isHdrOutputActive() const noexcept {
-    return canvas_->isHdrOutputActive();
-}
-
-render::D3D11VideoRenderer* VideoViewport::renderer() noexcept {
-    return canvas_->renderer();
-}
+float VideoViewport::effectiveZoom() const noexcept { return canvas_->effectiveZoom(); }
+bool VideoViewport::isHdrOutputActive() const noexcept { return canvas_->isHdrOutputActive(); }
+render::D3D11VideoRenderer* VideoViewport::renderer() noexcept { return canvas_->renderer(); }
 
 void VideoViewport::setFitToWindow() {
     auto st = canvas_->viewportState();
@@ -322,31 +434,38 @@ void VideoViewport::setZoomPercent(double percent) {
     emit zoomChanged(static_cast<double>(st.zoom) * 100.0, false);
 }
 
+void VideoViewport::zoomByFactor(double factor) {
+    canvas_->zoomByFactor(factor);
+}
+
 void VideoViewport::showErrorBanner(const QString& message) {
-    error_banner_->setText(message);
-    error_banner_->setVisible(true);
-    error_banner_->raise();
-    positionOverlay();
+    error_label_->setText(message);
+    error_strip_->show();
 }
 
 void VideoViewport::clearErrorBanner() {
-    error_banner_->setVisible(false);
+    error_strip_->hide();
 }
 
-void VideoViewport::resizeEvent(QResizeEvent* event) {
-    QWidget::resizeEvent(event);
-    positionOverlay();
+void VideoViewport::focusPreview() {
+    canvas_->focusNative();
 }
 
-void VideoViewport::positionOverlay() {
-    if (!error_banner_ || !error_banner_->isVisible()) {
-        return;
-    }
-    const int margin = 12;
-    const int w = std::max(100, width() - margin * 2);
-    error_banner_->setFixedWidth(w);
-    error_banner_->adjustSize();
-    error_banner_->move(margin, margin);
+bool VideoViewport::hasPreviewFocus() const noexcept {
+    return focused_;
+}
+
+void VideoViewport::applyTheme(AppTheme theme) {
+    theme_ = theme;
+    updateFocusIndicator(focused_);
+}
+
+void VideoViewport::updateFocusIndicator(bool focused) {
+    focused_ = focused;
+    const auto c = ThemeManager::colors(theme_);
+    focus_bar_->setStyleSheet(QStringLiteral("background: %1;")
+                                  .arg(focused ? c.accent.name() : QStringLiteral("transparent")));
+    emit focusChanged(focused);
 }
 
 }  // namespace avsprism::ui

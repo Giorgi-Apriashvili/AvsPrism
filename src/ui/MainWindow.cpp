@@ -724,7 +724,7 @@ void MainWindow::applyTheme(AppTheme theme) {
         ThemeManager::apply(*app, theme_);
     }
     applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
-    preview_->refreshThemeIcons(ThemeManager::colors(theme_).text_primary);
+    preview_->applyTheme(theme_);
     editor_->applyTheme(theme_);
 }
 

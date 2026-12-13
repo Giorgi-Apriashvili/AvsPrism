@@ -1,5 +1,6 @@
 #include "ui/preview/TimelineWidget.h"
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -12,8 +13,9 @@
 namespace avsprism::ui {
 
 TimelineWidget::TimelineWidget(QWidget* parent) : QWidget(parent) {
-    setFixedHeight(36);
+    setFixedHeight(34);
     setMouseTracking(true);
+    setFocusPolicy(Qt::ClickFocus);
     setCursor(Qt::PointingHandCursor);
 }
 
@@ -58,6 +60,11 @@ void TimelineWidget::clearLoopRange() {
     update();
 }
 
+void TimelineWidget::applyTheme(AppTheme theme) {
+    theme_ = theme;
+    update();
+}
+
 QRectF TimelineWidget::trackRect() const noexcept {
     constexpr double kPadX = 14.0;
     constexpr double kTrackH = 8.0;
@@ -87,11 +94,14 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
 
+    const auto c = ThemeManager::colors(theme_);
+    p.fillRect(rect(), c.rail_bg);
+
     const QRectF tr = trackRect();
 
     // Base track groove
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0x25, 0x2A, 0x36));
+    p.setBrush(c.control_bg);
     p.drawRoundedRect(tr, 4.0, 4.0);
 
     if (total_frames_ <= 0) {
@@ -99,7 +109,9 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
     }
 
     // Cached-frame map rendered directly on the lower strip of the track (emerald green)
-    p.setBrush(QColor(0x2E, 0xCC, 0x71, 200));
+    QColor cache_col = c.cache_bar;
+    cache_col.setAlpha(210);
+    p.setBrush(cache_col);
     for (const auto& range : cached_ranges_) {
         const double x0 = frameToX(range.start);
         const double x1 = frameToX(range.end);
@@ -107,8 +119,10 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
         p.drawRoundedRect(QRectF(x0, tr.bottom() - 3.0, seg_w, 3.0), 1.5, 1.5);
     }
 
-    // Trim selection ranges rendered on the upper track strip (violet)
-    p.setBrush(QColor(0xA7, 0x8B, 0xFA, 210));
+    // Trim selection ranges rendered on the upper track strip (indigo/violet)
+    QColor trim_col = c.secondary_accent;
+    trim_col.setAlpha(220);
+    p.setBrush(trim_col);
     for (const auto& t : trims_) {
         const double x0 = frameToX(t.start_frame);
         const double x1 = frameToX(t.end_frame);
@@ -120,18 +134,22 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
     if (has_loop_) {
         const double lx0 = frameToX(loop_start_);
         const double lx1 = frameToX(loop_end_);
-        p.setBrush(QColor(0x4C, 0xC2, 0xFF, 60));
+        QColor loop_col = c.accent;
+        loop_col.setAlpha(60);
+        p.setBrush(loop_col);
         p.drawRect(QRectF(lx0, tr.top() - 3.0, std::max(2.0, lx1 - lx0), tr.height() + 6.0));
     }
 
     // Accent progress up to playhead
     const double head_x = frameToX(current_frame_);
-    p.setBrush(QColor(0x4C, 0xC2, 0xFF, 180));
+    QColor prog_col = c.accent;
+    prog_col.setAlpha(200);
+    p.setBrush(prog_col);
     p.drawRoundedRect(QRectF(tr.left(), tr.top(), std::max(0.0, head_x - tr.left()), 4.0), 2.0,
                       2.0);
 
-    // Bookmark ticks
-    p.setBrush(QColor(0xFB, 0xBF, 0x24));
+    // Bookmark diamonds
+    p.setBrush(c.warning);
     for (int bm : bookmarks_) {
         const double bx = frameToX(bm);
         QPolygonF diamond;
@@ -140,18 +158,51 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
         p.drawPolygon(diamond);
     }
 
-    // Hover hairline
+    // Theme-aware hover hairline
     if (hover_frame_ >= 0 && !scrubbing_) {
         const double hx = frameToX(hover_frame_);
-        p.setPen(QPen(QColor(0xFF, 0xFF, 0xFF, 90), 1.0));
+        QColor hover_col = c.text_primary;
+        hover_col.setAlpha(95);
+        p.setPen(QPen(hover_col, 1.0));
         p.drawLine(QPointF(hx, tr.top() - 4.0), QPointF(hx, tr.bottom() + 4.0));
     }
 
     // Playhead knob
     const double cy = tr.center().y();
-    p.setPen(QPen(QColor(0x0B, 0x0E, 0x14), 2.0));
-    p.setBrush(QColor(0x4C, 0xC2, 0xFF));
-    p.drawEllipse(QPointF(head_x, cy), 7.0, 7.0);
+    p.setPen(QPen(c.window_bg, 2.0));
+    p.setBrush(c.accent);
+    p.drawEllipse(QPointF(head_x, cy), 6.5, 6.5);
+}
+
+void TimelineWidget::keyPressEvent(QKeyEvent* event) {
+    const auto mods = event->modifiers();
+    const bool ctrl = (mods & Qt::ControlModifier) != 0;
+    const bool shift = (mods & Qt::ShiftModifier) != 0;
+    if ((mods & Qt::AltModifier) == 0) {
+        switch (event->key()) {
+            case Qt::Key_Space: emit keyActionRequested(PreviewKeyAction::TogglePlay); return;
+            case Qt::Key_Left:
+                emit keyActionRequested(ctrl ? PreviewKeyAction::StepPrev100
+                                             : (shift ? PreviewKeyAction::StepPrevSecond
+                                                      : PreviewKeyAction::StepPrevFrame));
+                return;
+            case Qt::Key_Right:
+                emit keyActionRequested(ctrl ? PreviewKeyAction::StepNext100
+                                             : (shift ? PreviewKeyAction::StepNextSecond
+                                                      : PreviewKeyAction::StepNextFrame));
+                return;
+            case Qt::Key_Home: emit keyActionRequested(PreviewKeyAction::JumpFirstFrame); return;
+            case Qt::Key_End: emit keyActionRequested(PreviewKeyAction::JumpLastFrame); return;
+            case Qt::Key_PageUp: emit keyActionRequested(PreviewKeyAction::StepPrev50); return;
+            case Qt::Key_PageDown: emit keyActionRequested(PreviewKeyAction::StepNext50); return;
+            case Qt::Key_F6:
+            case Qt::Key_Escape:
+                emit keyActionRequested(PreviewKeyAction::FocusEditor);
+                return;
+            default: break;
+        }
+    }
+    QWidget::keyPressEvent(event);
 }
 
 void TimelineWidget::mousePressEvent(QMouseEvent* event) {
