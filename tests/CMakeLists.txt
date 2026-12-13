@@ -17,6 +17,7 @@ add_executable(avsprism_tests
     engine/playback_test.cpp
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp
+    engine/session_store_test.cpp
     engine/session_test.cpp
     engine/slider_parser_test.cpp
     engine/thread_pool_test.cpp
@@ -24,6 +25,7 @@ add_executable(avsprism_tests
     render/d3d11_renderer_test.cpp
     render/frame_export_test.cpp
     render/gpu_scopes_test.cpp
+    scripting/cli_runner_test.cpp
     scripting/lua_macro_test.cpp
 )
 

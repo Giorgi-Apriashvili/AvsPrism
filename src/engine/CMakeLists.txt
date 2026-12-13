@@ -20,6 +20,8 @@ add_library(avsprism_engine STATIC
     PlaybackController.cpp
     ScriptAnalyzer.h
     ScriptAnalyzer.cpp
+    SessionStore.h
+    SessionStore.cpp
     SliderParser.h
     SliderParser.cpp
     ThreadPool.h
