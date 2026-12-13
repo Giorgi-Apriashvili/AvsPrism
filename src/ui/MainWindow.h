@@ -1,15 +1,19 @@
 #pragma once
 
 #include "avs/AvsLibrary.h"
+#include "engine/AutocompleteEngine.h"
+#include "engine/FunctionDocs.h"
+#include "engine/ThreadPool.h"
 #include "render/D3D11Device.h"
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
+#include "ui/editor/EditorPane.h"
+#include "ui/panels/DiagnosticsPanel.h"
 #include "ui/preview/PreviewPane.h"
 
 #include <QDockWidget>
 #include <QLabel>
 #include <QMainWindow>
-#include <QPlainTextEdit>
 #include <QTabBar>
 #include <QTimer>
 
@@ -23,9 +27,12 @@ class MainWindow final : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
-    ~MainWindow() override = default;
+    ~MainWindow() override;
 
     void openScriptFile(const std::filesystem::path& path);
+
+signals:
+    void catalogUpdated();
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -43,6 +50,10 @@ private:
     void saveActiveTab(bool save_as);
     void reloadActiveTab();
     void applyTheme(AppTheme theme);
+    void rescanPluginCatalogAsync();
+    void requestFilterGraphAsync(int mode);
+    void openPluginManagerDialog();
+    void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
 
@@ -53,17 +64,23 @@ private:
 
     std::shared_ptr<avs::AvsLibrary> avs_lib_;
     std::shared_ptr<render::D3D11Device> d3d_device_;
+    engine::AutocompleteEngine autocomplete_;
+    engine::FunctionDocs function_docs_;
+    engine::ThreadPool bg_pool_{2};
     TabManager* tabs_ = nullptr;
 
     QTabBar* tab_bar_ = nullptr;
     PreviewPane* preview_ = nullptr;
     QDockWidget* editor_dock_ = nullptr;
-    QPlainTextEdit* editor_ = nullptr;
+    EditorPane* editor_ = nullptr;
+    QDockWidget* diagnostics_dock_ = nullptr;
+    DiagnosticsPanel* diagnostics_ = nullptr;
     QTimer* debounce_timer_ = nullptr;
 
     QLabel* status_avs_ = nullptr;
     QLabel* status_gpu_ = nullptr;
     QLabel* status_clip_ = nullptr;
+    QLabel* status_cursor_ = nullptr;
     QLabel* status_pixel_ = nullptr;
 };
 

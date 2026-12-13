@@ -23,7 +23,7 @@ struct ScriptTab {
     int current_frame = 0;
 
     std::shared_ptr<engine::FrameCache> cache;
-    std::unique_ptr<engine::FrameScheduler> scheduler;
+    std::shared_ptr<engine::FrameScheduler> scheduler;
     std::optional<avs::ClipInfo> clip_info;
     std::shared_ptr<const avs::FrameBuffer> last_frame;
     std::optional<avs::ScriptError> last_error;
@@ -53,6 +53,10 @@ public:
 
     void compileTab(int index, const QString& script_text);
     void seekActive(int frame);
+    void addAutoloadDir(std::filesystem::path dir);
+    [[nodiscard]] const std::vector<std::filesystem::path>& autoloadDirs() const noexcept {
+        return autoload_dirs_;
+    }
 
 signals:
     void tabCompiled(int tab_id, const avsprism::engine::CompileOutcome& outcome);
@@ -65,6 +69,7 @@ private:
     [[nodiscard]] ScriptTab* findById(int tab_id) noexcept;
 
     std::shared_ptr<avs::AvsLibrary> library_;
+    std::vector<std::filesystem::path> autoload_dirs_;
     std::vector<std::unique_ptr<ScriptTab>> tabs_;
     int next_tab_id_ = 1;
     int active_index_ = -1;

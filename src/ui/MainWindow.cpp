@@ -1,15 +1,18 @@
 #include "ui/MainWindow.h"
+#include "avs/AvsEnvironment.h"
+#include "avs/PluginCatalog.h"
 #include "ui/Win11Dwm.h"
+#include "ui/panels/PluginManagerDialog.h"
 #include "version.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QFileDialog>
-#include <QFont>
 #include <QHBoxLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QToolButton>
@@ -46,21 +49,28 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         d3d_device_ = *dev;
     }
 
+    function_docs_.loadCoreDefaults();
     tabs_ = new TabManager(avs_lib_, this);
     debounce_timer_ = new QTimer(this);
     debounce_timer_->setSingleShot(true);
     debounce_timer_->setInterval(350);
 
-    buildMenus();
     buildLayout();
+    buildMenus();
     connectSignals();
 
     if (!avs_lib_) {
         preview_->viewport()->showErrorBanner(QStringLiteral(
             "AviSynth.dll not found. Install 64-bit AviSynth+ or set path in Settings."));
+    } else {
+        rescanPluginCatalogAsync();
     }
 
     newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
+}
+
+MainWindow::~MainWindow() {
+    bg_pool_.shutdown();
 }
 
 void MainWindow::showEvent(QShowEvent* event) {
@@ -95,6 +105,18 @@ void MainWindow::buildMenus() {
     connect(act_auto, &QAction::toggled, this, [this](bool on) { auto_reload_ = on; });
     connect(act_quit, &QAction::triggered, this, &QWidget::close);
 
+    auto* edit_menu = menuBar()->addMenu(QStringLiteral("&Edit"));
+    auto* act_find = edit_menu->addAction(QStringLiteral("&Find..."), QKeySequence::Find);
+    auto* act_replace = edit_menu->addAction(QStringLiteral("&Replace..."), QKeySequence::Replace);
+    auto* act_comment = edit_menu->addAction(QStringLiteral("Toggle Line &Comment"),
+                                             QKeySequence(Qt::CTRL | Qt::Key_Slash));
+    auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
+                                              QKeySequence(Qt::CTRL | Qt::Key_Space));
+    connect(act_find, &QAction::triggered, this, [this]() { editor_->openFindBar(false); });
+    connect(act_replace, &QAction::triggered, this, [this]() { editor_->openFindBar(true); });
+    connect(act_comment, &QAction::triggered, this, [this]() { editor_->toggleComment(); });
+    connect(act_complete, &QAction::triggered, this, [this]() { editor_->triggerCompletion(); });
+
     auto* play_menu = menuBar()->addMenu(QStringLiteral("&Playback"));
     auto* act_play =
         play_menu->addAction(QStringLiteral("Play / Pause"), QKeySequence(Qt::CTRL | Qt::Key_P));
@@ -127,6 +149,9 @@ void MainWindow::buildMenus() {
     auto* act_alpha = view_menu->addAction(QStringLiteral("Alpha Checkerboard"));
     act_alpha->setCheckable(true);
     view_menu->addSeparator();
+    view_menu->addAction(editor_dock_->toggleViewAction());
+    view_menu->addAction(diagnostics_dock_->toggleViewAction());
+    view_menu->addSeparator();
     auto* act_theme = view_menu->addAction(QStringLiteral("Toggle Dark / Light Theme"));
 
     connect(act_fit, &QAction::triggered, this, [this]() { preview_->viewport()->setFitToWindow(); });
@@ -158,6 +183,17 @@ void MainWindow::buildMenus() {
     connect(act_clr, &QAction::triggered, this, [this]() {
         tabs_->setCompareIndex(-1);
         preview_->clearCompareFrame();
+    });
+
+    auto* tools_menu = menuBar()->addMenu(QStringLiteral("&Tools"));
+    auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
+    auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
+    auto* act_graph = tools_menu->addAction(QStringLiteral("Dump &Filter Graph"));
+    connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
+    connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
+    connect(act_graph, &QAction::triggered, this, [this]() {
+        diagnostics_dock_->show();
+        requestFilterGraphAsync(0);
     });
 }
 
@@ -196,34 +232,36 @@ void MainWindow::buildLayout() {
     editor_dock_ = new QDockWidget(QStringLiteral("Script Editor"), this);
     editor_dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea |
                                   Qt::BottomDockWidgetArea);
-    editor_ = new QPlainTextEdit(editor_dock_);
-    QFont mono(QStringLiteral("Cascadia Code"), 10);
-    mono.setStyleHint(QFont::Monospace);
-    editor_->setFont(mono);
-    editor_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    editor_ = new EditorPane(editor_dock_);
+    editor_->setAutocompleteEngine(&autocomplete_);
+    editor_->setFunctionDocs(&function_docs_);
+    editor_->applyTheme(theme_);
     editor_dock_->setWidget(editor_);
     addDockWidget(Qt::LeftDockWidgetArea, editor_dock_);
-    resizeDocks({editor_dock_}, {480}, Qt::Horizontal);
+    resizeDocks({editor_dock_}, {500}, Qt::Horizontal);
+
+    diagnostics_dock_ = new QDockWidget(QStringLiteral("Diagnostics & Filter Graph"), this);
+    diagnostics_dock_->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::RightDockWidgetArea |
+                                       Qt::LeftDockWidgetArea);
+    diagnostics_ = new DiagnosticsPanel(diagnostics_dock_);
+    diagnostics_dock_->setWidget(diagnostics_);
+    addDockWidget(Qt::BottomDockWidgetArea, diagnostics_dock_);
+    resizeDocks({diagnostics_dock_}, {150}, Qt::Vertical);
 
     status_avs_ = new QLabel(this);
     status_gpu_ = new QLabel(this);
     status_clip_ = new QLabel(this);
+    status_cursor_ = new QLabel(QStringLiteral("Ln 1, Col 1  |"), this);
     status_pixel_ = new QLabel(this);
     status_pixel_->setStyleSheet(QStringLiteral("font-family: 'Cascadia Mono', Consolas;"));
 
     statusBar()->addWidget(status_avs_);
     statusBar()->addWidget(status_gpu_);
     statusBar()->addWidget(status_clip_, 1);
+    statusBar()->addPermanentWidget(status_cursor_);
     statusBar()->addPermanentWidget(status_pixel_);
 
-    if (avs_lib_) {
-        const auto& c = avs_lib_->capabilities();
-        status_avs_->setText(QStringLiteral("AviSynth+ API v%1.%2  |")
-                                 .arg(c.interface_version)
-                                 .arg(c.interface_bugfix));
-    } else {
-        status_avs_->setText(QStringLiteral("AviSynth+ Not Loaded  |"));
-    }
+    updateStatusAvsLabel(0, 0);
     if (d3d_device_) {
         status_gpu_->setText(
             QStringLiteral("D3D11: %1  |").arg(QString::fromUtf8(d3d_device_->adapterName())));
@@ -234,18 +272,26 @@ void MainWindow::connectSignals() {
     connect(tab_bar_, &QTabBar::currentChanged, this, &MainWindow::onActiveTabChanged);
     connect(tab_bar_, &QTabBar::tabCloseRequested, this, &MainWindow::onTabCloseRequested);
 
-    connect(editor_, &QPlainTextEdit::textChanged, this, [this]() {
+    connect(editor_, &EditorPane::textChanged, this, [this]() {
         if (syncing_editor_) {
             return;
         }
         if (auto* tab = tabs_->activeTab()) {
-            tab->script_text = editor_->toPlainText();
+            tab->script_text = editor_->text();
             tab->dirty = true;
         }
         if (auto_reload_) {
             debounce_timer_->start();
         }
     });
+    connect(editor_, &EditorPane::reloadRequested, this, &MainWindow::reloadActiveTab);
+    connect(editor_, &EditorPane::saveRequested, this, [this]() { saveActiveTab(false); });
+    connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
+        status_cursor_->setText(QStringLiteral("Ln %1, Col %2  |").arg(line).arg(col));
+    });
+    connect(diagnostics_, &DiagnosticsPanel::errorActivated, editor_, &EditorPane::gotoLineColumn);
+    connect(diagnostics_, &DiagnosticsPanel::filterGraphRequested, this,
+            &MainWindow::requestFilterGraphAsync);
     connect(debounce_timer_, &QTimer::timeout, this, &MainWindow::reloadActiveTab);
     connect(preview_, &PreviewPane::seekRequested, tabs_, &TabManager::seekActive);
 
@@ -275,18 +321,25 @@ void MainWindow::connectSignals() {
 
     connect(tabs_, &TabManager::tabCompiled, this,
             [this](int tab_id, const engine::CompileOutcome& outcome) {
+                if (!outcome.discovered_plugins.empty()) {
+                    autocomplete_.mergeSignatures(outcome.discovered_plugins);
+                    editor_->setCatalogFunctions(autocomplete_.snapshotCatalog());
+                }
                 auto* active = tabs_->activeTab();
                 if (active == nullptr || active->id != tab_id) {
                     return;
                 }
                 preview_->viewport()->clearErrorBanner();
+                editor_->clearErrorSquiggle();
                 if (outcome.clip_info.has_value()) {
+                    diagnostics_->clearDiagnostics();
                     const auto& ci = *outcome.clip_info;
                     preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
                 } else {
-                    preview_->viewport()->showErrorBanner(
-                        QStringLiteral("Script evaluated to %1 (no video clip)")
-                            .arg(QString::fromUtf8(outcome.display_value)));
+                    const QString info = QStringLiteral("Script evaluated to %1 (no video clip)")
+                                             .arg(QString::fromUtf8(outcome.display_value));
+                    preview_->viewport()->showErrorBanner(info);
+                    diagnostics_->setInfoMessage(info);
                 }
                 updateStatusClipInfo();
                 updateTelemetryDisplay();
@@ -303,6 +356,8 @@ void MainWindow::connectSignals() {
                     msg = QStringLiteral("Line %1: %2").arg(err.line).arg(msg);
                 }
                 preview_->viewport()->showErrorBanner(msg);
+                editor_->setErrorSquiggle(err.line, err.column, msg);
+                diagnostics_->setScriptError(err);
             });
 
     connect(tabs_, &TabManager::tabFrameReady, this,
@@ -323,6 +378,7 @@ void MainWindow::connectSignals() {
                         QStringLiteral("Frame %1 error: %2")
                             .arg(frame)
                             .arg(QString::fromUtf8(err.message)));
+                    diagnostics_->setScriptError(err);
                 }
             });
 
@@ -371,7 +427,9 @@ void MainWindow::onActiveTabChanged(int index) {
     }
 
     syncing_editor_ = true;
-    editor_->setPlainText(tab->script_text);
+    editor_->setScriptDirectory(tab->file_path.empty() ? std::filesystem::path{}
+                                                       : tab->file_path.parent_path());
+    editor_->setText(tab->script_text);
     syncing_editor_ = false;
 
     if (tab->clip_info.has_value()) {
@@ -379,9 +437,14 @@ void MainWindow::onActiveTabChanged(int index) {
         preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
     }
     if (tab->last_error.has_value()) {
-        preview_->viewport()->showErrorBanner(QString::fromUtf8(tab->last_error->message));
+        const QString msg = QString::fromUtf8(tab->last_error->message);
+        preview_->viewport()->showErrorBanner(msg);
+        editor_->setErrorSquiggle(tab->last_error->line, tab->last_error->column, msg);
+        diagnostics_->setScriptError(*tab->last_error);
     } else {
         preview_->viewport()->clearErrorBanner();
+        editor_->clearErrorSquiggle();
+        diagnostics_->clearDiagnostics();
     }
     if (tab->scheduler) {
         preview_->setCachedRanges(tab->scheduler->cachedRanges());
@@ -441,14 +504,15 @@ void MainWindow::saveActiveTab(bool save_as) {
                              QStringLiteral("Could not write script file."));
         return;
     }
-    const QByteArray utf8 = editor_->toPlainText().toUtf8();
+    const QByteArray utf8 = editor_->text().toUtf8();
     out.write(utf8.constData(), utf8.size());
     tab->dirty = false;
+    editor_->setScriptDirectory(tab->file_path.parent_path());
 }
 
 void MainWindow::reloadActiveTab() {
     if (tabs_->activeTab() != nullptr) {
-        tabs_->compileTab(tabs_->activeIndex(), editor_->toPlainText());
+        tabs_->compileTab(tabs_->activeIndex(), editor_->text());
     }
 }
 
@@ -459,6 +523,110 @@ void MainWindow::applyTheme(AppTheme theme) {
     }
     applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
     preview_->refreshThemeIcons(ThemeManager::colors(theme_).text_primary);
+    editor_->applyTheme(theme_);
+}
+
+void MainWindow::rescanPluginCatalogAsync() {
+    if (!avs_lib_) {
+        return;
+    }
+    auto lib = avs_lib_;
+    auto dirs = tabs_->autoloadDirs();
+    bg_pool_.submit(engine::TaskPriority::Low, [this, lib = std::move(lib),
+                                                dirs = std::move(dirs)](std::stop_token) {
+        auto env_res = avs::AvsEnvironment::create(lib);
+        if (!env_res.has_value()) {
+            return;
+        }
+        for (const auto& d : dirs) {
+            (void)(*env_res)->addAutoloadDir(d);
+        }
+        avs::PluginCatalog catalog;
+        catalog.populateFromEnvironment(**env_res);
+        const std::size_t plugins = catalog.pluginCount();
+        const std::size_t internals = catalog.internalCount();
+
+        QMetaObject::invokeMethod(
+            this,
+            [this, catalog = std::move(catalog), plugins, internals]() mutable {
+                autocomplete_.setCatalog(std::move(catalog));
+                editor_->setCatalogFunctions(autocomplete_.snapshotCatalog());
+                updateStatusAvsLabel(plugins, internals);
+                emit catalogUpdated();
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::requestFilterGraphAsync(int mode) {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->scheduler) {
+        return;
+    }
+    auto sched = tab->scheduler;
+    bg_pool_.submit(engine::TaskPriority::Normal, [this, sched = std::move(sched),
+                                                   mode](std::stop_token) {
+        auto res = sched->dumpFilterGraph(mode);
+        QString text = res.has_value()
+                           ? QString::fromUtf8(*res)
+                           : QStringLiteral("DumpFilterGraph error: %1")
+                                 .arg(QString::fromUtf8(res.error().message));
+        QMetaObject::invokeMethod(
+            this,
+            [this, text = std::move(text)]() { diagnostics_->setFilterGraphText(text); },
+            Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::openPluginManagerDialog() {
+    PluginManagerDialog dlg(theme_, this);
+    dlg.setCatalog(autocomplete_.snapshotCatalog(), &function_docs_);
+
+    connect(&dlg, &PluginManagerDialog::insertFunctionRequested, this,
+            [this](const QString& fn) {
+                editor_->insertTextAtCursor(fn + QStringLiteral("()"));
+                editor_->focusEditor();
+            });
+    connect(&dlg, &PluginManagerDialog::autoloadDirAdded, this,
+            [this, &dlg](const std::filesystem::path& dir) {
+                tabs_->addAutoloadDir(dir);
+                dlg.setStatusNote(QStringLiteral("Added autoload directory — rescanning..."));
+                rescanPluginCatalogAsync();
+            });
+    connect(&dlg, &PluginManagerDialog::filterDbImportRequested, this,
+            [this, &dlg](const std::filesystem::path& file) {
+                const std::size_t n = function_docs_.importAvsPmodFile(file);
+                dlg.setStatusNote(
+                    QStringLiteral("Imported %1 filter definitions from AvsPmod database").arg(n));
+                dlg.setCatalog(autocomplete_.snapshotCatalog(), &function_docs_);
+            });
+    connect(this, &MainWindow::catalogUpdated, &dlg, [this, &dlg]() {
+        dlg.setCatalog(autocomplete_.snapshotCatalog(), &function_docs_);
+    });
+    connect(&dlg, &PluginManagerDialog::rescanRequested, this, [this, &dlg]() {
+        dlg.setStatusNote(QStringLiteral("Rescanning AviSynth+ plugins..."));
+        rescanPluginCatalogAsync();
+    });
+    dlg.exec();
+}
+
+void MainWindow::updateStatusAvsLabel(std::size_t plugins, std::size_t internals) {
+    if (!avs_lib_) {
+        status_avs_->setText(QStringLiteral("AviSynth+ Not Loaded  |"));
+        return;
+    }
+    const auto& c = avs_lib_->capabilities();
+    if (plugins > 0 || internals > 0) {
+        status_avs_->setText(QStringLiteral("AviSynth+ v%1.%2 (%3 plugins, %4 internal)  |")
+                                 .arg(c.interface_version)
+                                 .arg(c.interface_bugfix)
+                                 .arg(plugins)
+                                 .arg(internals));
+    } else {
+        status_avs_->setText(QStringLiteral("AviSynth+ API v%1.%2  |")
+                                 .arg(c.interface_version)
+                                 .arg(c.interface_bugfix));
+    }
 }
 
 void MainWindow::updateStatusClipInfo() {

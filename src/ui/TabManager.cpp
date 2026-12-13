@@ -27,8 +27,11 @@ int TabManager::createTab(const QString& title, const QString& initial_script,
     tab->cache = std::make_shared<engine::FrameCache>(512ULL * 1024ULL * 1024ULL);
 
     if (library_) {
-        tab->scheduler = std::make_unique<engine::FrameScheduler>(
+        tab->scheduler = std::make_shared<engine::FrameScheduler>(
             std::make_unique<engine::InProcessSession>(library_), tab->cache);
+        if (!autoload_dirs_.empty()) {
+            tab->scheduler->setAutoloadDirs(autoload_dirs_);
+        }
 
         const int tid = tab->id;
         tab->scheduler->setCallbacks({
@@ -175,6 +178,18 @@ void TabManager::seekActive(int frame) {
     if (cmp != nullptr && cmp != tab && cmp->scheduler) {
         cmp->current_frame = frame;
         (void)cmp->scheduler->seek(frame);
+    }
+}
+
+void TabManager::addAutoloadDir(std::filesystem::path dir) {
+    if (dir.empty()) {
+        return;
+    }
+    autoload_dirs_.push_back(std::move(dir));
+    for (auto& t : tabs_) {
+        if (t && t->scheduler) {
+            t->scheduler->setAutoloadDirs(autoload_dirs_);
+        }
     }
 }
 
