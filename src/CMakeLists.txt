@@ -1,3 +1,5 @@
+add_subdirectory(avs)
+
 if(AVSPRISM_ENABLE_QT)
     qt_add_executable(AvsPrism
         main.cpp

@@ -1,5 +1,6 @@
 add_executable(avsprism_tests
     smoke_test.cpp
+    avs/pixel_format_test.cpp
 )
 
 target_include_directories(avsprism_tests
@@ -10,7 +11,7 @@ target_include_directories(avsprism_tests
 target_link_libraries(avsprism_tests
     PRIVATE
         AvsPrism::Warnings
-        AvsPrism::AviSynthHeaders
+        AvsPrism::Avs
         Catch2::Catch2WithMain
 )
 
