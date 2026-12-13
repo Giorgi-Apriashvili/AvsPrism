@@ -7,6 +7,8 @@ add_library(avsprism_ui STATIC
     ThemeManager.cpp
     Win11Dwm.h
     Win11Dwm.cpp
+    editor/AvsScintillaEditor.h
+    editor/AvsScintillaEditor.cpp
     editor/EditorTheme.h
     editor/EditorTheme.cpp
     preview/PreviewPane.h
