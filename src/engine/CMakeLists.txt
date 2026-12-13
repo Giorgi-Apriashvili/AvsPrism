@@ -5,6 +5,8 @@ add_library(avsprism_engine STATIC
     FrameCache.cpp
     FrameScheduler.h
     FrameScheduler.cpp
+    FunctionDocs.h
+    FunctionDocs.cpp
     ISessionBackend.h
     InProcessSession.h
     InProcessSession.cpp
