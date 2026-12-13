@@ -1,26 +1,124 @@
 #include "ui/MainWindow.h"
 #include "render/FrameExport.h"
 #include "render/GpuScopes.h"
+#include "ui/Win11Dwm.h"
 #include "ui/panels/CommandPalette.h"
 #include "ui/panels/PluginManagerDialog.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QHBoxLayout>
 #include <QImage>
+#include <QLabel>
 #include <QList>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QSignalBlocker>
+#include <QSpinBox>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 
 namespace avsprism::ui {
+
+void MainWindow::cycleTab(int delta) {
+    if (tabs_->count() <= 1) {
+        return;
+    }
+    const int next = (tabs_->activeIndex() + delta + tabs_->count()) % tabs_->count();
+    tab_bar_->setCurrentIndex(next);
+}
+
+void MainWindow::toggleFocusBetweenPanes() {
+    if (preview_->viewport()->hasPreviewFocus()) {
+        editor_->focusEditor();
+        updateFocusBadge(false);
+    } else {
+        preview_->focusPreview();
+        updateFocusBadge(true);
+    }
+}
+
+void MainWindow::updateFocusBadge(bool video_focused) {
+    const auto c = ThemeManager::colors(theme_);
+    status_focus_btn_->setText(video_focused ? QStringLiteral("FOCUS: VIDEO")
+                                             : QStringLiteral("FOCUS: EDITOR"));
+    status_focus_btn_->setStyleSheet(
+        QStringLiteral("color: %1; font-family: '%2', Consolas; font-size: 8pt; font-weight: 600;")
+            .arg(video_focused ? c.accent.name() : c.text_secondary.name(),
+                 ThemeManager::preferredMonoFontFamily()));
+}
+
+void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
+    const int fps_step = std::max(1, static_cast<int>(preview_->playback().nominalFps()));
+    switch (sc) {
+        case EditorAppShortcut::Reload: reloadActiveTab(); break;
+        case EditorAppShortcut::ToggleFocus: toggleFocusBetweenPanes(); break;
+        case EditorAppShortcut::Save: saveActiveTab(false); break;
+        case EditorAppShortcut::SaveAs: saveActiveTab(true); break;
+        case EditorAppShortcut::SaveSnapshot: saveFrameSnapshotDialog(); break;
+        case EditorAppShortcut::CopyFrame: copyFrameToClipboard(); break;
+        case EditorAppShortcut::NewTab:
+            newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
+                   QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
+            break;
+        case EditorAppShortcut::OpenFile: openFileDialog(); break;
+        case EditorAppShortcut::CloseTab: onTabCloseRequested(tabs_->activeIndex()); break;
+        case EditorAppShortcut::NextTab: cycleTab(1); break;
+        case EditorAppShortcut::PrevTab: cycleTab(-1); break;
+        case EditorAppShortcut::CommandPalette: openCommandPalette(); break;
+        case EditorAppShortcut::PlayPause: preview_->togglePlayback(); break;
+        case EditorAppShortcut::ToggleBookmark: crop_trim_->toggleBookmarkAtCurrent(); break;
+        case EditorAppShortcut::NextBookmark: crop_trim_->jumpNextBookmark(); break;
+        case EditorAppShortcut::PrevBookmark: crop_trim_->jumpPrevBookmark(); break;
+        case EditorAppShortcut::StepPrevFrame: preview_->stepFrames(-1); break;
+        case EditorAppShortcut::StepNextFrame: preview_->stepFrames(1); break;
+        case EditorAppShortcut::StepPrevSec: preview_->stepFrames(-fps_step); break;
+        case EditorAppShortcut::StepNextSec: preview_->stepFrames(fps_step); break;
+        case EditorAppShortcut::ZoomFit: preview_->viewport()->setFitToWindow(); break;
+        case EditorAppShortcut::Zoom100: preview_->viewport()->setZoomPercent(100.0); break;
+        case EditorAppShortcut::ToggleDrawer: drawer_->toggleCollapsed(); break;
+        case EditorAppShortcut::GotoFrame: gotoFrameDialog(); break;
+    }
+}
+
+void MainWindow::gotoFrameDialog() {
+    const int max_f = std::max(0, preview_->timeline()->totalFrames() - 1);
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Go to Frame"));
+    dlg.setMinimumWidth(280);
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(14, 12, 14, 12);
+    lay->setSpacing(10);
+
+    auto* lbl = new QLabel(QStringLiteral("Target frame (0 \u2013 %1):").arg(max_f), &dlg);
+    auto* spin = new QSpinBox(&dlg);
+    spin->setRange(0, max_f);
+    spin->setValue(preview_->timeline()->currentFrame());
+    spin->selectAll();
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    lay->addWidget(lbl);
+    lay->addWidget(spin);
+    lay->addWidget(buttons);
+    dlg.ensurePolished();
+    applyWin11WindowChrome(&dlg, theme_ == AppTheme::Dark);
+    spin->setFocus();
+    if (dlg.exec() == QDialog::Accepted) {
+        preview_->jumpToFrame(spin->value());
+    }
+}
 
 void MainWindow::openPluginManagerDialog() {
     PluginManagerDialog dlg(theme_, this);

@@ -1,34 +1,26 @@
 #include "ui/MainWindow.h"
 #include "avs/AvsEnvironment.h"
 #include "avs/PluginCatalog.h"
-#include "render/FrameExport.h"
-#include "render/GpuScopes.h"
 #include "ui/Win11Dwm.h"
-#include "ui/panels/CommandPalette.h"
-#include "ui/panels/PluginManagerDialog.h"
 #include "version.h"
 
 #include <QAction>
 #include <QApplication>
-#include <QClipboard>
 #include <QCloseEvent>
 #include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QImage>
 #include <QList>
-
-#include <chrono>
-#include <cmath>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QSignalBlocker>
 #include <QStatusBar>
-#include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
@@ -156,16 +148,14 @@ void MainWindow::buildMenus() {
     auto* act_open = file_menu->addAction(QStringLiteral("&Open Script..."), QKeySequence::Open);
     auto* act_save = file_menu->addAction(QStringLiteral("&Save"), QKeySequence::Save);
     auto* act_save_as = file_menu->addAction(QStringLiteral("Save &As..."), QKeySequence::SaveAs);
+    auto* act_close = file_menu->addAction(QStringLiteral("&Close Tab"), QKeySequence::Close);
     file_menu->addSeparator();
     auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."),
-                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+                                          QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
     auto* act_copy_img = file_menu->addAction(QStringLiteral("Copy Frame to &Clipboard"),
                                               QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
     file_menu->addSeparator();
     auto* act_reload = file_menu->addAction(QStringLiteral("&Reload Preview"), QKeySequence(Qt::Key_F5));
-    auto* act_auto = file_menu->addAction(QStringLiteral("Auto-Reload on Edit"));
-    act_auto->setCheckable(true);
-    file_menu->addSeparator();
     auto* act_quit = file_menu->addAction(QStringLiteral("E&xit"), QKeySequence::Quit);
 
     connect(act_new, &QAction::triggered, this, [this]() {
@@ -175,10 +165,11 @@ void MainWindow::buildMenus() {
     connect(act_open, &QAction::triggered, this, &MainWindow::openFileDialog);
     connect(act_save, &QAction::triggered, this, [this]() { saveActiveTab(false); });
     connect(act_save_as, &QAction::triggered, this, [this]() { saveActiveTab(true); });
+    connect(act_close, &QAction::triggered, this,
+            [this]() { onTabCloseRequested(tabs_->activeIndex()); });
     connect(act_snap, &QAction::triggered, this, &MainWindow::saveFrameSnapshotDialog);
     connect(act_copy_img, &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
     connect(act_reload, &QAction::triggered, this, &MainWindow::reloadActiveTab);
-    connect(act_auto, &QAction::toggled, this, [this](bool on) { auto_reload_ = on; });
     connect(act_quit, &QAction::triggered, this, &QWidget::close);
 
     auto* edit_menu = menuBar()->addMenu(QStringLiteral("&Edit"));
@@ -188,10 +179,17 @@ void MainWindow::buildMenus() {
                                              QKeySequence(Qt::CTRL | Qt::Key_Slash));
     auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
                                               QKeySequence(Qt::CTRL | Qt::Key_Space));
+    edit_menu->addSeparator();
+    auto* act_zin = edit_menu->addAction(QStringLiteral("Editor Zoom In"),
+                                         QKeySequence(Qt::CTRL | Qt::Key_Equal));
+    auto* act_zout = edit_menu->addAction(QStringLiteral("Editor Zoom Out"),
+                                          QKeySequence(Qt::CTRL | Qt::Key_Minus));
     connect(act_find, &QAction::triggered, this, [this]() { editor_->openFindBar(false); });
     connect(act_replace, &QAction::triggered, this, [this]() { editor_->openFindBar(true); });
     connect(act_comment, &QAction::triggered, this, [this]() { editor_->toggleComment(); });
     connect(act_complete, &QAction::triggered, this, [this]() { editor_->triggerCompletion(); });
+    connect(act_zin, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(1); });
+    connect(act_zout, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(-1); });
 
     auto* play_menu = menuBar()->addMenu(QStringLiteral("&Playback"));
     auto* act_play =
@@ -204,6 +202,8 @@ void MainWindow::buildMenus() {
                                             QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left));
     auto* act_next_s = play_menu->addAction(QStringLiteral("Forward 1 Second"),
                                             QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right));
+    auto* act_goto =
+        play_menu->addAction(QStringLiteral("Go to Frame..."), QKeySequence(Qt::CTRL | Qt::Key_G));
     play_menu->addSeparator();
     auto* act_bm_tog = play_menu->addAction(QStringLiteral("Toggle Bookmark"),
                                             QKeySequence(Qt::CTRL | Qt::Key_B));
@@ -212,6 +212,7 @@ void MainWindow::buildMenus() {
     auto* act_bm_prev = play_menu->addAction(QStringLiteral("Previous Bookmark"),
                                              QKeySequence(Qt::SHIFT | Qt::Key_F2));
     connect(act_play, &QAction::triggered, this, [this]() { preview_->togglePlayback(); });
+    connect(act_goto, &QAction::triggered, this, &MainWindow::gotoFrameDialog);
     connect(act_bm_tog, &QAction::triggered, crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
     connect(act_bm_next, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpNextBookmark);
     connect(act_bm_prev, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpPrevBookmark);
@@ -225,6 +226,9 @@ void MainWindow::buildMenus() {
     });
 
     auto* view_menu = menuBar()->addMenu(QStringLiteral("&View"));
+    auto* act_focus = view_menu->addAction(QStringLiteral("Switch Focus: Editor / Video"),
+                                           QKeySequence(Qt::Key_F6));
+    connect(act_focus, &QAction::triggered, this, &MainWindow::toggleFocusBetweenPanes);
     auto* act_fit =
         view_menu->addAction(QStringLiteral("Fit to Window"), QKeySequence(Qt::CTRL | Qt::Key_1));
     auto* act_100 =
@@ -431,12 +435,18 @@ void MainWindow::buildLayout() {
     status_cursor_->setMinimumWidth(88);
     status_cursor_->setAlignment(Qt::AlignCenter);
 
+    status_focus_btn_ = new QToolButton(this);
+    status_focus_btn_->setProperty("compact", true);
+    status_focus_btn_->setToolTip(QStringLiteral("Active keyboard focus — click or press F6 to switch"));
+    updateFocusBadge(false);
+
     statusBar()->setContentsMargins(6, 0, 6, 0);
     statusBar()->addWidget(status_avs_);
     statusBar()->addWidget(status_gpu_);
     statusBar()->addWidget(status_clip_, 1);
     statusBar()->addPermanentWidget(status_pixel_);
     statusBar()->addPermanentWidget(status_cursor_);
+    statusBar()->addPermanentWidget(status_focus_btn_);
 
     updateStatusAvsLabel(0, 0);
     if (d3d_device_) {
@@ -458,6 +468,7 @@ void MainWindow::connectSignals() {
         applyTheme(theme_ == AppTheme::Dark ? AppTheme::Light : AppTheme::Dark);
     });
     connect(btn_palette_, &QToolButton::clicked, this, &MainWindow::openCommandPalette);
+    connect(status_focus_btn_, &QToolButton::clicked, this, &MainWindow::toggleFocusBetweenPanes);
 
     connect(editor_, &EditorPane::textChanged, this, [this]() {
         if (syncing_editor_) {
@@ -465,21 +476,50 @@ void MainWindow::connectSignals() {
         }
         if (auto* tab = tabs_->activeTab()) {
             tab->script_text = editor_->text();
-            tab->dirty = true;
+            if (!tab->dirty) {
+                tab->dirty = true;
+                refreshTabTitle(tabs_->activeIndex());
+            }
             slider_panel_->syncFromScript(tab->script_text);
         }
         if (auto_reload_) {
             debounce_timer_->start();
         }
     });
+    connect(editor_, &EditorPane::appShortcutRequested, this, &MainWindow::handleEditorShortcut);
+    connect(editor_, &EditorPane::escapeToPreviewRequested, preview_, &PreviewPane::focusPreview);
+    connect(editor_, &EditorPane::focusGained, this, [this]() { updateFocusBadge(false); });
+    connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
+        status_cursor_->setText(QStringLiteral("Ln %1, Col %2").arg(line).arg(col));
+    });
+
+    connect(preview_, &PreviewPane::focusEditorRequested, editor_, &EditorPane::focusEditor);
+    connect(preview_, &PreviewPane::previewFocusChanged, this, [this](bool focused) {
+        if (focused) {
+            updateFocusBadge(true);
+        }
+    });
+    connect(preview_, &PreviewPane::errorBannerClicked, this, [this]() {
+        if (auto* tab = tabs_->activeTab(); tab && tab->last_error.has_value()) {
+            if (tab->last_error->line > 0) {
+                editor_->gotoLineColumn(tab->last_error->line, std::max(1, tab->last_error->column));
+            } else {
+                drawer_->openPage(page_diagnostics_);
+            }
+        }
+    });
+
     connect(slider_panel_, &SliderPanel::scriptUpdated, this,
             [this](const QString& updated, bool compile_now) {
                 syncing_editor_ = true;
-                editor_->setText(updated);
+                editor_->setTextPreservingState(updated);
                 syncing_editor_ = false;
                 if (auto* tab = tabs_->activeTab()) {
                     tab->script_text = updated;
-                    tab->dirty = true;
+                    if (!tab->dirty) {
+                        tab->dirty = true;
+                        refreshTabTitle(tabs_->activeIndex());
+                    }
                 }
                 if (compile_now) {
                     reloadActiveTab();
@@ -497,23 +537,13 @@ void MainWindow::connectSignals() {
             });
     connect(crop_trim_, &CropTrimPanel::insertSnippetRequested, editor_,
             &EditorPane::insertTextAtCursor);
-    connect(crop_trim_, &CropTrimPanel::seekRequested, tabs_, &TabManager::seekActive);
+    connect(crop_trim_, &CropTrimPanel::seekRequested, preview_, &PreviewPane::jumpToFrame);
     connect(crop_trim_, &CropTrimPanel::gpuAutocropRequested, this, &MainWindow::runGpuAutocrop);
     connect(crop_trim_, &CropTrimPanel::timelineMarkersChanged, this,
             [this](const std::vector<int>& bookmarks, const std::vector<engine::TrimRange>& trims) {
                 preview_->timeline()->setBookmarks(bookmarks);
                 preview_->timeline()->setTrimRanges(trims);
             });
-    connect(editor_, &EditorPane::appShortcutRequested, this, [this](EditorAppShortcut sc) {
-        if (sc == EditorAppShortcut::Reload) {
-            reloadActiveTab();
-        } else if (sc == EditorAppShortcut::Save) {
-            saveActiveTab(false);
-        }
-    });
-    connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
-        status_cursor_->setText(QStringLiteral("Ln %1, Col %2  |").arg(line).arg(col));
-    });
     connect(diagnostics_, &DiagnosticsPanel::errorActivated, editor_, &EditorPane::gotoLineColumn);
     connect(diagnostics_, &DiagnosticsPanel::filterGraphRequested, this,
             &MainWindow::requestFilterGraphAsync);
@@ -537,10 +567,10 @@ void MainWindow::connectSignals() {
 
     macro_panel_->setMacroCallbacks({
         .get_text = [this]() { return editor_->utf8Text(); },
-        .set_text = [this](const std::string& s) { editor_->setText(QString::fromUtf8(s)); },
+        .set_text = [this](const std::string& s) { editor_->setTextPreservingState(QString::fromUtf8(s)); },
         .insert_text = [this](const std::string& s) { editor_->insertTextAtCursor(QString::fromUtf8(s)); },
         .get_frame = [this]() { return preview_->timeline()->currentFrame(); },
-        .seek = [this](int f) { tabs_->seekActive(f); },
+        .seek = [this](int f) { preview_->jumpToFrame(f); },
         .get_clip_info =
             [this]() -> std::optional<avs::ClipInfo> {
                 auto* t = tabs_->activeTab();
@@ -885,6 +915,7 @@ void MainWindow::applyTheme(AppTheme theme) {
     drawer_->applyTheme(theme_);
     slider_panel_->applyTheme(theme_);
     refreshChromeIcons();
+    updateFocusBadge(preview_->viewport()->hasPreviewFocus());
 }
 
 void MainWindow::refreshChromeIcons() {

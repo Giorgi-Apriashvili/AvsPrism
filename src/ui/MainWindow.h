@@ -70,10 +70,15 @@ private:
     void refreshTabTitle(int index);
     void onActiveTabChanged(int index);
     void onTabCloseRequested(int index);
+    void cycleTab(int delta);
     void openFileDialog();
     void saveActiveTab(bool save_as);
     void reloadActiveTab();
     void toggleSplitOrientation();
+    void toggleFocusBetweenPanes();
+    void updateFocusBadge(bool video_focused);
+    void handleEditorShortcut(EditorAppShortcut shortcut);
+    void gotoFrameDialog();
 
     void rescanPluginCatalogAsync();
     void requestFilterGraphAsync(int mode);
@@ -141,6 +146,7 @@ private:
     QLabel* status_clip_ = nullptr;
     QLabel* status_pixel_ = nullptr;
     QLabel* status_cursor_ = nullptr;
+    QToolButton* status_focus_btn_ = nullptr;
 };
 
 }  // namespace avsprism::ui
