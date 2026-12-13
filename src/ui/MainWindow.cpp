@@ -398,8 +398,13 @@ void MainWindow::connectSignals() {
                 preview_->timeline()->setBookmarks(bookmarks);
                 preview_->timeline()->setTrimRanges(trims);
             });
-    connect(editor_, &EditorPane::reloadRequested, this, &MainWindow::reloadActiveTab);
-    connect(editor_, &EditorPane::saveRequested, this, [this]() { saveActiveTab(false); });
+    connect(editor_, &EditorPane::appShortcutRequested, this, [this](EditorAppShortcut sc) {
+        if (sc == EditorAppShortcut::Reload) {
+            reloadActiveTab();
+        } else if (sc == EditorAppShortcut::Save) {
+            saveActiveTab(false);
+        }
+    });
     connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
         status_cursor_->setText(QStringLiteral("Ln %1, Col %2  |").arg(line).arg(col));
     });

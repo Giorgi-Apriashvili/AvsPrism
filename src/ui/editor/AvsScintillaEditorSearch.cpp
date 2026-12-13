@@ -77,14 +77,23 @@ bool AvsScintillaEditor::replaceCurrent(const QString& query, const QString& rep
     const auto ss = send(SCI_GETSELECTIONSTART);
     const auto se = send(SCI_GETSELECTIONEND);
     if (se > ss) {
-        const QByteArray r = replacement.toUtf8();
+        const QByteArray q = query.toUtf8();
+        send(SCI_SETSEARCHFLAGS,
+             static_cast<std::uintptr_t>(buildSearchFlags(match_case, whole_word, regex)));
         send(SCI_SETTARGETSTART, static_cast<std::uintptr_t>(ss));
         send(SCI_SETTARGETEND, static_cast<std::uintptr_t>(se));
-        const auto rep_len =
-            send(regex ? SCI_REPLACETARGETRE : SCI_REPLACETARGET,
-                 static_cast<std::uintptr_t>(r.size()),
-                 reinterpret_cast<std::intptr_t>(r.constData()));
-        send(SCI_GOTOPOS, static_cast<std::uintptr_t>(ss + rep_len));
+        const auto matched = send(SCI_SEARCHINTARGET, static_cast<std::uintptr_t>(q.size()),
+                                  reinterpret_cast<std::intptr_t>(q.constData()));
+        if (matched == ss && send(SCI_GETTARGETEND) == se) {
+            const QByteArray r = replacement.toUtf8();
+            send(SCI_SETTARGETSTART, static_cast<std::uintptr_t>(ss));
+            send(SCI_SETTARGETEND, static_cast<std::uintptr_t>(se));
+            const auto rep_len =
+                send(regex ? SCI_REPLACETARGETRE : SCI_REPLACETARGET,
+                     static_cast<std::uintptr_t>(r.size()),
+                     reinterpret_cast<std::intptr_t>(r.constData()));
+            send(SCI_GOTOPOS, static_cast<std::uintptr_t>(ss + rep_len));
+        }
     }
     return findNext(query, match_case, whole_word, regex, false);
 #else

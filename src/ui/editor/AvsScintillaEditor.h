@@ -4,10 +4,12 @@
 #include "ui/ThemeManager.h"
 
 #include <QPoint>
+#include <QSize>
 #include <QString>
 #include <QWidget>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -18,6 +20,33 @@
 
 namespace avsprism::ui {
 
+enum class EditorAppShortcut : std::uint8_t {
+    Reload = 0,
+    ToggleFocus,
+    Save,
+    SaveAs,
+    SaveSnapshot,
+    CopyFrame,
+    NewTab,
+    OpenFile,
+    CloseTab,
+    NextTab,
+    PrevTab,
+    CommandPalette,
+    PlayPause,
+    ToggleBookmark,
+    NextBookmark,
+    PrevBookmark,
+    StepPrevFrame,
+    StepNextFrame,
+    StepPrevSec,
+    StepNextSec,
+    ZoomFit,
+    Zoom100,
+    ToggleDrawer,
+    GotoFrame,
+};
+
 class AvsScintillaEditor final : public QWidget {
     Q_OBJECT
 
@@ -27,7 +56,12 @@ public:
     explicit AvsScintillaEditor(QWidget* parent = nullptr);
     ~AvsScintillaEditor() override;
 
+    [[nodiscard]] QSize sizeHint() const override { return QSize(760, 300); }
+
     void setText(const QString& text);
+    // Updates script contents in-place while preserving Undo history, caret, and scroll offset.
+    void setTextPreservingState(const QString& text);
+
     [[nodiscard]] QString text() const;
     [[nodiscard]] std::string utf8Text() const;
     [[nodiscard]] std::size_t cursorByteOffset() const noexcept;
@@ -39,6 +73,8 @@ public:
     void insertTextAtCursor(const QString& text);
     void gotoLineColumn(int line_1based, int column_1based = 1);
     void toggleCommentSelection();
+    void adjustZoom(int delta);
+    void resetZoom();
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
     void applyTheme(AppTheme theme);
@@ -55,19 +91,22 @@ public:
 
     [[nodiscard]] QPoint caretGlobalBottom() const;
     [[nodiscard]] QPoint caretGlobalTop() const;
+    [[nodiscard]] bool isCaretInViewport() const noexcept;
 
     void setKeyInterceptor(KeyInterceptor interceptor) { key_interceptor_ = std::move(interceptor); }
     void focusEditor();
+    [[nodiscard]] bool hasEditorFocus() const noexcept;
 
 signals:
     void textChanged();
+    void documentModified(bool is_deletion);
     void charAdded(char ch);
     void cursorMoved(std::size_t byte_offset);
     void completionRequested();
     void findRequested(bool show_replace);
-    void reloadRequested();
-    void saveRequested();
-    void focusLost();
+    void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
+    void focusGained();
+    void focusLost(void* new_focus_hwnd);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -79,6 +118,7 @@ private:
 #ifdef _WIN32
     static LRESULT CALLBACK subclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
                                          UINT_PTR id, DWORD_PTR ref_data);
+    bool handleGlobalShortcut(unsigned int vk, bool ctrl, bool shift, bool alt);
     void ensureCreated();
     void applyRestyle();
     void updateLineNumberMarginWidth();
@@ -87,6 +127,7 @@ private:
                        std::intptr_t lp = 0) const noexcept;
 
     HWND sci_hwnd_ = nullptr;
+    bool swallow_next_char_ = false;
 #endif
 
     engine::AvsLexer lexer_;
@@ -94,6 +135,8 @@ private:
     KeyInterceptor key_interceptor_;
     bool suppress_text_changed_ = false;
     QString pending_initial_text_;
+    int error_line_1based_ = 0;
+    QString error_message_;
 };
 
 }  // namespace avsprism::ui

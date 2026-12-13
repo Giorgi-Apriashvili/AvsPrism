@@ -1,8 +1,10 @@
 #include "ui/editor/AvsScintillaEditor.h"
 #include "ui/editor/EditorTheme.h"
 
+#include <QCursor>
 #include <QFocusEvent>
 #include <QResizeEvent>
+#include <QToolTip>
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +31,8 @@ void ensureScintillaRegistered() {
 AvsScintillaEditor::AvsScintillaEditor(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_NativeWindow, true);
     setFocusPolicy(Qt::StrongFocus);
+    setMinimumHeight(110);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
 AvsScintillaEditor::~AvsScintillaEditor() {
@@ -50,47 +54,156 @@ std::intptr_t AvsScintillaEditor::send(unsigned int msg, std::uintptr_t wp,
     return static_cast<std::intptr_t>(SendMessageW(sci_hwnd_, msg, wp, lp));
 }
 
+bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool shift, bool alt) {
+    if (!ctrl && !alt && !shift && vk == VK_F5) {
+        emit appShortcutRequested(EditorAppShortcut::Reload);
+        return true;
+    }
+    if (!ctrl && !alt && !shift && vk == VK_F6) {
+        emit appShortcutRequested(EditorAppShortcut::ToggleFocus);
+        return true;
+    }
+    if (!ctrl && !alt && vk == VK_F2) {
+        emit appShortcutRequested(shift ? EditorAppShortcut::PrevBookmark
+                                        : EditorAppShortcut::NextBookmark);
+        return true;
+    }
+    if (!ctrl && alt && (vk == VK_LEFT || vk == VK_RIGHT)) {
+        if (vk == VK_LEFT) {
+            emit appShortcutRequested(shift ? EditorAppShortcut::StepPrevSec
+                                            : EditorAppShortcut::StepPrevFrame);
+        } else {
+            emit appShortcutRequested(shift ? EditorAppShortcut::StepNextSec
+                                            : EditorAppShortcut::StepNextFrame);
+        }
+        return true;
+    }
+    if (ctrl && !alt) {
+        if (!shift && vk == VK_SPACE) {
+            emit completionRequested();
+            return true;
+        }
+        if (!shift && vk == 'F') {
+            emit findRequested(false);
+            return true;
+        }
+        if (!shift && vk == 'H') {
+            emit findRequested(true);
+            return true;
+        }
+        if (!shift && (vk == VK_OEM_2 || vk == VK_DIVIDE)) {
+            toggleCommentSelection();
+            return true;
+        }
+        if (vk == 'S') {
+            emit appShortcutRequested(shift ? EditorAppShortcut::SaveAs : EditorAppShortcut::Save);
+            return true;
+        }
+        if (shift && vk == 'C') {
+            emit appShortcutRequested(EditorAppShortcut::CopyFrame);
+            return true;
+        }
+        if (vk == 'P') {
+            emit appShortcutRequested(shift ? EditorAppShortcut::CommandPalette
+                                            : EditorAppShortcut::PlayPause);
+            return true;
+        }
+        if (!shift && vk == 'N') {
+            emit appShortcutRequested(EditorAppShortcut::NewTab);
+            return true;
+        }
+        if (!shift && vk == 'O') {
+            emit appShortcutRequested(EditorAppShortcut::OpenFile);
+            return true;
+        }
+        if (!shift && vk == 'W') {
+            emit appShortcutRequested(EditorAppShortcut::CloseTab);
+            return true;
+        }
+        if (vk == VK_TAB) {
+            emit appShortcutRequested(shift ? EditorAppShortcut::PrevTab
+                                            : EditorAppShortcut::NextTab);
+            return true;
+        }
+        if (!shift && vk == 'B') {
+            emit appShortcutRequested(EditorAppShortcut::ToggleBookmark);
+            return true;
+        }
+        if (!shift && vk == 'G') {
+            emit appShortcutRequested(EditorAppShortcut::GotoFrame);
+            return true;
+        }
+        if (!shift && vk == '1') {
+            emit appShortcutRequested(EditorAppShortcut::ZoomFit);
+            return true;
+        }
+        if (!shift && vk == '0') {
+            emit appShortcutRequested(EditorAppShortcut::Zoom100);
+            return true;
+        }
+        if (!shift && vk == VK_OEM_5) {
+            emit appShortcutRequested(EditorAppShortcut::ToggleDrawer);
+            return true;
+        }
+        if (vk == VK_OEM_PLUS || vk == VK_ADD) {
+            adjustZoom(1);
+            return true;
+        }
+        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
+            adjustZoom(-1);
+            return true;
+        }
+    }
+    if (ctrl && alt && !shift && vk == 'S') {
+        emit appShortcutRequested(EditorAppShortcut::SaveSnapshot);
+        return true;
+    }
+    if (ctrl && alt && !shift && vk == '0') {
+        resetZoom();
+        return true;
+    }
+    return false;
+}
+
 LRESULT CALLBACK AvsScintillaEditor::subclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,
                                                   UINT_PTR, DWORD_PTR ref_data) {
     auto* self = reinterpret_cast<AvsScintillaEditor*>(ref_data);
-    if (self != nullptr && msg == WM_KILLFOCUS) {
-        emit self->focusLost();
-    } else if (self != nullptr && msg == WM_KEYDOWN) {
+    if (self == nullptr) {
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
+
+    if (msg == WM_SETFOCUS) {
+        if (!self->hasFocus()) {
+            self->QWidget::setFocus(Qt::MouseFocusReason);
+        }
+        emit self->focusGained();
+    } else if (msg == WM_KILLFOCUS) {
+        emit self->focusLost(reinterpret_cast<void*>(wparam));
+    } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
         const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
         const auto vk = static_cast<unsigned int>(wparam);
 
         if (self->key_interceptor_ && self->key_interceptor_(vk, ctrl, shift, alt)) {
+            if (vk == VK_RETURN || vk == VK_TAB || vk == VK_ESCAPE) {
+                self->swallow_next_char_ = true;
+            }
             return 0;
         }
-        if (ctrl && !alt && vk == VK_SPACE) {
-            emit self->completionRequested();
+        if (self->handleGlobalShortcut(vk, ctrl, shift, alt)) {
+            self->swallow_next_char_ = true;
             return 0;
         }
-        if (ctrl && !alt && vk == 'F') {
-            emit self->findRequested(false);
+    } else if (msg == WM_CHAR) {
+        if (self->swallow_next_char_) {
+            self->swallow_next_char_ = false;
             return 0;
         }
-        if (ctrl && !alt && vk == 'H') {
-            emit self->findRequested(true);
-            return 0;
-        }
-        if (ctrl && !alt && vk == 'S') {
-            emit self->saveRequested();
-            return 0;
-        }
-        if (ctrl && !alt && vk == VK_OEM_2) {
-            self->toggleCommentSelection();
-            return 0;
-        }
-        if (!ctrl && !alt && vk == VK_F5) {
-            emit self->reloadRequested();
-            return 0;
-        }
-    } else if (self != nullptr && msg == WM_CHAR && (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
-               (GetKeyState(VK_MENU) & 0x8000) == 0) {
-        if (wparam == ' ' || (wparam < 32 && wparam != '\t' && wparam != '\r' && wparam != '\n')) {
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        if (ctrl && !alt &&
+            (wparam == ' ' || (wparam < 32 && wparam != '\t' && wparam != '\r' && wparam != '\n'))) {
             return 0;
         }
     }
@@ -121,7 +234,7 @@ void AvsScintillaEditor::ensureCreated() {
 
     SetWindowSubclass(sci_hwnd_, &AvsScintillaEditor::subclassProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
-    configureScintillaControl(sci_hwnd_, devicePixelRatioF());
+    configureScintillaControl(sci_hwnd_, dpr);
     applyTheme(theme_);
 
     if (!pending_initial_text_.isEmpty()) {
@@ -158,7 +271,8 @@ void AvsScintillaEditor::updateLineNumberMarginWidth() {
     const std::string sample(static_cast<std::size_t>(digits), '9');
     const int px = static_cast<int>(
         send(SCI_TEXTWIDTH, STYLE_LINENUMBER, reinterpret_cast<std::intptr_t>(sample.c_str())));
-    send(SCI_SETMARGINWIDTHN, kMarginLineNumbers, px + 14);
+    const int pad = static_cast<int>(std::lround(14.0 * std::max(1.0, devicePixelRatioF())));
+    send(SCI_SETMARGINWIDTHN, kMarginLineNumbers, px + pad);
 }
 
 void AvsScintillaEditor::updateBraceMatch() {
@@ -167,7 +281,8 @@ void AvsScintillaEditor::updateBraceMatch() {
         return ch == '(' || ch == ')' || ch == '[' || ch == ']' || ch == '{' || ch == '}';
     };
     std::intptr_t brace_pos = -1;
-    if (pos > 0 && is_brace(static_cast<int>(send(SCI_GETCHARAT, static_cast<std::uintptr_t>(pos - 1))))) {
+    if (pos > 0 &&
+        is_brace(static_cast<int>(send(SCI_GETCHARAT, static_cast<std::uintptr_t>(pos - 1))))) {
         brace_pos = pos - 1;
     } else if (is_brace(static_cast<int>(send(SCI_GETCHARAT, static_cast<std::uintptr_t>(pos))))) {
         brace_pos = pos;
@@ -195,6 +310,34 @@ void AvsScintillaEditor::setText(const QString& text) {
     const QByteArray utf8 = text.toUtf8();
     send(SCI_SETTEXT, 0, reinterpret_cast<std::intptr_t>(utf8.constData()));
     send(SCI_EMPTYUNDOBUFFER);
+    suppress_text_changed_ = false;
+    applyRestyle();
+#else
+    pending_initial_text_ = text;
+#endif
+}
+
+void AvsScintillaEditor::setTextPreservingState(const QString& text) {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        pending_initial_text_ = text;
+        return;
+    }
+    const auto old_pos = send(SCI_GETCURRENTPOS);
+    const auto old_first_line = send(SCI_GETFIRSTVISIBLELINE);
+    const QByteArray utf8 = text.toUtf8();
+
+    suppress_text_changed_ = true;
+    send(SCI_BEGINUNDOACTION);
+    send(SCI_SETTARGETSTART, 0);
+    send(SCI_SETTARGETEND, static_cast<std::uintptr_t>(send(SCI_GETTEXTLENGTH)));
+    send(SCI_REPLACETARGET, static_cast<std::uintptr_t>(utf8.size()),
+         reinterpret_cast<std::intptr_t>(utf8.constData()));
+    send(SCI_ENDUNDOACTION);
+
+    const auto new_len = send(SCI_GETTEXTLENGTH);
+    send(SCI_GOTOPOS, static_cast<std::uintptr_t>(std::clamp(old_pos, std::intptr_t{0}, new_len)));
+    send(SCI_SETFIRSTVISIBLELINE, static_cast<std::uintptr_t>(std::max<std::intptr_t>(0, old_first_line)));
     suppress_text_changed_ = false;
     applyRestyle();
 #else
@@ -232,7 +375,8 @@ std::size_t AvsScintillaEditor::cursorByteOffset() const noexcept {
 
 int AvsScintillaEditor::currentLine1Based() const noexcept {
 #ifdef _WIN32
-    const auto pos = static_cast<std::uintptr_t>(std::max<std::intptr_t>(0, send(SCI_GETCURRENTPOS)));
+    const auto pos =
+        static_cast<std::uintptr_t>(std::max<std::intptr_t>(0, send(SCI_GETCURRENTPOS)));
     return static_cast<int>(send(SCI_LINEFROMPOSITION, pos)) + 1;
 #else
     return 1;
@@ -241,7 +385,8 @@ int AvsScintillaEditor::currentLine1Based() const noexcept {
 
 int AvsScintillaEditor::currentColumn1Based() const noexcept {
 #ifdef _WIN32
-    const auto pos = static_cast<std::uintptr_t>(std::max<std::intptr_t>(0, send(SCI_GETCURRENTPOS)));
+    const auto pos =
+        static_cast<std::uintptr_t>(std::max<std::intptr_t>(0, send(SCI_GETCURRENTPOS)));
     return static_cast<int>(send(SCI_GETCOLUMN, pos)) + 1;
 #else
     return 1;
@@ -255,10 +400,12 @@ void AvsScintillaEditor::replaceByteRange(std::size_t start, std::size_t end,
     if (sci_hwnd_ == nullptr) {
         return;
     }
+    send(SCI_BEGINUNDOACTION);
     send(SCI_SETTARGETSTART, start);
     send(SCI_SETTARGETEND, end);
     send(SCI_REPLACETARGET, utf8_replacement.size(),
          reinterpret_cast<std::intptr_t>(utf8_replacement.c_str()));
+    send(SCI_ENDUNDOACTION);
     const std::size_t rel = std::min(caret_offset, utf8_replacement.size());
     send(SCI_GOTOPOS, start + rel);
 #else
@@ -286,6 +433,7 @@ void AvsScintillaEditor::gotoLineColumn(int line_1based, int column_1based) {
     const auto target = std::clamp(ls + std::max(0, column_1based - 1), ls, le);
     send(SCI_ENSUREVISIBLEENFORCEPOLICY, static_cast<std::uintptr_t>(line));
     send(SCI_GOTOPOS, static_cast<std::uintptr_t>(target));
+    send(SCI_SCROLLCARET);
     focusEditor();
 #else
     (void)line_1based;
@@ -305,9 +453,10 @@ void AvsScintillaEditor::toggleCommentSelection() {
 
     send(SCI_BEGINUNDOACTION);
     for (int line = first; line <= last; ++line) {
-        const auto ls = static_cast<std::uintptr_t>(send(SCI_POSITIONFROMLINE, static_cast<std::uintptr_t>(line)));
-        const auto indent =
-            static_cast<std::uintptr_t>(send(SCI_GETLINEINDENTPOSITION, static_cast<std::uintptr_t>(line)));
+        const auto ls = static_cast<std::uintptr_t>(
+            send(SCI_POSITIONFROMLINE, static_cast<std::uintptr_t>(line)));
+        const auto indent = static_cast<std::uintptr_t>(
+            send(SCI_GETLINEINDENTPOSITION, static_cast<std::uintptr_t>(line)));
         if (send(SCI_GETCHARAT, indent) == '#') {
             const int del_len = (send(SCI_GETCHARAT, indent + 1) == ' ') ? 2 : 1;
             send(SCI_DELETERANGE, indent, del_len);
@@ -316,6 +465,29 @@ void AvsScintillaEditor::toggleCommentSelection() {
         }
     }
     send(SCI_ENDUNDOACTION);
+#endif
+}
+
+void AvsScintillaEditor::adjustZoom(int delta) {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return;
+    }
+    const int cur = static_cast<int>(send(SCI_GETZOOM));
+    send(SCI_SETZOOM, static_cast<std::uintptr_t>(std::clamp(cur + delta, -6, 16)));
+    updateLineNumberMarginWidth();
+#else
+    (void)delta;
+#endif
+}
+
+void AvsScintillaEditor::resetZoom() {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return;
+    }
+    send(SCI_SETZOOM, 0);
+    updateLineNumberMarginWidth();
 #endif
 }
 
@@ -337,10 +509,18 @@ void AvsScintillaEditor::applyTheme(AppTheme theme) {
 #endif
 }
 
-void AvsScintillaEditor::setErrorSquiggle(int line_1based, int column_1based, const QString&) {
+void AvsScintillaEditor::setErrorSquiggle(int line_1based, int column_1based,
+                                          const QString& message) {
+    error_line_1based_ = line_1based;
+    error_message_ = message;
 #ifdef _WIN32
-    clearErrorSquiggle();
-    if (sci_hwnd_ == nullptr || line_1based <= 0) {
+    if (sci_hwnd_ == nullptr) {
+        return;
+    }
+    send(SCI_MARKERDELETEALL, kMarkerError);
+    send(SCI_SETINDICATORCURRENT, kIndicatorError);
+    send(SCI_INDICATORCLEARRANGE, 0, send(SCI_GETTEXTLENGTH));
+    if (line_1based <= 0) {
         return;
     }
     const int line = line_1based - 1;
@@ -349,14 +529,16 @@ void AvsScintillaEditor::setErrorSquiggle(int line_1based, int column_1based, co
     const auto le = send(SCI_GETLINEENDPOSITION, static_cast<std::uintptr_t>(line));
     const auto start = (column_1based > 0) ? std::clamp(ls + column_1based - 1, ls, le) : ls;
     send(SCI_SETINDICATORCURRENT, kIndicatorError);
-    send(SCI_INDICATORFILLRANGE, static_cast<std::uintptr_t>(start), std::max<std::intptr_t>(1, le - start));
+    send(SCI_INDICATORFILLRANGE, static_cast<std::uintptr_t>(start),
+         std::max<std::intptr_t>(1, le - start));
 #else
-    (void)line_1based;
     (void)column_1based;
 #endif
 }
 
 void AvsScintillaEditor::clearErrorSquiggle() {
+    error_line_1based_ = 0;
+    error_message_.clear();
 #ifdef _WIN32
     if (sci_hwnd_ == nullptr) {
         return;
@@ -375,11 +557,12 @@ QPoint AvsScintillaEditor::caretGlobalBottom() const {
     const auto pos = send(SCI_GETCURRENTPOS);
     const int x = static_cast<int>(send(SCI_POINTXFROMPOSITION, 0, pos));
     const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
-    const int lh = static_cast<int>(
-        send(SCI_TEXTHEIGHT, static_cast<std::uintptr_t>(send(SCI_LINEFROMPOSITION, static_cast<std::uintptr_t>(pos)))));
+    const int lh = static_cast<int>(send(
+        SCI_TEXTHEIGHT,
+        static_cast<std::uintptr_t>(send(SCI_LINEFROMPOSITION, static_cast<std::uintptr_t>(pos)))));
     const double dpr = devicePixelRatioF();
     return mapToGlobal(QPoint(static_cast<int>(std::lround(x / dpr)),
-                              static_cast<int>(std::lround((y + lh + 2) / dpr))));
+                              static_cast<int>(std::lround((y + lh + 3) / dpr))));
 #else
     return {};
 #endif
@@ -395,17 +578,43 @@ QPoint AvsScintillaEditor::caretGlobalTop() const {
     const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
     const double dpr = devicePixelRatioF();
     return mapToGlobal(QPoint(static_cast<int>(std::lround(x / dpr)),
-                              static_cast<int>(std::lround((y - 4) / dpr))));
+                              static_cast<int>(std::lround((y - 3) / dpr))));
 #else
     return {};
 #endif
 }
 
+bool AvsScintillaEditor::isCaretInViewport() const noexcept {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return false;
+    }
+    const auto pos = send(SCI_GETCURRENTPOS);
+    const int x = static_cast<int>(send(SCI_POINTXFROMPOSITION, 0, pos));
+    const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
+    const double dpr = devicePixelRatioF();
+    const int lx = static_cast<int>(std::lround(x / dpr));
+    const int ly = static_cast<int>(std::lround(y / dpr));
+    return lx >= 0 && lx <= width() && ly >= 0 && ly <= height();
+#else
+    return false;
+#endif
+}
+
 void AvsScintillaEditor::focusEditor() {
 #ifdef _WIN32
+    QWidget::setFocus(Qt::OtherFocusReason);
     if (sci_hwnd_ != nullptr) {
         SetFocus(sci_hwnd_);
     }
+#endif
+}
+
+bool AvsScintillaEditor::hasEditorFocus() const noexcept {
+#ifdef _WIN32
+    return sci_hwnd_ != nullptr && GetFocus() == sci_hwnd_;
+#else
+    return hasFocus();
 #endif
 }
 
@@ -431,7 +640,11 @@ void AvsScintillaEditor::resizeEvent(QResizeEvent* event) {
 
 void AvsScintillaEditor::focusInEvent(QFocusEvent* event) {
     QWidget::focusInEvent(event);
-    focusEditor();
+#ifdef _WIN32
+    if (sci_hwnd_ != nullptr && GetFocus() != sci_hwnd_) {
+        SetFocus(sci_hwnd_);
+    }
+#endif
 }
 
 bool AvsScintillaEditor::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
@@ -447,6 +660,7 @@ bool AvsScintillaEditor::nativeEvent(const QByteArray& eventType, void* message,
                             applyRestyle();
                             if (!suppress_text_changed_) {
                                 emit textChanged();
+                                emit documentModified((scn->modificationType & SC_MOD_DELETETEXT) != 0);
                             }
                         }
                         break;
@@ -457,7 +671,22 @@ bool AvsScintillaEditor::nativeEvent(const QByteArray& eventType, void* message,
                         break;
                     case SCN_UPDATEUI:
                         updateBraceMatch();
-                        emit cursorMoved(cursorByteOffset());
+                        if ((scn->updated & (SC_UPDATE_SELECTION | SC_UPDATE_CONTENT)) != 0) {
+                            emit cursorMoved(cursorByteOffset());
+                        }
+                        break;
+                    case SCN_DWELLSTART:
+                        if (error_line_1based_ > 0 && !error_message_.isEmpty() &&
+                            scn->position >= 0) {
+                            const int hovered_line = static_cast<int>(
+                                send(SCI_LINEFROMPOSITION, static_cast<std::uintptr_t>(scn->position))) + 1;
+                            if (hovered_line == error_line_1based_) {
+                                QToolTip::showText(QCursor::pos(), error_message_, this);
+                            }
+                        }
+                        break;
+                    case SCN_DWELLEND:
+                        QToolTip::hideText();
                         break;
                     default: break;
                 }

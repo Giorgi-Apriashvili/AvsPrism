@@ -3,6 +3,7 @@
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
 #include "ui/ThemeManager.h"
+#include "ui/editor/AvsScintillaEditor.h"
 
 #include <QString>
 #include <QWidget>
@@ -14,7 +15,6 @@
 
 namespace avsprism::ui {
 
-class AvsScintillaEditor;
 class CalltipWidget;
 class CompletionPopup;
 class FindReplaceBar;
@@ -32,6 +32,7 @@ public:
     void setScriptDirectory(const std::filesystem::path& dir) { script_dir_ = dir; }
 
     void setText(const QString& text);
+    void setTextPreservingState(const QString& text);
     [[nodiscard]] QString text() const;
     [[nodiscard]] std::string utf8Text() const;
 
@@ -46,14 +47,18 @@ public:
     void triggerCompletion();
     void toggleComment();
     void focusEditor();
+    void hidePopups();
 
     [[nodiscard]] AvsScintillaEditor* editor() noexcept { return editor_; }
+    [[nodiscard]] CompletionPopup* completionPopup() noexcept { return completion_popup_; }
+    [[nodiscard]] CalltipWidget* calltipWidget() noexcept { return calltip_widget_; }
 
 signals:
     void textChanged();
     void cursorPositionChanged(int line_1based, int column_1based);
-    void reloadRequested();
-    void saveRequested();
+    void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
+    void escapeToPreviewRequested();
+    void focusGained();
 
 private:
     void refreshCompletion(bool explicit_trigger);
@@ -69,6 +74,7 @@ private:
     std::filesystem::path script_dir_;
     std::size_t last_replace_start_ = 0;
     std::size_t last_replace_end_ = 0;
+    bool explicit_popup_active_ = false;
 };
 
 }  // namespace avsprism::ui

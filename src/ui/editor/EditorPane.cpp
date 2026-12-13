@@ -1,5 +1,4 @@
 #include "ui/editor/EditorPane.h"
-#include "ui/editor/AvsScintillaEditor.h"
 #include "ui/editor/CalltipWidget.h"
 #include "ui/editor/CompletionPopup.h"
 #include "ui/editor/FindReplaceBar.h"
@@ -18,8 +17,8 @@ namespace {
 
 bool isCompletionTriggerChar(char ch) noexcept {
     const auto uc = static_cast<unsigned char>(ch);
-    return std::isalnum(uc) != 0 || ch == '_' || ch == '.' || ch == '<' || ch == '"' ||
-           ch == '\\' || ch == '/';
+    return std::isalpha(uc) != 0 || std::isdigit(uc) != 0 || ch == '_' || ch == '.' || ch == '<' ||
+           ch == '"' || ch == '\\' || ch == '/';
 }
 
 bool isFunctionCompletion(engine::CompletionKind kind) noexcept {
@@ -65,34 +64,40 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
 
     // Editor signals
     connect(editor_, &AvsScintillaEditor::textChanged, this, &EditorPane::textChanged);
-    connect(editor_, &AvsScintillaEditor::reloadRequested, this, &EditorPane::reloadRequested);
-    connect(editor_, &AvsScintillaEditor::saveRequested, this, &EditorPane::saveRequested);
+    connect(editor_, &AvsScintillaEditor::appShortcutRequested, this,
+            &EditorPane::appShortcutRequested);
+    connect(editor_, &AvsScintillaEditor::focusGained, this, &EditorPane::focusGained);
     connect(editor_, &AvsScintillaEditor::completionRequested, this,
             [this]() { refreshCompletion(true); });
-    connect(editor_, &AvsScintillaEditor::focusLost, this, [this]() {
-        completion_popup_->hidePopup();
-        calltip_widget_->hideCalltip();
+    connect(editor_, &AvsScintillaEditor::focusLost, this, [this](void* new_hwnd) {
+        if (completion_popup_->ownsNativeHwnd(new_hwnd)) {
+            return;
+        }
+        hidePopups();
     });
     connect(editor_, &AvsScintillaEditor::charAdded, this, [this](char ch) {
         if (isCompletionTriggerChar(ch)) {
             refreshCompletion(false);
         } else if (ch == ' ' || ch == ')' || ch == ';' || ch == '\r' || ch == '\n') {
+            explicit_popup_active_ = false;
             completion_popup_->hidePopup();
         }
         refreshCalltip();
     });
+    connect(editor_, &AvsScintillaEditor::documentModified, this, [this](bool is_deletion) {
+        if (is_deletion && completion_popup_->isVisible()) {
+            refreshCompletion(explicit_popup_active_);
+        }
+    });
     connect(editor_, &AvsScintillaEditor::cursorMoved, this, [this](std::size_t) {
         emit cursorPositionChanged(editor_->currentLine1Based(), editor_->currentColumn1Based());
-        if (completion_popup_->isVisible()) {
-            refreshCompletion(false);
-        }
         refreshCalltip();
     });
 
     connect(completion_popup_, &CompletionPopup::itemAccepted, this,
             &EditorPane::onCompletionAccepted);
 
-    // Intercept navigation keys while popups are visible without stealing Scintilla HWND focus
+    // Intercept popup navigation & Esc-to-Preview without stealing Win32 Scintilla focus
     editor_->setKeyInterceptor([this](unsigned int vk, bool, bool shift, bool) -> bool {
 #ifdef _WIN32
         if (completion_popup_->isVisible()) {
@@ -113,11 +118,18 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
                 return true;
             }
             if ((vk == VK_TAB || vk == VK_RETURN) && !shift) {
+                explicit_popup_active_ = false;
                 return completion_popup_->acceptCurrent();
             }
             if (vk == VK_ESCAPE) {
+                explicit_popup_active_ = false;
                 completion_popup_->hidePopup();
                 return true;
+            }
+            if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_HOME || vk == VK_END) {
+                explicit_popup_active_ = false;
+                completion_popup_->hidePopup();
+                return false;
             }
         } else if (vk == VK_ESCAPE) {
             if (calltip_widget_->isVisible()) {
@@ -128,6 +140,8 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
                 find_bar_->closeBar();
                 return true;
             }
+            emit escapeToPreviewRequested();
+            return true;
         }
 #else
         (void)vk;
@@ -143,18 +157,16 @@ void EditorPane::setFunctionDocs(const engine::FunctionDocs* docs) {
 }
 
 void EditorPane::setText(const QString& text) {
-    completion_popup_->hidePopup();
-    calltip_widget_->hideCalltip();
+    hidePopups();
     editor_->setText(text);
 }
 
-QString EditorPane::text() const {
-    return editor_->text();
+void EditorPane::setTextPreservingState(const QString& text) {
+    editor_->setTextPreservingState(text);
 }
 
-std::string EditorPane::utf8Text() const {
-    return editor_->utf8Text();
-}
+QString EditorPane::text() const { return editor_->text(); }
+std::string EditorPane::utf8Text() const { return editor_->utf8Text(); }
 
 void EditorPane::setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures) {
     editor_->setCatalogFunctions(signatures);
@@ -164,15 +176,14 @@ void EditorPane::applyTheme(AppTheme theme) {
     editor_->applyTheme(theme);
     completion_popup_->applyTheme(theme);
     calltip_widget_->applyTheme(theme);
+    find_bar_->applyTheme(theme);
 }
 
 void EditorPane::setErrorSquiggle(int line_1based, int column_1based, const QString& message) {
     editor_->setErrorSquiggle(line_1based, column_1based, message);
 }
 
-void EditorPane::clearErrorSquiggle() {
-    editor_->clearErrorSquiggle();
-}
+void EditorPane::clearErrorSquiggle() { editor_->clearErrorSquiggle(); }
 
 void EditorPane::gotoLineColumn(int line_1based, int column_1based) {
     editor_->gotoLineColumn(line_1based, column_1based);
@@ -182,24 +193,19 @@ void EditorPane::insertTextAtCursor(const QString& text) {
     editor_->insertTextAtCursor(text);
 }
 
-void EditorPane::openFindBar(bool show_replace) {
-    find_bar_->open(show_replace);
-}
+void EditorPane::openFindBar(bool show_replace) { find_bar_->open(show_replace); }
+void EditorPane::triggerCompletion() { refreshCompletion(true); }
+void EditorPane::toggleComment() { editor_->toggleCommentSelection(); }
+void EditorPane::focusEditor() { editor_->focusEditor(); }
 
-void EditorPane::triggerCompletion() {
-    refreshCompletion(true);
-}
-
-void EditorPane::toggleComment() {
-    editor_->toggleCommentSelection();
-}
-
-void EditorPane::focusEditor() {
-    editor_->focusEditor();
+void EditorPane::hidePopups() {
+    explicit_popup_active_ = false;
+    completion_popup_->hidePopup();
+    calltip_widget_->hideCalltip();
 }
 
 void EditorPane::refreshCompletion(bool explicit_trigger) {
-    if (autocomplete_ == nullptr) {
+    if (autocomplete_ == nullptr || !editor_->isCaretInViewport()) {
         return;
     }
     const std::string src = editor_->utf8Text();
@@ -212,18 +218,22 @@ void EditorPane::refreshCompletion(bool explicit_trigger) {
         res.context.kind == engine::CursorKind::StringPath;
 
     if (res.items.empty() || (!explicit_trigger && !auto_eligible)) {
+        explicit_popup_active_ = false;
         completion_popup_->hidePopup();
         return;
     }
 
+    explicit_popup_active_ = explicit_trigger;
     last_replace_start_ = res.context.replace_start;
     last_replace_end_ = res.context.replace_end;
     completion_popup_->showCompletions(res.items, editor_->caretGlobalBottom(),
                                        editor_->caretGlobalTop());
+    refreshCalltip();
 }
 
 void EditorPane::refreshCalltip() {
-    if (autocomplete_ == nullptr) {
+    if (autocomplete_ == nullptr || !editor_->isCaretInViewport()) {
+        calltip_widget_->hideCalltip();
         return;
     }
     const std::string src = editor_->utf8Text();
@@ -233,7 +243,10 @@ void EditorPane::refreshCalltip() {
         calltip_widget_->hideCalltip();
         return;
     }
-    calltip_widget_->showCalltip(*tip, editor_->caretGlobalTop());
+    const QRect avoid =
+        completion_popup_->isVisible() ? completion_popup_->frameGeometry() : QRect{};
+    calltip_widget_->showCalltip(*tip, editor_->caretGlobalTop(), editor_->caretGlobalBottom(),
+                                 avoid);
 }
 
 void EditorPane::onCompletionAccepted(const engine::CompletionItem& item) {
@@ -252,7 +265,14 @@ void EditorPane::onCompletionAccepted(const engine::CompletionItem& item) {
 
     editor_->replaceByteRange(last_replace_start_, last_replace_end_, replacement, caret_offset);
     editor_->focusEditor();
-    refreshCalltip();
+
+    // If accepting a directory inside LoadPlugin("dir/"), keep path completion open!
+    if (item.kind == engine::CompletionKind::FilePath && !replacement.empty() &&
+        (replacement.back() == '/' || replacement.back() == '\\')) {
+        refreshCompletion(true);
+    } else {
+        refreshCalltip();
+    }
 }
 
 }  // namespace avsprism::ui
