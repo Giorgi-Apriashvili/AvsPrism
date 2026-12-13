@@ -1,0 +1,21 @@
+add_library(avsprism_render STATIC
+    Colorimetry.h
+    Colorimetry.cpp
+)
+
+add_library(AvsPrism::Render ALIAS avsprism_render)
+
+target_include_directories(avsprism_render
+    PUBLIC
+        "${CMAKE_SOURCE_DIR}/src"
+)
+
+target_link_libraries(avsprism_render
+    PUBLIC
+        AvsPrism::Warnings
+        AvsPrism::Avs
+    PRIVATE
+        $<$<PLATFORM_ID:Windows>:d3d11>
+        $<$<PLATFORM_ID:Windows>:dxgi>
+        $<$<PLATFORM_ID:Windows>:d3dcompiler>
+)

@@ -1,5 +1,6 @@
 add_subdirectory(avs)
 add_subdirectory(engine)
+add_subdirectory(render)
 
 if(AVSPRISM_ENABLE_QT)
     qt_add_executable(AvsPrism

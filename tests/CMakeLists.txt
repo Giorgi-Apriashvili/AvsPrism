@@ -13,6 +13,7 @@ add_executable(avsprism_tests
     engine/scheduler_test.cpp
     engine/session_test.cpp
     engine/thread_pool_test.cpp
+    render/colorimetry_test.cpp
 )
 
 add_dependencies(avsprism_tests
@@ -36,6 +37,7 @@ target_link_libraries(avsprism_tests
         AvsPrism::Warnings
         AvsPrism::Avs
         AvsPrism::Engine
+        AvsPrism::Render
         Catch2::Catch2WithMain
 )
 
