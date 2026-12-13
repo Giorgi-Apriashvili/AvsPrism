@@ -1,0 +1,163 @@
+#include "ui/preview/PreviewPane.h"
+
+#include <QAction>
+#include <QVBoxLayout>
+
+#include <chrono>
+
+namespace avsprism::ui {
+
+namespace {
+
+double steadyNowSec() noexcept {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
+
+PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* parent)
+    : QWidget(parent) {
+    auto* lay = new QVBoxLayout(this);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+
+    viewport_ = new VideoViewport(std::move(device), this);
+    timeline_ = new TimelineWidget(this);
+    transport_ = new TransportBar(this);
+
+    lay->addWidget(viewport_, 1);
+    lay->addWidget(timeline_);
+    lay->addWidget(transport_);
+
+    playback_timer_ = new QTimer(this);
+    playback_timer_->setTimerType(Qt::PreciseTimer);
+    playback_timer_->setInterval(4);
+
+    // Viewport-scoped shortcuts so Space/Arrows never hijack editor typing
+    auto add_key = [this](const QKeySequence& seq, auto&& fn) {
+        auto* act = new QAction(this);
+        act->setShortcut(seq);
+        act->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        connect(act, &QAction::triggered, this, std::forward<decltype(fn)>(fn));
+        addAction(act);
+    };
+    add_key(QKeySequence(Qt::Key_Space), [this]() { togglePlayback(); });
+    add_key(QKeySequence(Qt::Key_Left), [this]() { stepFrames(-1); });
+    add_key(QKeySequence(Qt::Key_Right), [this]() { stepFrames(1); });
+
+    connect(timeline_, &TimelineWidget::seekRequested, this, [this](int frame) {
+        playback_.setCurrentFrame(frame);
+        transport_->setCurrentFrame(frame);
+        emit seekRequested(frame);
+    });
+    connect(transport_, &TransportBar::playPauseToggled, this, &PreviewPane::togglePlayback);
+    connect(transport_, &TransportBar::stopClicked, this, &PreviewPane::stopPlayback);
+    connect(transport_, &TransportBar::stepRequested, this, &PreviewPane::stepFrames);
+    connect(transport_, &TransportBar::frameJumpRequested, this, [this](int frame) {
+        playback_.setCurrentFrame(frame);
+        timeline_->setCurrentFrame(frame);
+        emit seekRequested(frame);
+    });
+    connect(transport_, &TransportBar::zoomFitRequested, this,
+            [this]() { viewport_->setFitToWindow(); });
+    connect(transport_, &TransportBar::zoomPercentRequested, this,
+            [this](double pct) { viewport_->setZoomPercent(pct); });
+    connect(transport_, &TransportBar::compareModeChanged, this, [this](render::CompareMode mode) {
+        auto st = viewport_->viewportState();
+        st.compare_mode = mode;
+        viewport_->setViewportState(st);
+    });
+    connect(transport_, &TransportBar::channelViewChanged, this, [this](render::ChannelView ch) {
+        auto st = viewport_->viewportState();
+        st.colorimetry.channel_view = ch;
+        viewport_->setViewportState(st);
+    });
+    connect(transport_, &TransportBar::colorMatrixChanged, this, [this](render::ColorMatrix mat) {
+        auto st = viewport_->viewportState();
+        st.colorimetry.matrix = mat;
+        viewport_->setViewportState(st);
+    });
+    connect(viewport_, &VideoViewport::zoomChanged, transport_, &TransportBar::setZoomLabel);
+
+    connect(playback_timer_, &QTimer::timeout, this, [this]() {
+        if (const auto next = playback_.tick(); next.has_value()) {
+            timeline_->setCurrentFrame(*next);
+            transport_->setCurrentFrame(*next);
+            emit seekRequested(*next);
+        }
+    });
+}
+
+PreviewPane::~PreviewPane() {
+    playback_timer_->stop();
+}
+
+void PreviewPane::configureClip(int total_frames, std::uint32_t fps_num, std::uint32_t fps_den) {
+    playback_.configureClip(total_frames, fps_num, fps_den);
+    timeline_->setTotalFrames(total_frames);
+    transport_->setClipBounds(total_frames, playback_.nominalFps());
+}
+
+void PreviewPane::presentPrimaryFrame(int frame_number,
+                                      std::shared_ptr<const avs::FrameBuffer> frame) {
+    viewport_->setPrimaryFrame(std::move(frame));
+    timeline_->setCurrentFrame(frame_number);
+    transport_->setCurrentFrame(frame_number);
+    playback_.recordPresentedFrame(steadyNowSec());
+}
+
+void PreviewPane::presentCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame) {
+    viewport_->setCompareFrame(std::move(frame));
+}
+
+void PreviewPane::clearCompareFrame() {
+    viewport_->clearCompareFrame();
+}
+
+void PreviewPane::setCachedRanges(std::vector<engine::FrameRange> ranges) {
+    timeline_->setCachedRanges(std::move(ranges));
+}
+
+void PreviewPane::setTelemetryText(const QString& text) {
+    transport_->setTelemetryText(text);
+}
+
+void PreviewPane::refreshThemeIcons(const QColor& icon_color) {
+    transport_->refreshIcons(icon_color);
+}
+
+void PreviewPane::togglePlayback() {
+    if (playback_.state() == engine::PlaybackState::Playing) {
+        playback_.pause();
+        playback_timer_->stop();
+        transport_->setPlaying(false);
+    } else {
+        playback_.play(timeline_->currentFrame());
+        playback_timer_->start();
+        transport_->setPlaying(true);
+    }
+}
+
+void PreviewPane::stopPlayback() {
+    playback_.stop();
+    playback_timer_->stop();
+    transport_->setPlaying(false);
+    const int f = playback_.currentFrame();
+    timeline_->setCurrentFrame(f);
+    transport_->setCurrentFrame(f);
+    emit seekRequested(f);
+}
+
+void PreviewPane::stepFrames(int delta) {
+    if (playback_.state() == engine::PlaybackState::Playing) {
+        togglePlayback();
+    }
+    playback_.setCurrentFrame(timeline_->currentFrame() + delta);
+    const int clamped = playback_.currentFrame();
+    timeline_->setCurrentFrame(clamped);
+    transport_->setCurrentFrame(clamped);
+    emit seekRequested(clamped);
+}
+
+}  // namespace avsprism::ui
