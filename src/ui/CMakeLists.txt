@@ -24,6 +24,8 @@ add_library(avsprism_ui STATIC
     panels/DiagnosticsPanel.cpp
     panels/PluginManagerDialog.h
     panels/PluginManagerDialog.cpp
+    panels/SliderPanel.h
+    panels/SliderPanel.cpp
     preview/PreviewPane.h
     preview/PreviewPane.cpp
     preview/TimelineWidget.h
