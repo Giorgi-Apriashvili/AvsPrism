@@ -1,0 +1,39 @@
+# Build outputs
+build/
+out/
+cmake-build-*/
+_deps/
+*.user
+
+# Visual Studio / MSVC
+.vs/
+*.sln
+*.slnx
+*.vcxproj*
+*.pdb
+*.ilk
+*.obj
+*.idb
+*.ipch
+*.tlog
+*.log
+
+# vcpkg
+vcpkg_installed/
+
+# Qt / CMake artifacts
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+.qtc_clangd/
+
+# Runtime & local test outputs
+*.tmp
+*.bak
+*.dmp
+Testing/
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
