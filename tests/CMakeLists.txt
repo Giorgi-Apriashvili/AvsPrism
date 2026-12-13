@@ -11,6 +11,7 @@ add_executable(avsprism_tests
     engine/autocomplete_test.cpp
     engine/frame_cache_test.cpp
     engine/function_docs_test.cpp
+    engine/lexer_test.cpp
     engine/playback_test.cpp
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp

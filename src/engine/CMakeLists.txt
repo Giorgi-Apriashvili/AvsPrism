@@ -1,6 +1,8 @@
 add_library(avsprism_engine STATIC
     AutocompleteEngine.h
     AutocompleteEngine.cpp
+    AvsLexer.h
+    AvsLexer.cpp
     FrameCache.h
     FrameCache.cpp
     FrameScheduler.h
