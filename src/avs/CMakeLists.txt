@@ -5,6 +5,8 @@ add_library(avsprism_avs STATIC
     AvsPixelFormat.cpp
     AvsSehGuard.h
     AvsSehGuard.c
+    FrameBuffer.h
+    FrameBuffer.cpp
 )
 
 add_library(AvsPrism::Avs ALIAS avsprism_avs)

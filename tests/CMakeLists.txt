@@ -1,5 +1,6 @@
 add_executable(avsprism_tests
     smoke_test.cpp
+    avs/frame_buffer_test.cpp
     avs/library_test.cpp
     avs/pixel_format_test.cpp
 )
