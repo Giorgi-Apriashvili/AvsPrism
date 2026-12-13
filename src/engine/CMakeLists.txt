@@ -1,4 +1,5 @@
 add_library(avsprism_engine STATIC
+    AudioRingBuffer.h
     AutocompleteEngine.h
     AutocompleteEngine.cpp
     AvsLexer.h
@@ -11,6 +12,7 @@ add_library(avsprism_engine STATIC
     FrameScheduler.cpp
     FunctionDocs.h
     FunctionDocs.cpp
+    IAudioBackend.h
     ISessionBackend.h
     InProcessSession.h
     InProcessSession.cpp
@@ -22,6 +24,8 @@ add_library(avsprism_engine STATIC
     SliderParser.cpp
     ThreadPool.h
     ThreadPool.cpp
+    WasapiAudioEngine.h
+    WasapiAudioEngine.cpp
 )
 
 add_library(AvsPrism::Engine ALIAS avsprism_engine)
@@ -37,4 +41,5 @@ target_link_libraries(avsprism_engine
         AvsPrism::Avs
     PRIVATE
         $<$<PLATFORM_ID:Windows>:ole32>
+        $<$<PLATFORM_ID:Windows>:avrt>
 )
