@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.28)
+
+project(
+    AvsPrism
+    VERSION 0.1.0
+    DESCRIPTION "Modern C++23 AviSynth+ script editor for Windows 11"
+    LANGUAGES C CXX
+)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(AVSPRISM_BUILD_TESTS "Build AvsPrism unit and integration tests" ON)
+option(AVSPRISM_ENABLE_QT "Enable Qt 6 UI targets" ON)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+include(CompilerWarnings)
+include(FetchAviSynthHeaders)
+
+if(AVSPRISM_ENABLE_QT)
+    set(CMAKE_AUTOMOC ON)
+    set(CMAKE_AUTORCC ON)
+    set(CMAKE_AUTOUIC OFF)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg)
+    qt_standard_project_setup(REQUIRES 6.8)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/CMakeLists.txt")
+    add_subdirectory(src)
+endif()
+
+if(AVSPRISM_BUILD_TESTS)
+    include(CTest)
+    include(FetchTestDeps)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+        add_subdirectory(tests)
+    endif()
+endif()

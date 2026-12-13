@@ -1,0 +1,84 @@
+{
+  "version": 8,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 28,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "win11-msvc-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "toolset": {
+        "value": "host=x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl.exe",
+        "CMAKE_CXX_COMPILER": "cl.exe",
+        "CMAKE_PREFIX_PATH": "C:/Qt/6.10.3/msvc2022_64",
+        "AVSPRISM_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win11-msvc-debug",
+      "displayName": "Windows 11 x64 MSVC (Debug)",
+      "inherits": "win11-msvc-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "win11-msvc-release",
+      "displayName": "Windows 11 x64 MSVC (Release)",
+      "inherits": "win11-msvc-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "win11-msvc-relwithdebinfo",
+      "displayName": "Windows 11 x64 MSVC (RelWithDebInfo)",
+      "inherits": "win11-msvc-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win11-msvc-debug",
+      "configurePreset": "win11-msvc-debug"
+    },
+    {
+      "name": "win11-msvc-release",
+      "configurePreset": "win11-msvc-release"
+    },
+    {
+      "name": "win11-msvc-relwithdebinfo",
+      "configurePreset": "win11-msvc-relwithdebinfo"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "win11-msvc-debug",
+      "configurePreset": "win11-msvc-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win11-msvc-release",
+      "configurePreset": "win11-msvc-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
