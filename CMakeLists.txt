@@ -25,6 +25,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(CompilerWarnings)
 include(FetchAviSynthHeaders)
+include(FetchLua)
 if(WIN32)
     include(FetchScintilla)
 endif()
