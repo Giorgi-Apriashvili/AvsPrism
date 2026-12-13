@@ -71,6 +71,7 @@ struct ColorimetryOverrides {
     float hdr_peak_nits = 1000.0f;
     float sdr_target_nits = 203.0f;
     bool output_hdr10 = false;
+    bool show_alpha_checkerboard = false;
 };
 
 struct ResolvedColorimetry {

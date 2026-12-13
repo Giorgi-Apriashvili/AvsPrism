@@ -14,6 +14,7 @@ add_executable(avsprism_tests
     engine/session_test.cpp
     engine/thread_pool_test.cpp
     render/colorimetry_test.cpp
+    render/d3d11_renderer_test.cpp
 )
 
 add_dependencies(avsprism_tests

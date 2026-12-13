@@ -260,7 +260,9 @@ void D3D11VideoRenderer::drawIntoTarget(ID3D11RenderTargetView* rtv, int target_
     pa.view_params[0] = static_cast<float>(state_.colorimetry.channel_view);
     pa.view_params[2] = static_cast<float>(cmp);
     pa.view_params[3] = std::clamp(state_.split_pos, 0.0f, 1.0f);
-    pa.extra_params = {zoom, state_.diff_gain, state_.show_pixel_grid ? 1.0f : 0.0f,
+    const int extra_flags = (state_.show_pixel_grid ? 1 : 0) |
+                            (state_.colorimetry.show_alpha_checkerboard ? 2 : 0);
+    pa.extra_params = {zoom, state_.diff_gain, static_cast<float>(extra_flags),
                        static_cast<float>(target_w)};
 
     D3D11_MAPPED_SUBRESOURCE ma{};

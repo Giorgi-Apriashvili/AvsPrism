@@ -157,11 +157,17 @@ FrameShaderParams buildFrameShaderParams(const avs::FrameBuffer& frame,
 
     if (fmt.family == avs::ColorFamily::Yuv || fmt.family == avs::ColorFamily::Grey) {
         if (fmt.isFloat()) {
-            // AviSynth+ 32-bit float: Y in [0, 1], U/V centered at 0 in [-0.5, +0.5]
-            y_offset = 0.0f;
-            y_scale = 1.0f;
+            // AviSynth+ 32-bit float: U/V centered at 0.0; limited range keeps 16..235 / 224 scale.
             uv_center = 0.0f;
-            uv_scale = 1.0f;
+            if (resolved.range == ColorRange::Limited) {
+                y_offset = static_cast<float>(16.0 / 255.0);
+                y_scale = static_cast<float>(255.0 / 219.0);
+                uv_scale = static_cast<float>(255.0 / 224.0);
+            } else {
+                y_offset = 0.0f;
+                y_scale = 1.0f;
+                uv_scale = 1.0f;
+            }
         } else {
             const double max_code = static_cast<double>((1u << fmt.bits_per_component) - 1u);
             const double shift = static_cast<double>(1u << (fmt.bits_per_component - 8u));

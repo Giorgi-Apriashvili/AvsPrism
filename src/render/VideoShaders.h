@@ -271,15 +271,19 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
         final_col = float4(diffHeatmap(diff), 1.0);
     }
 
-    // Checkerboard alpha compositing when alpha < 1
-    if (final_col.a < 0.999) {
+    int extra_flags = (int)(a_extra_params.z + 0.5);
+    bool show_grid = (extra_flags & 1) != 0;
+    bool show_alpha_chk = (extra_flags & 2) != 0;
+
+    // Optional checkerboard alpha compositing (opt-in since AviSynth RGB32 leaves alpha=0 by default)
+    if (show_alpha_chk && final_col.a < 0.999) {
         uint2 cell = uint2(pos.xy) / 8;
         float chk = ((cell.x + cell.y) & 1) ? 0.28 : 0.18;
         final_col.rgb = lerp(chk.xxx, final_col.rgb, final_col.a);
     }
 
     // Crisp pixel grid overlay at >= 800% zoom
-    if (a_extra_params.z > 0.5 && a_extra_params.x >= 8.0) {
+    if (show_grid && a_extra_params.x >= 8.0) {
         float2 px_coord = img_uv * a_frame_info.xy;
         float2 f = frac(px_coord);
         float thresh = 1.0 / a_extra_params.x;
