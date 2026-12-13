@@ -8,6 +8,7 @@ add_executable(avsprism_tests
     avs/pixel_format_test.cpp
     avs/plugin_catalog_test.cpp
     avs/plugin_compat_test.cpp
+    engine/thread_pool_test.cpp
 )
 
 add_dependencies(avsprism_tests
@@ -30,6 +31,7 @@ target_link_libraries(avsprism_tests
     PRIVATE
         AvsPrism::Warnings
         AvsPrism::Avs
+        AvsPrism::Engine
         Catch2::Catch2WithMain
 )
 

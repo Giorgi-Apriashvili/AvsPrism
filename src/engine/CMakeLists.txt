@@ -1,0 +1,17 @@
+add_library(avsprism_engine STATIC
+    ThreadPool.h
+    ThreadPool.cpp
+)
+
+add_library(AvsPrism::Engine ALIAS avsprism_engine)
+
+target_include_directories(avsprism_engine
+    PUBLIC
+        "${CMAKE_SOURCE_DIR}/src"
+)
+
+target_link_libraries(avsprism_engine
+    PUBLIC
+        AvsPrism::Warnings
+        AvsPrism::Avs
+)
