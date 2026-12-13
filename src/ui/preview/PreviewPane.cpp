@@ -49,6 +49,7 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     connect(timeline_, &TimelineWidget::seekRequested, this, [this](int frame) {
         playback_.setCurrentFrame(frame);
         transport_->setCurrentFrame(frame);
+        emit userScrubbed(frame);
         emit seekRequested(frame);
     });
     connect(transport_, &TransportBar::playPauseToggled, this, &PreviewPane::togglePlayback);
@@ -57,6 +58,7 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     connect(transport_, &TransportBar::frameJumpRequested, this, [this](int frame) {
         playback_.setCurrentFrame(frame);
         timeline_->setCurrentFrame(frame);
+        emit userScrubbed(frame);
         emit seekRequested(frame);
     });
     connect(transport_, &TransportBar::zoomFitRequested, this,
@@ -132,10 +134,12 @@ void PreviewPane::togglePlayback() {
         playback_.pause();
         playback_timer_->stop();
         transport_->setPlaying(false);
+        emit playbackStateChanged(false);
     } else {
         playback_.play(timeline_->currentFrame());
         playback_timer_->start();
         transport_->setPlaying(true);
+        emit playbackStateChanged(true);
     }
 }
 
@@ -143,6 +147,7 @@ void PreviewPane::stopPlayback() {
     playback_.stop();
     playback_timer_->stop();
     transport_->setPlaying(false);
+    emit playbackStateChanged(false);
     const int f = playback_.currentFrame();
     timeline_->setCurrentFrame(f);
     transport_->setCurrentFrame(f);

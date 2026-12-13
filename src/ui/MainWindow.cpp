@@ -4,15 +4,21 @@
 #include "render/FrameExport.h"
 #include "render/GpuScopes.h"
 #include "ui/Win11Dwm.h"
+#include "ui/panels/CommandPalette.h"
 #include "ui/panels/PluginManagerDialog.h"
 #include "version.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QCloseEvent>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QList>
+
+#include <chrono>
+#include <cmath>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -60,6 +66,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     debounce_timer_ = new QTimer(this);
     debounce_timer_->setSingleShot(true);
     debounce_timer_->setInterval(350);
+    autosave_timer_ = new QTimer(this);
+    autosave_timer_->setInterval(30000);
 
     buildLayout();
     buildMenus();
@@ -72,11 +80,21 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         rescanPluginCatalogAsync();
     }
 
-    newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
+    if (!restoreSessionSnapshot()) {
+        newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
+    }
+    autosave_timer_->start();
 }
 
 MainWindow::~MainWindow() {
+    audio_engine_.stop();
     bg_pool_.shutdown();
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    saveSessionSnapshot();
+    audio_engine_.stop();
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::showEvent(QShowEvent* event) {
@@ -174,6 +192,7 @@ void MainWindow::buildMenus() {
     view_menu->addSeparator();
     view_menu->addAction(editor_dock_->toggleViewAction());
     view_menu->addAction(diagnostics_dock_->toggleViewAction());
+    view_menu->addAction(macro_dock_->toggleViewAction());
     view_menu->addAction(slider_dock_->toggleViewAction());
     view_menu->addAction(inspector_dock_->toggleViewAction());
     view_menu->addAction(scope_dock_->toggleViewAction());
@@ -213,9 +232,13 @@ void MainWindow::buildMenus() {
     });
 
     auto* tools_menu = menuBar()->addMenu(QStringLiteral("&Tools"));
+    auto* act_palette = tools_menu->addAction(QStringLiteral("&Command Palette..."),
+                                              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
+    tools_menu->addSeparator();
     auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
     auto* act_graph = tools_menu->addAction(QStringLiteral("Dump &Filter Graph"));
+    connect(act_palette, &QAction::triggered, this, &MainWindow::openCommandPalette);
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
     connect(act_graph, &QAction::triggered, this, [this]() {
@@ -273,6 +296,13 @@ void MainWindow::buildLayout() {
     diagnostics_ = new DiagnosticsPanel(diagnostics_dock_);
     diagnostics_dock_->setWidget(diagnostics_);
     addDockWidget(Qt::BottomDockWidgetArea, diagnostics_dock_);
+
+    macro_dock_ = new QDockWidget(QStringLiteral("Macros & CLI Encoder"), this);
+    macro_panel_ = new MacroPanel(macro_dock_);
+    macro_dock_->setWidget(macro_panel_);
+    addDockWidget(Qt::BottomDockWidgetArea, macro_dock_);
+    tabifyDockWidget(diagnostics_dock_, macro_dock_);
+    diagnostics_dock_->raise();
     resizeDocks({diagnostics_dock_}, {140}, Qt::Vertical);
 
     slider_dock_ = new QDockWidget(QStringLiteral("Sliders"), this);
@@ -377,7 +407,68 @@ void MainWindow::connectSignals() {
     connect(diagnostics_, &DiagnosticsPanel::filterGraphRequested, this,
             &MainWindow::requestFilterGraphAsync);
     connect(debounce_timer_, &QTimer::timeout, this, &MainWindow::reloadActiveTab);
+    connect(autosave_timer_, &QTimer::timeout, this, &MainWindow::saveSessionSnapshot);
     connect(preview_, &PreviewPane::seekRequested, tabs_, &TabManager::seekActive);
+    connect(preview_, &PreviewPane::userScrubbed, this, [this](int frame) {
+        if (audio_engine_.isRunning()) {
+            if (auto* tab = tabs_->activeTab(); tab && tab->clip_info && tab->clip_info->has_audio) {
+                const double sec = preview_->playback().frameToSeconds(frame);
+                audio_engine_.seekSamples(
+                    static_cast<std::int64_t>(std::llround(sec * tab->clip_info->audio_sample_rate)));
+            }
+        }
+    });
+    connect(preview_, &PreviewPane::playbackStateChanged, this, &MainWindow::syncAudioPlayback);
+    connect(preview_->transport(), &TransportBar::muteToggled, this,
+            [this](bool m) { audio_engine_.setMuted(m); });
+    connect(preview_->transport(), &TransportBar::volumeChanged, this,
+            [this](float v) { audio_engine_.setVolume(v); });
+
+    macro_panel_->setMacroCallbacks({
+        .get_text = [this]() { return editor_->utf8Text(); },
+        .set_text = [this](const std::string& s) { editor_->setText(QString::fromUtf8(s)); },
+        .insert_text = [this](const std::string& s) { editor_->insertTextAtCursor(QString::fromUtf8(s)); },
+        .get_frame = [this]() { return preview_->timeline()->currentFrame(); },
+        .seek = [this](int f) { tabs_->seekActive(f); },
+        .get_clip_info =
+            [this]() -> std::optional<avs::ClipInfo> {
+                auto* t = tabs_->activeTab();
+                return t ? t->clip_info : std::nullopt;
+            },
+        .get_current_frame =
+            [this]() -> std::shared_ptr<const avs::FrameBuffer> {
+                auto* t = tabs_->activeTab();
+                return t ? t->last_frame : nullptr;
+            },
+        .toggle_bookmark =
+            [this](int f, const std::string& title) {
+                crop_trim_->bookmarkManager().toggleBookmark(f, title);
+                std::vector<int> bms;
+                for (const auto& b : crop_trim_->bookmarkManager().bookmarks()) {
+                    bms.push_back(b.frame);
+                }
+                preview_->timeline()->setBookmarks(std::move(bms));
+            },
+        .add_trim =
+            [this](int a, int b) {
+                crop_trim_->bookmarkManager().addTrimRange(a, b);
+                preview_->timeline()->setTrimRanges(crop_trim_->bookmarkManager().trimRanges());
+            },
+        .reload = [this]() { reloadActiveTab(); },
+    });
+    macro_panel_->setCliVariablesProvider([this]() {
+        scripting::CliToolVariables v;
+        if (auto* t = tabs_->activeTab()) {
+            v.script_path = t->file_path;
+            if (t->clip_info.has_value()) {
+                v.width = t->clip_info->width;
+                v.height = t->clip_info->height;
+                v.num_frames = t->clip_info->num_frames;
+                v.fps = t->clip_info->fps();
+            }
+        }
+        return v;
+    });
 
     connect(preview_->viewport(), &VideoViewport::pixelHovered, this,
             [this](int x, int y, const avs::PixelSample& s, const avs::PixelFormatInfo& fmt) {
@@ -514,6 +605,10 @@ void MainWindow::onActiveTabChanged(int index) {
         return;
     }
     const int prev_frame = tabs_->activeTab() ? tabs_->activeTab()->current_frame : 0;
+    if (preview_->playback().state() == engine::PlaybackState::Playing) {
+        preview_->stopPlayback();
+    }
+    audio_engine_.stop();
     tabs_->setActiveIndex(index);
     auto* tab = tabs_->activeTab();
     if (tab == nullptr) {
@@ -777,6 +872,108 @@ void MainWindow::runGpuAutocrop(int mod_align) {
     if (crop.has_value() && crop->valid) {
         crop_trim_->applyAutocropRect(*crop);
     }
+}
+
+void MainWindow::openCommandPalette() {
+    QList<QAction*> all;
+    for (QAction* top : menuBar()->actions()) {
+        if (auto* menu = top->menu()) {
+            all.append(menu->actions());
+        }
+    }
+    CommandPalette dlg(all, theme_, this);
+    dlg.exec();
+}
+
+void MainWindow::syncAudioPlayback(bool playing) {
+    if (!playing) {
+        audio_engine_.stop();
+        preview_->playback().setClockSource(nullptr);
+        return;
+    }
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->scheduler || !tab->clip_info.has_value() ||
+        !tab->clip_info->has_audio || tab->clip_info->audio_sample_rate <= 0) {
+        return;
+    }
+    const auto& ci = *tab->clip_info;
+    engine::AudioStreamSpec spec{
+        .sample_rate = ci.audio_sample_rate,
+        .channels = ci.audio_channels,
+        .avs_sample_type = ci.audio_sample_type,
+        .total_samples = ci.num_audio_samples,
+    };
+    const double start_sec = preview_->playback().frameToSeconds(preview_->timeline()->currentFrame());
+    const auto start_sample = static_cast<std::int64_t>(std::llround(start_sec * ci.audio_sample_rate));
+    auto sched = tab->scheduler;
+
+    auto res = audio_engine_.start(
+        spec, start_sample,
+        [sched = std::move(sched)](void* dst, std::int64_t pos, std::int64_t count) {
+            return sched->readAudio(dst, pos, count).has_value();
+        });
+    if (res.has_value()) {
+        preview_->playback().setClockSource([this]() {
+            const double ac = audio_engine_.playbackClockSeconds();
+            if (ac >= 0.0) {
+                return ac;
+            }
+            using namespace std::chrono;
+            return duration<double>(steady_clock::now().time_since_epoch()).count();
+        });
+    }
+}
+
+void MainWindow::saveSessionSnapshot() {
+    engine::SessionSnapshot snap;
+    snap.dark_theme = (theme_ == AppTheme::Dark);
+    snap.active_tab_index = std::max(0, tabs_->activeIndex());
+    snap.autoload_dirs = tabs_->autoloadDirs();
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (const auto* t = tabs_->tabAt(i)) {
+            const QByteArray tu8 = t->title.toUtf8();
+            const QByteArray su8 = t->script_text.toUtf8();
+            snap.tabs.push_back(engine::SavedTabState{
+                .title = std::string(tu8.constData(), static_cast<std::size_t>(tu8.size())),
+                .file_path = t->file_path,
+                .script_text = std::string(su8.constData(), static_cast<std::size_t>(su8.size())),
+                .current_frame = t->current_frame,
+                .dirty = t->dirty,
+            });
+        }
+    }
+    (void)engine::SessionStore::save(engine::SessionStore::defaultSessionPath(), snap);
+}
+
+bool MainWindow::restoreSessionSnapshot() {
+    auto loaded = engine::SessionStore::load(engine::SessionStore::defaultSessionPath());
+    if (!loaded.has_value() || loaded->tabs.empty()) {
+        return false;
+    }
+    for (const auto& d : loaded->autoload_dirs) {
+        tabs_->addAutoloadDir(d);
+    }
+    if (!loaded->dark_theme) {
+        applyTheme(AppTheme::Light);
+    }
+    for (const auto& st : loaded->tabs) {
+        const int idx =
+            tabs_->createTab(QString::fromUtf8(st.title), QString::fromUtf8(st.script_text), st.file_path);
+        if (auto* tab = tabs_->tabAt(idx)) {
+            tab->current_frame = st.current_frame;
+            tab->dirty = st.dirty;
+        }
+        const QSignalBlocker b(tab_bar_);
+        tab_bar_->addTab(QString::fromUtf8(st.title));
+        tabs_->compileTab(idx, QString::fromUtf8(st.script_text));
+    }
+    const int target_idx = std::clamp(loaded->active_tab_index, 0, tabs_->count() - 1);
+    {
+        const QSignalBlocker b(tab_bar_);
+        tab_bar_->setCurrentIndex(target_idx);
+    }
+    onActiveTabChanged(target_idx);
+    return true;
 }
 
 void MainWindow::updateStatusAvsLabel(std::size_t plugins, std::size_t internals) {

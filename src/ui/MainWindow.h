@@ -3,7 +3,9 @@
 #include "avs/AvsLibrary.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
+#include "engine/SessionStore.h"
 #include "engine/ThreadPool.h"
+#include "engine/WasapiAudioEngine.h"
 #include "render/D3D11Device.h"
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
@@ -11,6 +13,7 @@
 #include "ui/panels/CropTrimPanel.h"
 #include "ui/panels/DiagnosticsPanel.h"
 #include "ui/panels/InspectorPanel.h"
+#include "ui/panels/MacroPanel.h"
 #include "ui/panels/ScopePanel.h"
 #include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
@@ -40,6 +43,7 @@ signals:
 
 protected:
     void showEvent(QShowEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     void buildMenus();
@@ -57,9 +61,13 @@ private:
     void rescanPluginCatalogAsync();
     void requestFilterGraphAsync(int mode);
     void openPluginManagerDialog();
+    void openCommandPalette();
     void saveFrameSnapshotDialog();
     void copyFrameToClipboard();
     void runGpuAutocrop(int mod_align);
+    void syncAudioPlayback(bool playing);
+    void saveSessionSnapshot();
+    bool restoreSessionSnapshot();
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
@@ -73,6 +81,7 @@ private:
     std::shared_ptr<render::D3D11Device> d3d_device_;
     engine::AutocompleteEngine autocomplete_;
     engine::FunctionDocs function_docs_;
+    engine::WasapiAudioEngine audio_engine_;
     engine::ThreadPool bg_pool_{2};
     TabManager* tabs_ = nullptr;
 
@@ -82,6 +91,8 @@ private:
     EditorPane* editor_ = nullptr;
     QDockWidget* diagnostics_dock_ = nullptr;
     DiagnosticsPanel* diagnostics_ = nullptr;
+    QDockWidget* macro_dock_ = nullptr;
+    MacroPanel* macro_panel_ = nullptr;
     QDockWidget* slider_dock_ = nullptr;
     SliderPanel* slider_panel_ = nullptr;
     QDockWidget* inspector_dock_ = nullptr;
@@ -91,6 +102,7 @@ private:
     QDockWidget* crop_trim_dock_ = nullptr;
     CropTrimPanel* crop_trim_ = nullptr;
     QTimer* debounce_timer_ = nullptr;
+    QTimer* autosave_timer_ = nullptr;
 
     QLabel* status_avs_ = nullptr;
     QLabel* status_gpu_ = nullptr;

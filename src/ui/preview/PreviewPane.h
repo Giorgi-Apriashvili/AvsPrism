@@ -42,6 +42,8 @@ public:
 
 signals:
     void seekRequested(int frame);
+    void userScrubbed(int frame);
+    void playbackStateChanged(bool playing);
 
 private:
     VideoViewport* viewport_ = nullptr;
