@@ -27,6 +27,10 @@ std::expected<CompileOutcome, avs::ScriptError> InProcessSession::compileScript(
     std::string_view script_utf8, const std::filesystem::path& script_path,
     std::uint64_t revision) {
     const auto t0 = std::chrono::steady_clock::now();
+    std::unique_lock<std::recursive_mutex> lifecycle_lock;
+    if (library_) {
+        lifecycle_lock = std::unique_lock<std::recursive_mutex>(library_->lifecycleMutex());
+    }
 
     // Release previous clip before tearing down previous environment for clean reload.
     clip_.reset();

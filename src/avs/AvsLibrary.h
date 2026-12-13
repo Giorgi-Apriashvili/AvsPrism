@@ -47,12 +47,17 @@ public:
     [[nodiscard]] std::expected<AVS_ScriptEnvironment*, std::string> createRawEnvironment();
     void destroyRawEnvironment(AVS_ScriptEnvironment* env) noexcept;
 
+    // Serializes AviSynth+ environment creation, plugin autoloading, Eval, and teardown
+    // so non-reentrant third-party plugins (.NET/C/CUDA autoloaders) never race across tabs.
+    // Frame decoding (AvsClip::getFrame / Prefetch) remains 100% lock-free parallel.
+    [[nodiscard]] std::recursive_mutex& lifecycleMutex() const noexcept { return env_mutex_; }
+
 private:
     explicit AvsLibrary(AVS_Library* lib) noexcept : lib_(lib) {}
 
     AVS_Library* lib_ = nullptr;
     AvsCapabilities caps_;
-    std::mutex env_mutex_;
+    mutable std::recursive_mutex env_mutex_;
 };
 
 }  // namespace avsprism::avs

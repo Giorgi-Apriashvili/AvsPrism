@@ -69,6 +69,7 @@ std::expected<void, ScriptError> AvsEnvironment::addAutoloadDir(
     if (directory.empty() || api()->avs_invoke == nullptr) {
         return {};
     }
+    std::scoped_lock lock(library_->lifecycleMutex());
     const std::string dir_utf8 = pathToUtf8(directory);
     auto res = sehInvoke([this, &dir_utf8, to_front]() -> AVS_Value {
         AVS_Value args[3] = {
@@ -149,6 +150,7 @@ std::vector<std::string> AvsEnvironment::listAutoloadDirs() const {
     if (api()->avs_invoke == nullptr) {
         return dirs;
     }
+    std::scoped_lock lock(library_->lifecycleMutex());
     AVS_Value arg = avs_new_value_bool(1);
     const char* names[1] = {"utf8"};
     AVS_Value ret = api()->avs_invoke(env_, "ListAutoloadDirs", avs_new_value_array(&arg, 1),
@@ -181,6 +183,7 @@ bool AvsEnvironment::functionExists(std::string_view name) const noexcept {
     if (api()->avs_function_exists == nullptr) {
         return false;
     }
+    std::scoped_lock lock(library_->lifecycleMutex());
     const std::string key(name);
     return api()->avs_function_exists(env_, key.c_str()) != 0;
 }
@@ -220,6 +223,7 @@ void AvsEnvironment::setScriptPathVars(const std::filesystem::path& script_path)
 
 std::expected<EvalResult, ScriptError> AvsEnvironment::evalScript(
     std::string_view script_utf8, const std::filesystem::path& script_path) {
+    std::scoped_lock lock(library_->lifecycleMutex());
     setScriptPathVars(script_path);
 
     const std::string script_str(script_utf8);
