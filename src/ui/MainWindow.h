@@ -51,6 +51,19 @@ public:
     [[nodiscard]] ToolDrawer* toolDrawer() noexcept { return drawer_; }
     [[nodiscard]] QSplitter* workspaceSplitter() noexcept { return splitter_; }
     [[nodiscard]] TabManager* tabManager() noexcept { return tabs_; }
+    [[nodiscard]] SliderPanel* sliderPanel() noexcept { return slider_panel_; }
+    [[nodiscard]] InspectorPanel* inspectorPanel() noexcept { return inspector_; }
+    [[nodiscard]] ScopePanel* scopePanel() noexcept { return scope_panel_; }
+    [[nodiscard]] CropTrimPanel* cropTrimPanel() noexcept { return crop_trim_; }
+    [[nodiscard]] DiagnosticsPanel* diagnosticsPanel() noexcept { return diagnostics_; }
+    [[nodiscard]] const engine::AutocompleteEngine& autocompleteEngine() const noexcept {
+        return autocomplete_;
+    }
+    [[nodiscard]] const engine::FunctionDocs& functionDocs() const noexcept {
+        return function_docs_;
+    }
+    void triggerReload() { reloadActiveTab(); }
+    void toggleFocus() { toggleFocusBetweenPanes(); }
 
 signals:
     void catalogUpdated();

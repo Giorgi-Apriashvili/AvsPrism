@@ -601,6 +601,20 @@ bool AvsScintillaEditor::isCaretInViewport() const noexcept {
 #endif
 }
 
+void AvsScintillaEditor::undo() {
+#ifdef _WIN32
+    send(SCI_UNDO);
+#endif
+}
+
+void* AvsScintillaEditor::nativeScintillaHwnd() const noexcept {
+#ifdef _WIN32
+    return sci_hwnd_;
+#else
+    return nullptr;
+#endif
+}
+
 void AvsScintillaEditor::focusEditor() {
 #ifdef _WIN32
     QWidget::setFocus(Qt::OtherFocusReason);

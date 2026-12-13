@@ -73,8 +73,10 @@ public:
     void insertTextAtCursor(const QString& text);
     void gotoLineColumn(int line_1based, int column_1based = 1);
     void toggleCommentSelection();
+    void undo();
     void adjustZoom(int delta);
     void resetZoom();
+    [[nodiscard]] void* nativeScintillaHwnd() const noexcept;
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
     void applyTheme(AppTheme theme);

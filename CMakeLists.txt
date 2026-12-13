@@ -31,7 +31,7 @@ if(WIN32)
 endif()
 
 if(AVSPRISM_ENABLE_QT)
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg OPTIONAL_COMPONENTS Test)
     qt_standard_project_setup(REQUIRES 6.8)
     set(CMAKE_AUTOMOC OFF)
     set(CMAKE_AUTORCC OFF)

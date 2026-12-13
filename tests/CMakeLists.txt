@@ -56,3 +56,24 @@ target_link_libraries(avsprism_tests
 )
 
 catch_discover_tests(avsprism_tests)
+
+if(AVSPRISM_ENABLE_QT AND TARGET Qt6::Test)
+    add_executable(avsprism_ui_tests
+        ui/ui_integration_test.cpp
+    )
+    set_target_properties(avsprism_ui_tests PROPERTIES
+        AUTOMOC ON
+    )
+    target_include_directories(avsprism_ui_tests
+        PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+    )
+    target_link_libraries(avsprism_ui_tests
+        PRIVATE
+            AvsPrism::Warnings
+            AvsPrism::Ui
+            Qt6::Test
+            $<$<PLATFORM_ID:Windows>:dwmapi>
+    )
+    add_test(NAME avsprism_ui_tests COMMAND avsprism_ui_tests)
+endif()

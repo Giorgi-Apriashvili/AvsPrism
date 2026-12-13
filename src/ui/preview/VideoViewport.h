@@ -56,6 +56,9 @@ public:
     void zoomByFactor(double factor);
     void showErrorBanner(const QString& message);
     void clearErrorBanner();
+    [[nodiscard]] bool isErrorBannerVisible() const noexcept {
+        return error_strip_ != nullptr && error_strip_->isVisible();
+    }
 
     void focusPreview();
     [[nodiscard]] bool hasPreviewFocus() const noexcept;
