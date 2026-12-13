@@ -5,6 +5,9 @@ add_library(avsprism_render STATIC
     D3D11Device.cpp
     D3D11VideoRenderer.h
     D3D11VideoRenderer.cpp
+    GpuScopeShaders.h
+    GpuScopes.h
+    GpuScopes.cpp
     PlaneTextureUploader.h
     PlaneTextureUploader.cpp
     VideoShaders.h
