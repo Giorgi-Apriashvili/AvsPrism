@@ -1,6 +1,10 @@
 add_library(avsprism_avs STATIC
+    AvsLibrary.h
+    AvsLibrary.cpp
     AvsPixelFormat.h
     AvsPixelFormat.cpp
+    AvsSehGuard.h
+    AvsSehGuard.c
 )
 
 add_library(AvsPrism::Avs ALIAS avsprism_avs)
