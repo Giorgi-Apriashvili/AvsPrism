@@ -26,13 +26,12 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
     error_tree_ = new QTreeWidget(this);
     error_tree_->setRootIsDecorated(false);
     error_tree_->setAlternatingRowColors(true);
+    error_tree_->setWordWrap(true);
     error_tree_->setHeaderLabels(
-        {QStringLiteral("Severity"), QStringLiteral("Line"), QStringLiteral("Col"),
-         QStringLiteral("Message")});
+        {QStringLiteral("Sev"), QStringLiteral("Line"), QStringLiteral("Message")});
     error_tree_->header()->setStretchLastSection(true);
-    error_tree_->setColumnWidth(0, 86);
-    error_tree_->setColumnWidth(1, 56);
-    error_tree_->setColumnWidth(2, 48);
+    error_tree_->setColumnWidth(0, 52);
+    error_tree_->setColumnWidth(1, 44);
     tabs_->addTab(error_tree_, QStringLiteral("Problems (0)"));
 
     auto activateItem = [this](QTreeWidgetItem* item) {
@@ -40,7 +39,7 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
             return;
         }
         const int line = item->data(1, Qt::UserRole).toInt();
-        const int col = item->data(2, Qt::UserRole).toInt();
+        const int col = item->data(1, Qt::UserRole + 1).toInt();
         if (line > 0) {
             emit errorActivated(line, std::max(1, col));
         }
@@ -89,14 +88,19 @@ void DiagnosticsPanel::clearDiagnostics() {
 
 void DiagnosticsPanel::setScriptError(const avs::ScriptError& error) {
     error_tree_->clear();
+    const QString msg = QString::fromStdString(error.message);
     auto* item = new QTreeWidgetItem(error_tree_);
-    item->setText(0, error.is_hardware_fault ? QStringLiteral("SEH Crash")
+    item->setText(0, error.is_hardware_fault ? QStringLiteral("Crash")
                                              : QStringLiteral("Error"));
-    item->setText(1, error.line > 0 ? QString::number(error.line) : QStringLiteral("-"));
-    item->setText(2, error.column > 0 ? QString::number(error.column) : QStringLiteral("-"));
-    item->setText(3, QString::fromStdString(error.message));
+    item->setText(1, error.line > 0
+                         ? (error.column > 0
+                                ? QStringLiteral("%1:%2").arg(error.line).arg(error.column)
+                                : QString::number(error.line))
+                         : QStringLiteral("-"));
+    item->setText(2, msg);
+    item->setToolTip(2, msg);
     item->setData(1, Qt::UserRole, error.line);
-    item->setData(2, Qt::UserRole, error.column);
+    item->setData(1, Qt::UserRole + 1, error.column);
     item->setForeground(0, QColor(248, 113, 113));
     tabs_->setTabText(0, QStringLiteral("Problems (1)"));
     tabs_->setCurrentIndex(0);
@@ -107,8 +111,8 @@ void DiagnosticsPanel::setInfoMessage(const QString& message) {
     auto* item = new QTreeWidgetItem(error_tree_);
     item->setText(0, QStringLiteral("Info"));
     item->setText(1, QStringLiteral("-"));
-    item->setText(2, QStringLiteral("-"));
-    item->setText(3, message);
+    item->setText(2, message);
+    item->setToolTip(2, message);
     item->setForeground(0, QColor(76, 194, 255));
     tabs_->setTabText(0, QStringLiteral("Problems (0)"));
 }

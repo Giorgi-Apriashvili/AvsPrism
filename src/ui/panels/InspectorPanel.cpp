@@ -84,8 +84,8 @@ InspectorPanel::InspectorPanel(QWidget* parent) : QWidget(parent) {
     clip_tree_->setAlternatingRowColors(true);
     clip_tree_->setHeaderLabels({QStringLiteral("Field"), QStringLiteral("Value")});
     clip_tree_->header()->setStretchLastSection(true);
-    clip_tree_->setColumnWidth(0, 102);
-    clip_tree_->setMaximumHeight(168);
+    clip_tree_->setColumnWidth(0, 92);
+    clip_tree_->setMaximumHeight(172);
     root->addWidget(clip_tree_);
 
     auto* lbl_probe = new QLabel(QStringLiteral("PIXEL PROBE"), this);
@@ -144,12 +144,13 @@ void InspectorPanel::setClipInfo(const std::optional<avs::ClipInfo>& info) {
                ci.is_field_based ? (ci.is_tff ? QStringLiteral("Interlaced (TFF)")
                                               : QStringLiteral("Interlaced (BFF)"))
                                  : QStringLiteral("Progressive"));
-    addPropRow(clip_tree_, QStringLiteral("Audio"),
-               ci.has_audio ? QStringLiteral("%1 Hz, %2 ch (%3 samples)")
-                                  .arg(ci.audio_sample_rate)
-                                  .arg(ci.audio_channels)
-                                  .arg(ci.num_audio_samples)
-                            : QStringLiteral("None"));
+    const QString audio_str =
+        ci.has_audio ? QStringLiteral("%1 Hz, %2 ch (%3M smp)")
+                           .arg(ci.audio_sample_rate)
+                           .arg(ci.audio_channels)
+                           .arg(static_cast<double>(ci.num_audio_samples) / 1e6, 0, 'f', 1)
+                     : QStringLiteral("None");
+    addPropRow(clip_tree_, QStringLiteral("Audio"), audio_str);
 }
 
 void InspectorPanel::setFrame(const std::shared_ptr<const avs::FrameBuffer>& frame) {

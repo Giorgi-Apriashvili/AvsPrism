@@ -7,11 +7,14 @@
 #include <QImage>
 #include <QWidget>
 
+#include <array>
 #include <memory>
 
+class QButtonGroup;
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QToolButton;
 
 namespace avsprism::ui {
 
@@ -41,11 +44,14 @@ private:
     render::ColorimetryOverrides last_overrides_;
     render::AutocropRect last_autocrop_;
     QImage last_image_;
+    render::ScopeMode active_mode_ = render::ScopeMode::Histogram;
 
-    QComboBox* mode_combo_ = nullptr;
+    QButtonGroup* mode_group_ = nullptr;
+    std::array<QToolButton*, 4> mode_buttons_{};
     QComboBox* mod_combo_ = nullptr;
     QPushButton* autocrop_btn_ = nullptr;
     QLabel* scope_canvas_ = nullptr;
+    QLabel* signal_label_ = nullptr;
     QLabel* crop_label_ = nullptr;
 };
 
