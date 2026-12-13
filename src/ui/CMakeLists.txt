@@ -22,8 +22,12 @@ add_library(avsprism_ui STATIC
     editor/FindReplaceBar.cpp
     panels/DiagnosticsPanel.h
     panels/DiagnosticsPanel.cpp
+    panels/InspectorPanel.h
+    panels/InspectorPanel.cpp
     panels/PluginManagerDialog.h
     panels/PluginManagerDialog.cpp
+    panels/ScopePanel.h
+    panels/ScopePanel.cpp
     panels/SliderPanel.h
     panels/SliderPanel.cpp
     preview/PreviewPane.h
