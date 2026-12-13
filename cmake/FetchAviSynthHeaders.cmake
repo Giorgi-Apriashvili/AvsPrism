@@ -2,13 +2,13 @@ set(AVSPRISM_AVISYNTH_VERSION "3.7.6" CACHE STRING "Pinned AviSynth+ header rele
 set(AVSPRISM_AVISYNTH_INCLUDE_DIR "" CACHE PATH "Optional local path to AviSynth+ avs_core/include")
 
 if(AVSPRISM_AVISYNTH_INCLUDE_DIR STREQUAL "")
-    set(_avs_deps_dir "${CMAKE_BINARY_DIR}/_deps")
-    set(_avs_archive "${_avs_deps_dir}/AviSynthPlus-v${AVSPRISM_AVISYNTH_VERSION}.tar.gz")
-    set(_avs_extract_dir "${_avs_deps_dir}/avisynthplus-src")
+    set(_avs_cache_dir "${CMAKE_SOURCE_DIR}/build/_cache")
+    set(_avs_archive "${_avs_cache_dir}/AviSynthPlus-v${AVSPRISM_AVISYNTH_VERSION}.tar.gz")
+    set(_avs_extract_dir "${CMAKE_BINARY_DIR}/_deps/avisynthplus-src")
     set(_avs_inc_dir "${_avs_extract_dir}/AviSynthPlus-${AVSPRISM_AVISYNTH_VERSION}/avs_core/include")
 
     if(NOT EXISTS "${_avs_inc_dir}/avisynth_c_loader.h")
-        file(MAKE_DIRECTORY "${_avs_deps_dir}")
+        file(MAKE_DIRECTORY "${_avs_cache_dir}")
         if(NOT EXISTS "${_avs_archive}")
             set(_avs_url "https://github.com/AviSynth/AviSynthPlus/archive/refs/tags/v${AVSPRISM_AVISYNTH_VERSION}.tar.gz")
             message(STATUS "Downloading AviSynth+ v${AVSPRISM_AVISYNTH_VERSION} headers from ${_avs_url}")

@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
 
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
+
 project(
     AvsPrism
     VERSION 0.1.0
@@ -23,11 +27,11 @@ include(CompilerWarnings)
 include(FetchAviSynthHeaders)
 
 if(AVSPRISM_ENABLE_QT)
-    set(CMAKE_AUTOMOC ON)
-    set(CMAKE_AUTORCC ON)
-    set(CMAKE_AUTOUIC OFF)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg)
     qt_standard_project_setup(REQUIRES 6.8)
+    set(CMAKE_AUTOMOC OFF)
+    set(CMAKE_AUTORCC OFF)
+    set(CMAKE_AUTOUIC OFF)
 endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/CMakeLists.txt")
