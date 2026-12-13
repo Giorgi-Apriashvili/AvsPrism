@@ -46,6 +46,13 @@ public:
     void setErrorSquiggle(int line_1based, int column_1based, const QString& message);
     void clearErrorSquiggle();
 
+    bool findNext(const QString& query, bool match_case, bool whole_word, bool regex,
+                  bool backwards = false);
+    bool replaceCurrent(const QString& query, const QString& replacement, bool match_case,
+                        bool whole_word, bool regex);
+    int replaceAll(const QString& query, const QString& replacement, bool match_case,
+                   bool whole_word, bool regex);
+
     [[nodiscard]] QPoint caretGlobalBottom() const;
     [[nodiscard]] QPoint caretGlobalTop() const;
 
