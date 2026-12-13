@@ -1,4 +1,8 @@
 add_library(avsprism_avs STATIC
+    AvsClip.h
+    AvsClip.cpp
+    AvsError.h
+    AvsError.cpp
     AvsLibrary.h
     AvsLibrary.cpp
     AvsPixelFormat.h
