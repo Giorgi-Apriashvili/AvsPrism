@@ -3,6 +3,8 @@ add_subdirectory(engine)
 add_subdirectory(render)
 
 if(AVSPRISM_ENABLE_QT)
+    add_subdirectory(ui)
+
     qt_add_executable(AvsPrism
         main.cpp
         version.h
@@ -12,11 +14,7 @@ if(AVSPRISM_ENABLE_QT)
     target_link_libraries(AvsPrism
         PRIVATE
             AvsPrism::Warnings
-            AvsPrism::AviSynthHeaders
-            Qt6::Core
-            Qt6::Gui
-            Qt6::Widgets
-            Qt6::Svg
+            AvsPrism::Ui
     )
 
     set_target_properties(AvsPrism PROPERTIES

@@ -1,0 +1,32 @@
+add_library(avsprism_ui STATIC
+    ThemeManager.h
+    ThemeManager.cpp
+    Win11Dwm.h
+    Win11Dwm.cpp
+)
+
+add_library(AvsPrism::Ui ALIAS avsprism_ui)
+
+set_target_properties(avsprism_ui PROPERTIES
+    AUTOMOC ON
+    AUTORCC ON
+)
+
+target_include_directories(avsprism_ui
+    PUBLIC
+        "${CMAKE_SOURCE_DIR}/src"
+)
+
+target_link_libraries(avsprism_ui
+    PUBLIC
+        AvsPrism::Warnings
+        AvsPrism::Avs
+        AvsPrism::Engine
+        AvsPrism::Render
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+        Qt6::Svg
+    PRIVATE
+        $<$<PLATFORM_ID:Windows>:dwmapi>
+)
