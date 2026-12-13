@@ -1,4 +1,5 @@
 #include "engine/InProcessSession.h"
+#include "engine/SliderParser.h"
 
 #include <chrono>
 
@@ -52,7 +53,8 @@ std::expected<CompileOutcome, avs::ScriptError> InProcessSession::compileScript(
         catalog_seeded_ = true;
     }
 
-    auto eval_res = (*new_env)->evalScript(script_utf8, script_path);
+    const std::string processed_script = SliderParser::preprocessForAviSynth(script_utf8);
+    auto eval_res = (*new_env)->evalScript(processed_script, script_path);
     if (!eval_res.has_value()) {
         return std::unexpected(std::move(eval_res.error()));
     }

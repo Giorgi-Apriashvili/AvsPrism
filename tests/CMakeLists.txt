@@ -16,6 +16,7 @@ add_executable(avsprism_tests
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp
     engine/session_test.cpp
+    engine/slider_parser_test.cpp
     engine/thread_pool_test.cpp
     render/colorimetry_test.cpp
     render/d3d11_renderer_test.cpp
