@@ -1,4 +1,6 @@
 add_library(avsprism_scripting STATIC
+    CliToolRunner.h
+    CliToolRunner.cpp
     LuaMacroHost.h
     LuaMacroHost.cpp
 )
