@@ -4,6 +4,7 @@ add_executable(avsprism_tests
     avs/frame_buffer_test.cpp
     avs/library_test.cpp
     avs/pixel_format_test.cpp
+    avs/plugin_catalog_test.cpp
 )
 
 target_include_directories(avsprism_tests
