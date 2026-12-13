@@ -97,6 +97,7 @@ PluginManagerDialog::PluginManagerDialog(AppTheme theme, QWidget* parent)
     auto* import_db_btn = new QPushButton(QStringLiteral("Import AvsPmod FilterDB..."), this);
     auto* rescan_btn = new QPushButton(QStringLiteral("Rescan Catalog"), this);
     auto* insert_btn = new QPushButton(QStringLiteral("Insert into Script"), this);
+    insert_btn->setProperty("accent", true);
     auto* close_btn = new QPushButton(QStringLiteral("Close"), this);
 
     btn_row->addWidget(add_dir_btn);
@@ -174,6 +175,16 @@ void PluginManagerDialog::rebuildTable() {
     int scripts = 0;
     int shown = 0;
 
+    struct RowEntry {
+        std::size_t sig_idx = 0;
+        int match_rank = 0;
+        QString name;
+        QString formatted;
+        QString origin;
+    };
+    std::vector<RowEntry> rows;
+    rows.reserve(signatures_.size());
+
     for (std::size_t i = 0; i < signatures_.size(); ++i) {
         const auto& sig = signatures_[i];
         if (sig.source == avs::FunctionSource::Plugin) {
@@ -191,25 +202,51 @@ void PluginManagerDialog::rebuildTable() {
         const QString name = QString::fromStdString(sig.name);
         const QString formatted = QString::fromStdString(sig.formatSignature());
         const QString origin = QString::fromStdString(sig.origin_file);
-        if (!needle.isEmpty() && !name.contains(needle, Qt::CaseInsensitive) &&
-            !formatted.contains(needle, Qt::CaseInsensitive) &&
-            !origin.contains(needle, Qt::CaseInsensitive)) {
-            continue;
+        int rank = 3;
+        if (!needle.isEmpty()) {
+            if (name.compare(needle, Qt::CaseInsensitive) == 0) {
+                rank = 0;
+            } else if (name.startsWith(needle, Qt::CaseInsensitive)) {
+                rank = 1;
+            } else if (name.contains(needle, Qt::CaseInsensitive)) {
+                rank = 2;
+            } else if (formatted.contains(needle, Qt::CaseInsensitive) ||
+                       origin.contains(needle, Qt::CaseInsensitive)) {
+                rank = 3;
+            } else {
+                continue;
+            }
         }
+        rows.push_back(RowEntry{i, rank, name, formatted, origin});
+    }
 
+    std::stable_sort(rows.begin(), rows.end(), [](const RowEntry& a, const RowEntry& b) {
+        if (a.match_rank != b.match_rank) {
+            return a.match_rank < b.match_rank;
+        }
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+
+    for (const auto& entry : rows) {
+        const auto& sig = signatures_[entry.sig_idx];
         auto* row = new QTreeWidgetItem(table_);
-        row->setText(0, name);
+        row->setText(0, entry.name);
         row->setText(1, sourceDisplayName(sig.source));
-        row->setText(2, formatted);
-        row->setText(3, origin);
-        row->setData(0, Qt::UserRole, static_cast<qulonglong>(i));
+        row->setText(2, entry.formatted);
+        row->setText(3, entry.origin);
+        row->setData(0, Qt::UserRole, static_cast<qulonglong>(entry.sig_idx));
         row->setForeground(0, sourceColor(sig.source, p));
         row->setForeground(1, sourceColor(sig.source, p));
         ++shown;
     }
 
-    table_->setSortingEnabled(true);
-    table_->sortByColumn(0, Qt::AscendingOrder);
+    table_->setSortingEnabled(needle.isEmpty());
+    if (needle.isEmpty()) {
+        table_->sortByColumn(0, Qt::AscendingOrder);
+    }
+    if (table_->topLevelItemCount() > 0) {
+        table_->setCurrentItem(table_->topLevelItem(0));
+    }
     summary_label_->setText(
         QStringLiteral("%1 shown (%2 plugins, %3 internal, %4 scripts)")
             .arg(shown)

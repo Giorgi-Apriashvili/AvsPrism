@@ -1,12 +1,16 @@
 #include "ui/panels/SliderPanel.h"
+#include "ui/Win11Dwm.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -198,7 +202,9 @@ void SliderPanel::rebuildControls() {
             def.step > 0.0 ? def.step : (def.is_float ? std::pow(10.0, -def.decimals) : 1.0);
         spin->setSingleStep(single_step);
         spin->setValue(def.current_value);
-        spin->setFixedWidth(86);
+        spin->setAlignment(Qt::AlignRight);
+        spin->setFont(ThemeManager::makeMonoFont(9.0));
+        spin->setFixedWidth(88);
         top->addWidget(spin);
 
         auto* reset_btn = new QToolButton(row_widget);
@@ -321,31 +327,99 @@ void SliderPanel::openGenerateFilterDialog() {
         return;
     }
     const auto sigs = autocomplete_->snapshotCatalog();
-    QStringList names;
-    names.reserve(static_cast<qsizetype>(sigs.size()));
-    for (const auto& s : sigs) {
-        names.push_back(QString::fromStdString(s.name));
-    }
-    names.sort(Qt::CaseInsensitive);
-    if (names.isEmpty()) {
+    if (sigs.empty()) {
         return;
     }
 
-    bool ok = false;
-    const QString chosen = QInputDialog::getItem(
-        this, QStringLiteral("Generate Filter Sliders"),
-        QStringLiteral("Choose AviSynth+ filter:"), names, 0, true, &ok);
-    if (!ok || chosen.isEmpty()) {
-        return;
-    }
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Generate Filter Sliders"));
+    dlg.resize(520, 420);
 
-    const std::string target = chosen.toStdString();
-    for (const auto& s : sigs) {
-        if (QString::fromStdString(s.name).compare(chosen, Qt::CaseInsensitive) == 0) {
-            const auto* doc = (docs_ != nullptr) ? docs_->find(s.name) : nullptr;
-            const std::string call = engine::SliderParser::generateSliderCall(s, doc);
+    auto* lay = new QVBoxLayout(&dlg);
+    lay->setContentsMargins(12, 12, 12, 12);
+    lay->setSpacing(8);
+
+    auto* search = new QLineEdit(&dlg);
+    search->setPlaceholderText(QStringLiteral("Fuzzy-search filter name (e.g. Tweak, Sharpen, Levels)..."));
+    search->setClearButtonEnabled(true);
+    lay->addWidget(search);
+
+    auto* list = new QListWidget(&dlg);
+    lay->addWidget(list, 1);
+
+    auto* sig_preview = new QLabel(&dlg);
+    sig_preview->setProperty("role", "badge");
+    sig_preview->setWordWrap(true);
+    lay->addWidget(sig_preview);
+
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    if (auto* ok_btn = buttons->button(QDialogButtonBox::Ok)) {
+        ok_btn->setText(QStringLiteral("Insert Sliders"));
+        ok_btn->setProperty("accent", true);
+    }
+    lay->addWidget(buttons);
+
+    std::vector<std::size_t> visible_indices;
+    auto rebuild = [&](const QString& q) {
+        const QByteArray u8 = q.trimmed().toUtf8();
+        const std::string_view needle(u8.constData(), static_cast<std::size_t>(u8.size()));
+        struct Entry {
+            std::size_t idx;
+            int score;
+        };
+        std::vector<Entry> matches;
+        for (std::size_t i = 0; i < sigs.size(); ++i) {
+            if (needle.empty()) {
+                matches.push_back({i, 0});
+            } else if (auto sc = engine::fuzzyScore(needle, sigs[i].name); sc.has_value()) {
+                matches.push_back({i, *sc});
+            }
+        }
+        std::stable_sort(matches.begin(), matches.end(), [&](const Entry& a, const Entry& b) {
+            if (a.score != b.score) {
+                return a.score > b.score;
+            }
+            return sigs[a.idx].name < sigs[b.idx].name;
+        });
+
+        list->clear();
+        visible_indices.clear();
+        const std::size_t cap = std::min<std::size_t>(matches.size(), 200);
+        for (std::size_t i = 0; i < cap; ++i) {
+            visible_indices.push_back(matches[i].idx);
+            list->addItem(QString::fromStdString(sigs[matches[i].idx].name));
+        }
+        if (list->count() > 0) {
+            list->setCurrentRow(0);
+        } else {
+            sig_preview->setText(QStringLiteral("No matching filters"));
+        }
+    };
+
+    connect(list, &QListWidget::currentRowChanged, &dlg, [&](int row) {
+        if (row >= 0 && static_cast<std::size_t>(row) < visible_indices.size()) {
+            sig_preview->setText(
+                QString::fromStdString(sigs[visible_indices[static_cast<std::size_t>(row)]].formatSignature()));
+        }
+    });
+    connect(search, &QLineEdit::textChanged, &dlg, rebuild);
+    connect(search, &QLineEdit::returnPressed, &dlg, &QDialog::accept);
+    connect(list, &QListWidget::itemDoubleClicked, &dlg, [&](QListWidgetItem*) { dlg.accept(); });
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    rebuild(QString());
+    dlg.ensurePolished();
+    applyWin11WindowChrome(&dlg, theme_ == AppTheme::Dark);
+    search->setFocus();
+
+    if (dlg.exec() == QDialog::Accepted) {
+        const int row = list->currentRow();
+        if (row >= 0 && static_cast<std::size_t>(row) < visible_indices.size()) {
+            const auto& sig = sigs[visible_indices[static_cast<std::size_t>(row)]];
+            const auto* doc = (docs_ != nullptr) ? docs_->find(sig.name) : nullptr;
+            const std::string call = engine::SliderParser::generateSliderCall(sig, doc);
             emit insertSnippetRequested(QString::fromUtf8(call) + QLatin1Char('\n'));
-            return;
         }
     }
 }

@@ -4,15 +4,85 @@
 
 #include <QAction>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPainter>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <vector>
 
 namespace avsprism::ui {
+
+namespace {
+
+constexpr int kShortcutRole = Qt::UserRole + 1;
+
+class CommandItemDelegate final : public QStyledItemDelegate {
+public:
+    explicit CommandItemDelegate(AppTheme theme, QObject* parent = nullptr)
+        : QStyledItemDelegate(parent), theme_(theme) {}
+
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+        return QSize(520, 30);
+    }
+
+    void paint(QPainter* p, const QStyleOptionViewItem& opt,
+               const QModelIndex& idx) const override {
+        const auto c = ThemeManager::colors(theme_);
+        const bool sel = (opt.state & QStyle::State_Selected) != 0;
+        const QRect r = opt.rect;
+
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing, true);
+        if (sel) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(c.control_hover);
+            p->drawRoundedRect(r.adjusted(2, 1, -2, -1), 5.0, 5.0);
+            p->setBrush(c.accent);
+            p->drawRoundedRect(QRect(r.left() + 2, r.top() + 5, 2, r.height() - 10), 1.0, 1.0);
+        }
+
+        const QString title = idx.data(Qt::DisplayRole).toString();
+        const QString shortcut = idx.data(kShortcutRole).toString();
+
+        int right_edge = r.right() - 10;
+        if (!shortcut.isEmpty()) {
+            QFont sc_font = ThemeManager::makeMonoFont(8.0);
+            const QFontMetrics fm(sc_font);
+            const int pill_w = fm.horizontalAdvance(shortcut) + 14;
+            const int pill_h = 20;
+            const QRect pill(right_edge - pill_w, r.top() + (r.height() - pill_h) / 2, pill_w,
+                             pill_h);
+            p->setPen(QPen(c.border, 1.0));
+            p->setBrush(sel ? c.panel_bg : c.control_bg);
+            p->drawRoundedRect(pill, 4.0, 4.0);
+            p->setFont(sc_font);
+            p->setPen(sel ? c.accent : c.text_secondary);
+            p->drawText(pill, Qt::AlignCenter, shortcut);
+            right_edge = pill.left() - 10;
+        }
+
+        QFont title_font = opt.font;
+        if (sel) {
+            title_font.setWeight(QFont::Medium);
+        }
+        p->setFont(title_font);
+        p->setPen(c.text_primary);
+        p->drawText(QRect(r.left() + 12, r.top(), std::max(10, right_edge - (r.left() + 12)),
+                          r.height()),
+                    Qt::AlignVCenter | Qt::AlignLeft, title);
+        p->restore();
+    }
+
+private:
+    AppTheme theme_ = AppTheme::Dark;
+};
+
+}  // namespace
 
 CommandPalette::CommandPalette(const QList<QAction*>& actions, AppTheme theme, QWidget* parent)
     : QDialog(parent), actions_(actions), theme_(theme) {
@@ -29,6 +99,8 @@ CommandPalette::CommandPalette(const QList<QAction*>& actions, AppTheme theme, Q
     root->addWidget(input_);
 
     list_ = new QListWidget(this);
+    list_->setUniformItemSizes(true);
+    list_->setItemDelegate(new CommandItemDelegate(theme_, list_));
     root->addWidget(list_, 1);
 
     connect(input_, &QLineEdit::textChanged, this, [this](const QString&) { rebuildMatches(); });
@@ -82,6 +154,7 @@ void CommandPalette::rebuildMatches() {
     struct Scored {
         QAction* act = nullptr;
         QString label;
+        QString shortcut;
         int score = 0;
     };
     std::vector<Scored> matches;
@@ -102,9 +175,7 @@ void CommandPalette::rebuildMatches() {
             continue;
         }
         const QString sc_str = act->shortcut().toString(QKeySequence::NativeText);
-        const QString display =
-            sc_str.isEmpty() ? clean : QStringLiteral("%1    [%2]").arg(clean, sc_str);
-        matches.push_back(Scored{act, display, *sc});
+        matches.push_back(Scored{act, clean, sc_str, *sc});
     }
 
     std::stable_sort(matches.begin(), matches.end(),
@@ -114,7 +185,8 @@ void CommandPalette::rebuildMatches() {
     filtered_.clear();
     for (const auto& m : matches) {
         filtered_.push_back(m.act);
-        list_->addItem(m.label);
+        auto* item = new QListWidgetItem(m.label, list_);
+        item->setData(kShortcutRole, m.shortcut);
     }
     if (list_->count() > 0) {
         list_->setCurrentRow(0);

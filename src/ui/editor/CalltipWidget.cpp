@@ -1,4 +1,5 @@
 #include "ui/editor/CalltipWidget.h"
+#include "ui/Win11Dwm.h"
 #include "ui/editor/EditorTheme.h"
 
 #include <QGuiApplication>
@@ -12,13 +13,14 @@ namespace avsprism::ui {
 
 CalltipWidget::CalltipWidget(QWidget* parent)
     : QFrame(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus) {
+    setObjectName(QStringLiteral("CalltipWidget"));
     setAttribute(Qt::WA_ShowWithoutActivating, true);
     setFocusPolicy(Qt::NoFocus);
     setMaximumWidth(580);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(10, 6, 10, 6);
-    layout->setSpacing(4);
+    layout->setContentsMargins(11, 8, 11, 8);
+    layout->setSpacing(5);
 
     sig_label_ = new QLabel(this);
     sig_label_->setTextFormat(Qt::RichText);
@@ -37,8 +39,7 @@ void CalltipWidget::applyTheme(AppTheme theme) {
     theme_ = theme;
     const SyntaxPalette p = syntaxPaletteForTheme(theme);
     const QString mono = ThemeManager::preferredMonoFontFamily();
-    setStyleSheet(QStringLiteral(
-                      "CalltipWidget { background: %1; border: 1px solid %2; border-radius: 7px; }")
+    setStyleSheet(QStringLiteral("QFrame#CalltipWidget { background: %1; border: 1px solid %2; }")
                       .arg(p.popup_bg.name(), p.popup_border.name()));
     sig_label_->setStyleSheet(
         QStringLiteral("background: transparent; color: %1; "
@@ -47,6 +48,9 @@ void CalltipWidget::applyTheme(AppTheme theme) {
     doc_label_->setStyleSheet(
         QStringLiteral("background: transparent; color: %1; font-size: 8.5pt;")
             .arg(p.popup_muted_fg.name()));
+    if (isVisible()) {
+        applyWin11PopupChrome(this, theme_ == AppTheme::Dark);
+    }
 }
 
 void CalltipWidget::showCalltip(const engine::CalltipInfo& tip, const QPoint& global_top_anchor,
@@ -147,6 +151,7 @@ void CalltipWidget::showCalltip(const engine::CalltipInfo& tip, const QPoint& gl
     move(pos);
     if (!isVisible()) {
         show();
+        applyWin11PopupChrome(this, theme_ == AppTheme::Dark);
     }
 }
 

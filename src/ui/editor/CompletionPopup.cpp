@@ -1,4 +1,5 @@
 #include "ui/editor/CompletionPopup.h"
+#include "ui/Win11Dwm.h"
 #include "ui/editor/EditorTheme.h"
 
 #include <QFont>
@@ -67,6 +68,7 @@ public:
         const QRect r = option.rect;
         if (selected) {
             painter->fillRect(r, p.popup_selected_bg);
+            painter->fillRect(QRect(r.left(), r.top() + 2, 2, r.height() - 4), p.caret);
         }
 
         // Semantic kind badge pill
@@ -142,6 +144,7 @@ private:
 
 CompletionPopup::CompletionPopup(QWidget* parent)
     : QFrame(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus) {
+    setObjectName(QStringLiteral("CompletionPopup"));
     setAttribute(Qt::WA_ShowWithoutActivating, true);
     setFocusPolicy(Qt::NoFocus);
 
@@ -183,7 +186,7 @@ void CompletionPopup::applyTheme(AppTheme theme) {
     const SyntaxPalette p = syntaxPaletteForTheme(theme);
     const QString mono = ThemeManager::preferredMonoFontFamily();
     setStyleSheet(QStringLiteral(
-                      "CompletionPopup { background: %1; border: 1px solid %2; border-radius: 7px; }"
+                      "QFrame#CompletionPopup { background: %1; border: 1px solid %2; }"
                       "QListWidget { background: transparent; border: none; outline: none; }")
                       .arg(p.popup_bg.name(), p.popup_border.name()));
     detail_label_->setStyleSheet(
@@ -193,6 +196,9 @@ void CompletionPopup::applyTheme(AppTheme theme) {
     doc_label_->setStyleSheet(
         QStringLiteral("background: transparent; color: %1; font-size: 8.5pt;")
             .arg(p.popup_muted_fg.name()));
+    if (isVisible()) {
+        applyWin11PopupChrome(this, theme_ == AppTheme::Dark);
+    }
     list_->viewport()->update();
 }
 
@@ -235,6 +241,7 @@ void CompletionPopup::showCompletions(const std::vector<engine::CompletionItem>&
     move(pos);
     if (!isVisible()) {
         show();
+        applyWin11PopupChrome(this, theme_ == AppTheme::Dark);
     }
 }
 
