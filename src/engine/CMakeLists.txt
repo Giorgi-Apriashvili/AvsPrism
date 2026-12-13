@@ -1,4 +1,6 @@
 add_library(avsprism_engine STATIC
+    FrameCache.h
+    FrameCache.cpp
     ThreadPool.h
     ThreadPool.cpp
 )
