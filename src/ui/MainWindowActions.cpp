@@ -52,9 +52,14 @@ void MainWindow::updateFocusBadge(bool video_focused) {
     status_focus_btn_->setText(video_focused ? QStringLiteral("FOCUS: VIDEO")
                                              : QStringLiteral("FOCUS: EDITOR"));
     status_focus_btn_->setStyleSheet(
-        QStringLiteral("color: %1; font-family: '%2', Consolas; font-size: 8pt; font-weight: 600;")
-            .arg(video_focused ? c.accent.name() : c.text_secondary.name(),
-                 ThemeManager::preferredMonoFontFamily()));
+        QStringLiteral("QToolButton { background: %1; color: %2; border: 1px solid %3; "
+                       "border-radius: 4px; padding: 0 8px; min-height: 0px; "
+                       "font-family: '%4', Consolas; font-size: 8pt; font-weight: 600; }"
+                       "QToolButton:hover { border-color: %5; }")
+            .arg(c.control_bg.name(),
+                 video_focused ? c.accent.name() : c.text_secondary.name(),
+                 video_focused ? c.accent.name() : c.border.name(),
+                 ThemeManager::preferredMonoFontFamily(), c.accent.name()));
 }
 
 void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
@@ -352,7 +357,7 @@ void MainWindow::updateStatusClipInfo() {
     const QString hdr =
         preview_->viewport()->isHdrOutputActive() ? QStringLiteral(" \u2022 HDR10") : QString();
     status_clip_->setText(
-        QStringLiteral("  %1\u00D7%2 \u2022 %3 \u2022 %4 fps \u2022 %5 frames%6")
+        QStringLiteral("  \u2022  %1\u00D7%2 \u2022 %3 \u2022 %4 fps \u2022 %5 frames%6")
             .arg(ci.width)
             .arg(ci.height)
             .arg(QString::fromUtf8(ci.format.name.data(),

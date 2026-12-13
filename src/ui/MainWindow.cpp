@@ -327,10 +327,13 @@ void MainWindow::buildLayout() {
     tab_lay->setSpacing(5);
 
     tab_bar_ = new QTabBar(tab_strip);
+    tab_bar_->setDocumentMode(true);
+    tab_bar_->setDrawBase(false);
     tab_bar_->setTabsClosable(false);
     tab_bar_->setMovable(false);
     tab_bar_->setExpanding(false);
-    tab_bar_->setUsesScrollButtons(true);
+    tab_bar_->setUsesScrollButtons(false);
+    tab_bar_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     tab_lay->addWidget(tab_bar_);
 
     btn_new_tab_ = new QToolButton(tab_strip);
@@ -353,6 +356,12 @@ void MainWindow::buildLayout() {
     btn_auto_reload_->setText(QStringLiteral("Auto"));
     btn_auto_reload_->setToolTip(QStringLiteral("Auto-reload preview on script edits"));
     tab_lay->addWidget(btn_auto_reload_);
+
+    auto* tab_sep = new QFrame(tab_strip);
+    tab_sep->setFrameShape(QFrame::VLine);
+    tab_sep->setFixedHeight(16);
+    tab_sep->setStyleSheet(QStringLiteral("color: rgba(128, 140, 160, 70);"));
+    tab_lay->addWidget(tab_sep);
 
     btn_split_ = new QToolButton(tab_strip);
     btn_split_->setProperty("iconOnly", true);
@@ -425,6 +434,7 @@ void MainWindow::buildLayout() {
 
     status_avs_ = new QLabel(this);
     status_gpu_ = new QLabel(this);
+    status_gpu_->setProperty("role", "muted");
     status_clip_ = new QLabel(this);
     status_pixel_ = new QLabel(this);
     status_pixel_->setProperty("role", "mono");
@@ -436,11 +446,11 @@ void MainWindow::buildLayout() {
     status_cursor_->setAlignment(Qt::AlignCenter);
 
     status_focus_btn_ = new QToolButton(this);
-    status_focus_btn_->setProperty("compact", true);
+    status_focus_btn_->setFixedHeight(20);
     status_focus_btn_->setToolTip(QStringLiteral("Active keyboard focus — click or press F6 to switch"));
     updateFocusBadge(false);
 
-    statusBar()->setContentsMargins(6, 0, 6, 0);
+    statusBar()->setContentsMargins(8, 1, 8, 1);
     statusBar()->addWidget(status_avs_);
     statusBar()->addWidget(status_gpu_);
     statusBar()->addWidget(status_clip_, 1);
@@ -451,7 +461,7 @@ void MainWindow::buildLayout() {
     updateStatusAvsLabel(0, 0);
     if (d3d_device_) {
         status_gpu_->setText(
-            QStringLiteral("  %1  ").arg(QString::fromUtf8(d3d_device_->adapterName())));
+            QStringLiteral("  \u2022  %1").arg(QString::fromUtf8(d3d_device_->adapterName())));
     }
 }
 

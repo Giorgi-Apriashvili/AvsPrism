@@ -62,7 +62,8 @@ TransportBar::TransportBar(QWidget* parent) : QWidget(parent) {
 
     spin_frame_ = new QSpinBox(this);
     spin_frame_->setRange(0, 0);
-    spin_frame_->setFixedWidth(84);
+    spin_frame_->setFixedWidth(78);
+    spin_frame_->setAlignment(Qt::AlignRight);
     spin_frame_->setFont(ThemeManager::makeMonoFont(9.0));
     spin_frame_->setToolTip(QStringLiteral("Current Frame (Ctrl+G to jump)"));
 
@@ -75,27 +76,27 @@ TransportBar::TransportBar(QWidget* parent) : QWidget(parent) {
     combo_zoom_ = new QComboBox(this);
     combo_zoom_->addItems({QStringLiteral("Fit"), QStringLiteral("50%"), QStringLiteral("100%"),
                            QStringLiteral("200%"), QStringLiteral("400%"), QStringLiteral("800%")});
-    combo_zoom_->setFixedWidth(74);
+    combo_zoom_->setFixedWidth(76);
     combo_zoom_->setToolTip(QStringLiteral("Viewport Zoom (Ctrl+1 Fit, Ctrl+0 100%)"));
 
     combo_compare_ = new QComboBox(this);
     combo_compare_->addItems({QStringLiteral("Single"), QStringLiteral("Split Wipe"),
                               QStringLiteral("Side-by-Side"), QStringLiteral("Diff Map")});
-    combo_compare_->setFixedWidth(96);
+    combo_compare_->setFixedWidth(108);
     combo_compare_->setToolTip(QStringLiteral("A/B Tab Comparison Mode"));
 
     combo_channel_ = new QComboBox(this);
     combo_channel_->addItems({QStringLiteral("Composite"), QStringLiteral("Y / R"),
                               QStringLiteral("U / G"), QStringLiteral("V / B"),
                               QStringLiteral("Alpha")});
-    combo_channel_->setFixedWidth(92);
+    combo_channel_->setFixedWidth(108);
     combo_channel_->setToolTip(QStringLiteral("Channel View"));
 
     combo_matrix_ = new QComboBox(this);
     combo_matrix_->addItems({QStringLiteral("Matrix: Auto"), QStringLiteral("BT.709"),
                              QStringLiteral("BT.601"), QStringLiteral("BT.2020"),
                              QStringLiteral("YCgCo")});
-    combo_matrix_->setFixedWidth(104);
+    combo_matrix_->setFixedWidth(120);
     combo_matrix_->setToolTip(QStringLiteral("YUV Colorimetry Matrix"));
 
     lbl_telemetry_ = new QLabel(QStringLiteral("Idle"), this);

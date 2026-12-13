@@ -4,14 +4,94 @@
 #include <QByteArray>
 #include <QFontDatabase>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
+#include <QProxyStyle>
 #include <QStyleFactory>
+#include <QStyleOption>
 #include <QSvgRenderer>
 
 namespace avsprism::ui {
 
 namespace {
+
+class PrismProxyStyle final : public QProxyStyle {
+public:
+    explicit PrismProxyStyle(ThemeColors colors)
+        : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))), colors_(colors) {}
+
+    int styleHint(StyleHint hint, const QStyleOption* opt = nullptr, const QWidget* w = nullptr,
+                  QStyleHintReturn* ret = nullptr) const override {
+        if (hint == SH_UnderlineShortcut) {
+            return 0;
+        }
+        return QProxyStyle::styleHint(hint, opt, w, ret);
+    }
+
+    void drawPrimitive(PrimitiveElement elem, const QStyleOption* opt, QPainter* p,
+                       const QWidget* w = nullptr) const override {
+        if (opt != nullptr &&
+            (elem == PE_IndicatorArrowDown || elem == PE_IndicatorArrowUp ||
+             elem == PE_IndicatorSpinDown || elem == PE_IndicatorSpinUp)) {
+            const bool up = (elem == PE_IndicatorArrowUp || elem == PE_IndicatorSpinUp);
+            const bool spin = (elem == PE_IndicatorSpinUp || elem == PE_IndicatorSpinDown);
+            const bool enabled = (opt->state & State_Enabled) != 0;
+            const bool hover = (opt->state & State_MouseOver) != 0;
+            const QColor col =
+                !enabled ? colors_.text_muted : (hover ? colors_.accent : colors_.text_secondary);
+
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing, true);
+            p->setPen(QPen(col, spin ? 1.4 : 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p->setBrush(Qt::NoBrush);
+
+            const QPointF c = QRectF(opt->rect).center();
+            const double dx = spin ? 2.6 : 3.6;
+            const double dy = spin ? 1.4 : 2.1;
+            QPainterPath path;
+            if (up) {
+                path.moveTo(c.x() - dx, c.y() + dy);
+                path.lineTo(c.x(), c.y() - dy);
+                path.lineTo(c.x() + dx, c.y() + dy);
+            } else {
+                path.moveTo(c.x() - dx, c.y() - dy);
+                path.lineTo(c.x(), c.y() + dy);
+                path.lineTo(c.x() + dx, c.y() - dy);
+            }
+            p->drawPath(path);
+            p->restore();
+            return;
+        }
+        QProxyStyle::drawPrimitive(elem, opt, p, w);
+    }
+
+    void drawControl(ControlElement elem, const QStyleOption* opt, QPainter* p,
+                     const QWidget* w = nullptr) const override {
+        if (elem == CE_Splitter && opt != nullptr) {
+            const bool hover = (opt->state & State_MouseOver) != 0;
+            p->save();
+            p->fillRect(opt->rect, hover ? colors_.accent : colors_.border);
+            p->setRenderHint(QPainter::Antialiasing, true);
+            p->setPen(Qt::NoPen);
+            p->setBrush(hover ? colors_.accent_fg : colors_.text_muted);
+            const QRectF r(opt->rect);
+            if (r.width() >= r.height()) {
+                p->drawRoundedRect(QRectF(r.center().x() - 18.0, r.center().y() - 1.0, 36.0, 2.0),
+                                   1.0, 1.0);
+            } else {
+                p->drawRoundedRect(QRectF(r.center().x() - 1.0, r.center().y() - 18.0, 2.0, 36.0),
+                                   1.0, 1.0);
+            }
+            p->restore();
+            return;
+        }
+        QProxyStyle::drawControl(elem, opt, p, w);
+    }
+
+private:
+    ThemeColors colors_;
+};
 
 QString pickInstalledFont(std::initializer_list<const char*> candidates, const char* fallback) {
     static const QStringList installed = QFontDatabase::families();
@@ -86,8 +166,8 @@ ThemeColors ThemeManager::colors(AppTheme theme) {
 }
 
 void ThemeManager::apply(QApplication& app, AppTheme theme) {
-    app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     const auto c = colors(theme);
+    app.setStyle(new PrismProxyStyle(c));
 
     QFont ui_font(preferredUiFontFamily());
     ui_font.setPointSizeF(9.5);
@@ -171,6 +251,7 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
             padding: 3px 8px; min-height: 20px; selection-background-color: %9;
             selection-color: %10;
         }
+        QComboBox { padding-right: 22px; }
         QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
             border-color: %8;
         }
@@ -179,7 +260,7 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         }
         QComboBox::drop-down {
             subcontrol-origin: padding; subcontrol-position: top right; width: 20px;
-            border-left: 1px solid %5; border-top-right-radius: 6px; border-bottom-right-radius: 6px;
+            border: none; background: transparent;
         }
         QComboBox QAbstractItemView {
             background: %2; color: %6; border: 1px solid %5; border-radius: 6px;
@@ -228,13 +309,14 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         QTabWidget::pane { border: 1px solid %5; background: %2; border-radius: 6px; }
         QTabBar { background: transparent; qproperty-drawBase: 0; }
         QTabBar::tab {
-            background: transparent; color: %8; padding: 6px 12px;
-            border: 1px solid transparent; border-bottom: 2px solid transparent;
-            border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px;
+            background: transparent; color: %8; padding: 6px 10px 6px 12px;
+            border: 1px solid transparent; border-top: 2px solid transparent;
+            border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px;
+            margin-right: 2px;
         }
         QTabBar::tab:selected {
-            background: %2; color: %6; border-color: %5; border-bottom: 2px solid %9;
-            font-weight: 600;
+            background: %2; color: %6; border-left: 1px solid %5; border-right: 1px solid %5;
+            border-top: 2px solid %9; border-bottom: none; font-weight: 600;
         }
         QTabBar::tab:hover:!selected { background: %3; color: %6; }
         QPlainTextEdit {
@@ -253,12 +335,12 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         }
         QFrame#TransportFrame { background: %11; border-top: 1px solid %5; }
         QStatusBar {
-            background: %11; color: %7; border-top: 1px solid %5; min-height: 24px;
+            background: %11; color: %7; border-top: 1px solid %5; min-height: 28px;
         }
         QStatusBar::item { border: none; }
         QSplitter::handle { background: %5; }
-        QSplitter::handle:vertical { height: 4px; }
-        QSplitter::handle:horizontal { width: 4px; }
+        QSplitter::handle:vertical { height: 5px; }
+        QSplitter::handle:horizontal { width: 5px; }
         QSplitter::handle:hover { background: %9; }
         QScrollBar:vertical { background: transparent; width: 9px; margin: 2px 1px; }
         QScrollBar::handle:vertical { background: %5; border-radius: 4px; min-height: 28px; }

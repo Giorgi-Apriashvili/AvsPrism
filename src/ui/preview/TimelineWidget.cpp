@@ -99,10 +99,26 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
 
     const QRectF tr = trackRect();
 
-    // Base track groove
-    p.setPen(Qt::NoPen);
-    p.setBrush(c.control_bg);
+    // Base track groove (high-contrast in both Obsidian Dark and Daylight Light)
+    const QColor groove_bg = (theme_ == AppTheme::Light) ? c.border : c.control_bg;
+    p.setPen(QPen(c.border, 1.0));
+    p.setBrush(groove_bg);
     p.drawRoundedRect(tr, 4.0, 4.0);
+    p.setPen(Qt::NoPen);
+
+    // Subtle precision ruler ticks above the track
+    if (tr.width() > 160.0) {
+        QColor tick_col = c.text_muted;
+        tick_col.setAlpha(theme_ == AppTheme::Light ? 90 : 70);
+        p.setPen(QPen(tick_col, 1.0));
+        constexpr int kTicks = 20;
+        for (int i = 0; i <= kTicks; ++i) {
+            const double tx = tr.left() + (tr.width() * i) / kTicks;
+            const double th = (i % 5 == 0) ? 4.5 : 2.5;
+            p.drawLine(QPointF(tx, tr.top() - 2.0 - th), QPointF(tx, tr.top() - 2.0));
+        }
+        p.setPen(Qt::NoPen);
+    }
 
     if (total_frames_ <= 0) {
         return;
