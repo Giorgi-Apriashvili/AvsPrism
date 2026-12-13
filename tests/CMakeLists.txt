@@ -7,6 +7,7 @@ add_executable(avsprism_tests
     avs/library_test.cpp
     avs/pixel_format_test.cpp
     avs/plugin_catalog_test.cpp
+    avs/plugin_compat_test.cpp
 )
 
 add_dependencies(avsprism_tests
