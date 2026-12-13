@@ -1,4 +1,5 @@
 #include "ui/panels/InspectorPanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QFont>
 #include <QHeaderView>
@@ -74,8 +75,8 @@ InspectorPanel::InspectorPanel(QWidget* parent) : QWidget(parent) {
     root->setContentsMargins(6, 6, 6, 6);
     root->setSpacing(6);
 
-    auto* lbl_clip = new QLabel(QStringLiteral("Clip Info"), this);
-    lbl_clip->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* lbl_clip = new QLabel(QStringLiteral("CLIP INFO"), this);
+    lbl_clip->setProperty("role", "section");
     root->addWidget(lbl_clip);
 
     clip_tree_ = new QTreeWidget(this);
@@ -83,22 +84,23 @@ InspectorPanel::InspectorPanel(QWidget* parent) : QWidget(parent) {
     clip_tree_->setAlternatingRowColors(true);
     clip_tree_->setHeaderLabels({QStringLiteral("Field"), QStringLiteral("Value")});
     clip_tree_->header()->setStretchLastSection(true);
-    clip_tree_->setColumnWidth(0, 108);
-    clip_tree_->setMaximumHeight(165);
+    clip_tree_->setColumnWidth(0, 102);
+    clip_tree_->setMaximumHeight(168);
     root->addWidget(clip_tree_);
 
-    auto* lbl_probe = new QLabel(QStringLiteral("Pixel Probe"), this);
-    lbl_probe->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* lbl_probe = new QLabel(QStringLiteral("PIXEL PROBE"), this);
+    lbl_probe->setProperty("role", "section");
     root->addWidget(lbl_probe);
 
     probe_label_ = new QLabel(QStringLiteral("Hover over video to inspect native pixel values"), this);
     probe_label_->setWordWrap(true);
-    probe_label_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
-    probe_label_->setStyleSheet(QStringLiteral("padding: 4px;"));
+    probe_label_->setFont(ThemeManager::makeMonoFont(9.0));
+    probe_label_->setProperty("role", "mono");
+    probe_label_->setContentsMargins(4, 4, 4, 4);
     root->addWidget(probe_label_);
 
-    auto* lbl_props = new QLabel(QStringLiteral("Frame Properties (v9-v14)"), this);
-    lbl_props->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* lbl_props = new QLabel(QStringLiteral("FRAME PROPERTIES (V9-V14)"), this);
+    lbl_props->setProperty("role", "section");
     root->addWidget(lbl_props);
 
     props_tree_ = new QTreeWidget(this);

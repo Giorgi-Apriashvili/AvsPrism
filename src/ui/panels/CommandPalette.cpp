@@ -33,6 +33,7 @@ CommandPalette::CommandPalette(const QList<QAction*>& actions, AppTheme theme, Q
 
     connect(input_, &QLineEdit::textChanged, this, [this](const QString&) { rebuildMatches(); });
     connect(input_, &QLineEdit::returnPressed, this, &CommandPalette::executeSelected);
+    connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { executeSelected(); });
     connect(list_, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { executeSelected(); });
 
     rebuildMatches();
@@ -56,6 +57,14 @@ bool CommandPalette::eventFilter(QObject* watched, QEvent* event) {
         }
         if (ke->key() == Qt::Key_Up && list_->count() > 0) {
             list_->setCurrentRow((list_->currentRow() - 1 + list_->count()) % list_->count());
+            return true;
+        }
+        if (ke->key() == Qt::Key_PageDown && list_->count() > 0) {
+            list_->setCurrentRow(std::min(list_->count() - 1, list_->currentRow() + 8));
+            return true;
+        }
+        if (ke->key() == Qt::Key_PageUp && list_->count() > 0) {
+            list_->setCurrentRow(std::max(0, list_->currentRow() - 8));
             return true;
         }
         if (ke->key() == Qt::Key_Escape) {

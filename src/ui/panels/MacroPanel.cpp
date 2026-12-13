@@ -1,4 +1,5 @@
 #include "ui/panels/MacroPanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QComboBox>
 #include <QFont>
@@ -74,13 +75,13 @@ MacroPanel::MacroPanel(QWidget* parent) : QWidget(parent) {
     lua_lay->addLayout(lua_bar);
 
     macro_editor_ = new QPlainTextEdit(lua_tab);
-    macro_editor_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    macro_editor_->setFont(ThemeManager::makeMonoFont(9.0));
     macro_editor_->setPlainText(QString::fromUtf8(kBuiltinMacros[0].code));
     lua_lay->addWidget(macro_editor_, 2);
 
     macro_output_ = new QPlainTextEdit(lua_tab);
     macro_output_->setReadOnly(true);
-    macro_output_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    macro_output_->setFont(ThemeManager::makeMonoFont(9.0));
     macro_output_->setMaximumHeight(110);
     macro_output_->setPlaceholderText(QStringLiteral("Lua macro output..."));
     lua_lay->addWidget(macro_output_, 1);
@@ -115,7 +116,7 @@ MacroPanel::MacroPanel(QWidget* parent) : QWidget(parent) {
     cli_lay->addLayout(cli_bar);
 
     cli_command_ = new QLineEdit(cli_tab);
-    cli_command_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    cli_command_->setFont(ThemeManager::makeMonoFont(9.0));
     if (!presets.empty()) {
         cli_command_->setText(QString::fromStdString(presets[0].command_template));
     }
@@ -123,7 +124,7 @@ MacroPanel::MacroPanel(QWidget* parent) : QWidget(parent) {
 
     cli_output_ = new QPlainTextEdit(cli_tab);
     cli_output_->setReadOnly(true);
-    cli_output_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    cli_output_->setFont(ThemeManager::makeMonoFont(9.0));
     cli_output_->setPlaceholderText(QStringLiteral("Encoder stdout / stderr log..."));
     cli_lay->addWidget(cli_output_, 1);
 

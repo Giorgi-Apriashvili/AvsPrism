@@ -120,6 +120,8 @@ void TabManager::closeTab(int index) {
 
     if (tabs_.empty()) {
         active_index_ = -1;
+    } else if (index < active_index_) {
+        --active_index_;
     } else if (active_index_ >= static_cast<int>(tabs_.size())) {
         active_index_ = static_cast<int>(tabs_.size()) - 1;
     }

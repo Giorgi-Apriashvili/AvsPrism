@@ -1,4 +1,5 @@
 #include "ui/panels/DiagnosticsPanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QComboBox>
 #include <QFont>
@@ -71,7 +72,7 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
 
     graph_view_ = new QPlainTextEdit(graph_tab);
     graph_view_->setReadOnly(true);
-    graph_view_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    graph_view_->setFont(ThemeManager::makeMonoFont(9.0));
     graph_layout->addWidget(graph_view_, 1);
 
     connect(refresh_btn, &QPushButton::clicked, this, [this]() {

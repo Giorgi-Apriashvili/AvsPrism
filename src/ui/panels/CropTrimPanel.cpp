@@ -1,4 +1,5 @@
 #include "ui/panels/CropTrimPanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QComboBox>
 #include <QFileDialog>
@@ -25,8 +26,8 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
     root->setSpacing(8);
 
     // --- Section 1: Crop Editor + GPU Autocrop ---
-    auto* crop_hdr = new QLabel(QStringLiteral("Crop & GPU Autocrop"), this);
-    crop_hdr->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* crop_hdr = new QLabel(QStringLiteral("CROP & GPU AUTOCROP"), this);
+    crop_hdr->setProperty("role", "section");
     root->addWidget(crop_hdr);
 
     auto* grid = new QGridLayout();
@@ -58,60 +59,76 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
     crop_mod_->addItem(QStringLiteral("Mod4"), 4);
     crop_mod_->addItem(QStringLiteral("Mod8"), 8);
     crop_mod_->addItem(QStringLiteral("Mod16"), 16);
-    auto* auto_btn = new QPushButton(QStringLiteral("GPU Autocrop"), this);
-    auto* ins_crop_btn = new QPushButton(QStringLiteral("Insert Crop()"), this);
+    auto* auto_btn = new QPushButton(QStringLiteral("Autocrop"), this);
+    auto_btn->setProperty("compact", true);
+    auto* ins_crop_btn = new QPushButton(QStringLiteral("Insert Crop"), this);
+    ins_crop_btn->setProperty("compact", true);
     crop_bar->addWidget(crop_mod_);
     crop_bar->addWidget(auto_btn, 1);
     crop_bar->addWidget(ins_crop_btn, 1);
     root->addLayout(crop_bar);
 
     crop_result_ = new QLabel(QStringLiteral("Crop(0, 0, 0, 0)"), this);
-    crop_result_->setStyleSheet(QStringLiteral("font-family: 'Cascadia Code', Consolas; font-size: 9pt;"));
+    crop_result_->setProperty("role", "badge");
     root->addWidget(crop_result_);
 
     // --- Section 2: Trim Selection Editor ---
-    auto* trim_hdr = new QLabel(QStringLiteral("Trim Ranges"), this);
-    trim_hdr->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* trim_hdr = new QLabel(QStringLiteral("TRIM RANGES"), this);
+    trim_hdr->setProperty("role", "section");
     root->addWidget(trim_hdr);
 
-    auto* trim_bar = new QHBoxLayout();
+    auto* trim_grid = new QGridLayout();
+    trim_grid->setSpacing(4);
     auto* set_in_btn = new QPushButton(QStringLiteral("In ["), this);
     auto* set_out_btn = new QPushButton(QStringLiteral("Out ] +Add"), this);
-    auto* inv_btn = new QPushButton(QStringLiteral("Invert"), this);
+    auto* inv_btn = new QPushButton(QStringLiteral("Invert Cuts"), this);
     auto* ins_trim_btn = new QPushButton(QStringLiteral("Insert Trim()"), this);
-    trim_bar->addWidget(set_in_btn);
-    trim_bar->addWidget(set_out_btn);
-    trim_bar->addWidget(inv_btn);
-    trim_bar->addWidget(ins_trim_btn);
-    root->addLayout(trim_bar);
+    for (auto* b : {set_in_btn, set_out_btn, inv_btn, ins_trim_btn}) {
+        b->setProperty("compact", true);
+    }
+    trim_grid->addWidget(set_in_btn, 0, 0);
+    trim_grid->addWidget(set_out_btn, 0, 1);
+    trim_grid->addWidget(inv_btn, 1, 0);
+    trim_grid->addWidget(ins_trim_btn, 1, 1);
+    root->addLayout(trim_grid);
 
     trim_mark_label_ = new QLabel(QStringLiteral("Pending In: frame 0"), this);
+    trim_mark_label_->setProperty("role", "muted");
     root->addWidget(trim_mark_label_);
 
     trim_list_ = new QListWidget(this);
-    trim_list_->setMaximumHeight(95);
+    trim_list_->setMaximumHeight(90);
     root->addWidget(trim_list_);
 
     auto* trim_clear_btn = new QPushButton(QStringLiteral("Clear Trim Ranges"), this);
+    trim_clear_btn->setProperty("compact", true);
     root->addWidget(trim_clear_btn);
 
     // --- Section 3: Named Bookmarks ---
-    auto* bm_hdr = new QLabel(QStringLiteral("Bookmarks (Ctrl+B)"), this);
-    bm_hdr->setStyleSheet(QStringLiteral("font-weight: 600; color: #4cc2ff;"));
+    auto* bm_hdr = new QLabel(QStringLiteral("BOOKMARKS (CTRL+B)"), this);
+    bm_hdr->setProperty("role", "section");
     root->addWidget(bm_hdr);
 
-    auto* bm_bar = new QHBoxLayout();
+    auto* bm_row1 = new QHBoxLayout();
+    bm_row1->setSpacing(4);
     auto* bm_tog_btn = new QPushButton(QStringLiteral("Toggle"), this);
     auto* bm_prev_btn = new QPushButton(QStringLiteral("Prev"), this);
     auto* bm_next_btn = new QPushButton(QStringLiteral("Next"), this);
-    auto* bm_imp_btn = new QPushButton(QStringLiteral("Import"), this);
-    auto* bm_exp_btn = new QPushButton(QStringLiteral("Export"), this);
-    bm_bar->addWidget(bm_tog_btn);
-    bm_bar->addWidget(bm_prev_btn);
-    bm_bar->addWidget(bm_next_btn);
-    bm_bar->addWidget(bm_imp_btn);
-    bm_bar->addWidget(bm_exp_btn);
-    root->addLayout(bm_bar);
+    bm_row1->addWidget(bm_tog_btn, 1);
+    bm_row1->addWidget(bm_prev_btn);
+    bm_row1->addWidget(bm_next_btn);
+    root->addLayout(bm_row1);
+
+    auto* bm_row2 = new QHBoxLayout();
+    bm_row2->setSpacing(4);
+    auto* bm_imp_btn = new QPushButton(QStringLiteral("Import..."), this);
+    auto* bm_exp_btn = new QPushButton(QStringLiteral("Export QP / Chapters..."), this);
+    bm_row2->addWidget(bm_imp_btn);
+    bm_row2->addWidget(bm_exp_btn, 1);
+    root->addLayout(bm_row2);
+    for (auto* b : {bm_tog_btn, bm_prev_btn, bm_next_btn, bm_imp_btn, bm_exp_btn}) {
+        b->setProperty("compact", true);
+    }
 
     bookmark_list_ = new QListWidget(this);
     root->addWidget(bookmark_list_, 1);

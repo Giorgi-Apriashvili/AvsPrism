@@ -88,7 +88,7 @@ PluginManagerDialog::PluginManagerDialog(AppTheme theme, QWidget* parent)
     detail_view_ = new QPlainTextEdit(this);
     detail_view_->setReadOnly(true);
     detail_view_->setMaximumHeight(110);
-    detail_view_->setFont(QFont(QStringLiteral("Cascadia Code"), 9));
+    detail_view_->setFont(ThemeManager::makeMonoFont(9.0));
     root->addWidget(detail_view_, 1);
 
     // Action buttons
@@ -133,7 +133,7 @@ PluginManagerDialog::PluginManagerDialog(AppTheme theme, QWidget* parent)
     connect(import_db_btn, &QPushButton::clicked, this, [this]() {
         const QString file = QFileDialog::getOpenFileName(
             this, QStringLiteral("Import AvsPmod Filter Definitions"), QString(),
-            QStringLiteral("AvsPmod FilterDB / Text (*.txt *.dat *.avsi *);;All Files (*)"));
+            QStringLiteral("AvsPmod FilterDB / Text (*.txt *.dat *.avsi);;All Files (*)"));
         if (!file.isEmpty()) {
             emit filterDbImportRequested(std::filesystem::path(file.toStdWString()));
         }

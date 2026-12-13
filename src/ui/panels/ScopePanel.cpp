@@ -1,4 +1,5 @@
 #include "ui/panels/ScopePanel.h"
+#include "ui/ThemeManager.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -6,6 +7,8 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+#include <cmath>
 
 namespace avsprism::ui {
 
@@ -19,18 +22,19 @@ ScopePanel::ScopePanel(std::shared_ptr<render::D3D11Device> device, QWidget* par
     root->setContentsMargins(6, 6, 6, 6);
     root->setSpacing(6);
 
-    auto* bar = new QHBoxLayout();
     mode_combo_ = new QComboBox(this);
-    mode_combo_->addItem(QStringLiteral("Histogram (RGB+Y)"),
+    mode_combo_->addItem(QStringLiteral("Histogram (RGB + Luma)"),
                          static_cast<int>(render::ScopeMode::Histogram));
     mode_combo_->addItem(QStringLiteral("Luma Waveform"),
                          static_cast<int>(render::ScopeMode::WaveformLuma));
     mode_combo_->addItem(QStringLiteral("RGB Parade"),
                          static_cast<int>(render::ScopeMode::RgbParade));
-    mode_combo_->addItem(QStringLiteral("Vectorscope (Cb/Cr)"),
+    mode_combo_->addItem(QStringLiteral("Vectorscope (Cb / Cr)"),
                          static_cast<int>(render::ScopeMode::Vectorscope));
-    bar->addWidget(mode_combo_, 1);
+    root->addWidget(mode_combo_);
 
+    auto* bar = new QHBoxLayout();
+    bar->setSpacing(6);
     mod_combo_ = new QComboBox(this);
     mod_combo_->addItem(QStringLiteral("Mod2"), 2);
     mod_combo_->addItem(QStringLiteral("Mod4"), 4);
@@ -39,18 +43,22 @@ ScopePanel::ScopePanel(std::shared_ptr<render::D3D11Device> device, QWidget* par
     bar->addWidget(mod_combo_);
 
     autocrop_btn_ = new QPushButton(QStringLiteral("Insert Autocrop"), this);
+    autocrop_btn_->setProperty("compact", true);
     autocrop_btn_->setEnabled(false);
-    bar->addWidget(autocrop_btn_);
+    bar->addWidget(autocrop_btn_, 1);
     root->addLayout(bar);
 
     scope_canvas_ = new QLabel(QStringLiteral("DirectCompute GPU Scopes ready"), this);
     scope_canvas_->setAlignment(Qt::AlignCenter);
-    scope_canvas_->setMinimumSize(256, 180);
-    scope_canvas_->setStyleSheet(QStringLiteral("background: #0f1117; border-radius: 4px;"));
+    scope_canvas_->setMinimumHeight(200);
+    scope_canvas_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    scope_canvas_->setStyleSheet(QStringLiteral(
+        "background: #0B0E14; color: #94A3B8; border: 1px solid #262D3D; border-radius: 6px;"));
     root->addWidget(scope_canvas_, 1);
 
     crop_label_ = new QLabel(QStringLiteral("GPU Autocrop: waiting for frame"), this);
-    crop_label_->setStyleSheet(QStringLiteral("font-family: 'Cascadia Code', Consolas; font-size: 9pt;"));
+    crop_label_->setProperty("role", "badge");
+    crop_label_->setWordWrap(true);
     root->addWidget(crop_label_);
 
     connect(mode_combo_, &QComboBox::currentIndexChanged, this, [this](int) { recompute(); });
@@ -113,12 +121,16 @@ void ScopePanel::recompute() {
 }
 
 void ScopePanel::updatePixmap() {
-    if (last_image_.isNull()) {
+    if (last_image_.isNull() || scope_canvas_->width() <= 4 || scope_canvas_->height() <= 4) {
         return;
     }
-    scope_canvas_->setPixmap(QPixmap::fromImage(last_image_)
-                                 .scaled(scope_canvas_->size(), Qt::KeepAspectRatio,
-                                         Qt::SmoothTransformation));
+    const double dpr = devicePixelRatioF();
+    const QSize target_px(std::max(1, static_cast<int>(std::lround((scope_canvas_->width() - 4) * dpr))),
+                          std::max(1, static_cast<int>(std::lround((scope_canvas_->height() - 4) * dpr))));
+    QPixmap pm = QPixmap::fromImage(last_image_).scaled(target_px, Qt::KeepAspectRatio,
+                                                        Qt::SmoothTransformation);
+    pm.setDevicePixelRatio(dpr);
+    scope_canvas_->setPixmap(pm);
 }
 
 }  // namespace avsprism::ui

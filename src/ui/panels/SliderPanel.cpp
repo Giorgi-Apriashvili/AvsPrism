@@ -24,6 +24,9 @@ namespace avsprism::ui {
 
 namespace {
 
+constexpr std::string_view kResetSvg =
+    "<path d='M3 12a9 9 0 1 0 3-6.7L3 8'/><polyline points='3 3 3 8 8 8'/>";
+
 std::string buildStructureKey(const engine::ParsedSliders& p) {
     std::string k;
     for (const auto& s : p.sliders) {
@@ -67,7 +70,8 @@ SliderPanel::SliderPanel(QWidget* parent) : QWidget(parent) {
                        "[<Sharpen=1>]\nSharpen(0.3)\n[</Sharpen>]"),
         container_);
     empty_label_->setWordWrap(true);
-    empty_label_->setStyleSheet(QStringLiteral("color: #8892a8; padding: 8px;"));
+    empty_label_->setProperty("role", "muted");
+    empty_label_->setContentsMargins(8, 12, 8, 8);
     content_layout_->addWidget(empty_label_);
     content_layout_->addStretch(1);
 
@@ -102,10 +106,44 @@ void SliderPanel::syncFromScript(const QString& script_text, bool reset_baseline
             baseline_values_.push_back(s.current_value);
         }
         rebuildControls();
+    } else {
+        // Sync updated values in-place when edited directly in the code editor
+        for (std::size_t i = 0; i < parsed_.sliders.size() && i < slider_handles_.size(); ++i) {
+            const double val = parsed_.sliders[i].current_value;
+            auto& h = slider_handles_[i];
+            if (h.spin != nullptr) {
+                const QSignalBlocker b(h.spin);
+                h.spin->setValue(val);
+            }
+            if (h.slider != nullptr) {
+                const int tick = std::clamp(
+                    static_cast<int>(std::llround(((val - h.min_v) / h.span) * h.steps)), 0,
+                    h.steps);
+                const QSignalBlocker b(h.slider);
+                h.slider->setValue(tick);
+            }
+        }
+    }
+}
+
+void SliderPanel::applyTheme(AppTheme theme) {
+    theme_ = theme;
+    const auto c = ThemeManager::colors(theme);
+    const QIcon icon = ThemeManager::makeSvgIcon(kResetSvg, c.text_secondary, 13);
+    for (auto& h : slider_handles_) {
+        if (h.reset_btn != nullptr) {
+            h.reset_btn->setIcon(icon);
+        }
     }
 }
 
 void SliderPanel::rebuildControls() {
+    slider_handles_.clear();
+    for (QButtonGroup* bg : radio_groups_) {
+        delete bg;
+    }
+    radio_groups_.clear();
+
     while (content_layout_->count() > 0) {
         QLayoutItem* item = content_layout_->takeAt(0);
         if (QWidget* w = item->widget()) {
@@ -129,12 +167,14 @@ void SliderPanel::rebuildControls() {
     auto maybeAddGroupHeader = [&](const std::string& group) {
         if (!group.empty() && group != last_group) {
             last_group = group;
-            auto* hdr = new QLabel(QString::fromUtf8(group), container_);
-            hdr->setStyleSheet(QStringLiteral(
-                "font-weight: 600; color: #4cc2ff; padding-top: 6px; border-bottom: 1px solid #303645;"));
+            auto* hdr = new QLabel(QString::fromUtf8(group).toUpper(), container_);
+            hdr->setProperty("role", "section");
             content_layout_->addWidget(hdr);
         }
     };
+
+    const QIcon reset_icon =
+        ThemeManager::makeSvgIcon(kResetSvg, ThemeManager::colors(theme_).text_secondary, 13);
 
     // Build numeric sliders
     for (std::size_t i = 0; i < parsed_.sliders.size(); ++i) {
@@ -162,7 +202,9 @@ void SliderPanel::rebuildControls() {
         top->addWidget(spin);
 
         auto* reset_btn = new QToolButton(row_widget);
-        reset_btn->setText(QStringLiteral("R"));
+        reset_btn->setProperty("iconOnly", true);
+        reset_btn->setIcon(reset_icon);
+        reset_btn->setIconSize(QSize(13, 13));
         reset_btn->setToolTip(QStringLiteral("Reset to initial value"));
         reset_btn->setFixedSize(22, 22);
         top->addWidget(reset_btn);
@@ -177,6 +219,7 @@ void SliderPanel::rebuildControls() {
             0, steps);
         slider->setValue(init_pos);
         row_lay->addWidget(slider);
+        slider_handles_.push_back(SliderRowHandles{spin, slider, reset_btn, def.min_value, span, steps});
 
         connect(slider, &QSlider::valueChanged, this,
                 [this, i, spin, min_v = def.min_value, span, steps](int tick) {
@@ -221,10 +264,11 @@ void SliderPanel::rebuildControls() {
         } else {
             auto it = radio_groups.find(tog.radio_group);
             if (it == radio_groups.end()) {
-                auto* grp_lbl = new QLabel(QString::fromUtf8(tog.radio_group), container_);
-                grp_lbl->setStyleSheet(QStringLiteral("font-weight: 600; padding-top: 4px;"));
+                auto* grp_lbl = new QLabel(QString::fromUtf8(tog.radio_group).toUpper(), container_);
+                grp_lbl->setProperty("role", "section");
                 content_layout_->addWidget(grp_lbl);
                 auto* bg = new QButtonGroup(container_);
+                radio_groups_.push_back(bg);
                 it = radio_groups.emplace(tog.radio_group, bg).first;
             }
             auto* rb = new QRadioButton(QString::fromUtf8(tog.option_label), container_);
