@@ -1,3 +1,5 @@
+add_subdirectory(plugins)
+
 add_executable(avsprism_tests
     smoke_test.cpp
     avs/environment_test.cpp
@@ -5,6 +7,17 @@ add_executable(avsprism_tests
     avs/library_test.cpp
     avs/pixel_format_test.cpp
     avs/plugin_catalog_test.cpp
+)
+
+add_dependencies(avsprism_tests
+    avsprism_test_cpp_plugin
+    avsprism_test_c_plugin
+)
+
+target_compile_definitions(avsprism_tests
+    PRIVATE
+        AVSPRISM_TEST_CPP_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_cpp_plugin>"
+        AVSPRISM_TEST_C_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_c_plugin>"
 )
 
 target_include_directories(avsprism_tests
