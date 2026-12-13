@@ -1,6 +1,7 @@
 add_subdirectory(avs)
 add_subdirectory(engine)
 add_subdirectory(render)
+add_subdirectory(scripting)
 
 if(AVSPRISM_ENABLE_QT)
     add_subdirectory(ui)
