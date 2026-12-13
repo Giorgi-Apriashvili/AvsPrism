@@ -10,6 +10,7 @@ add_executable(avsprism_tests
     avs/plugin_compat_test.cpp
     engine/frame_cache_test.cpp
     engine/playback_test.cpp
+    engine/scheduler_test.cpp
     engine/session_test.cpp
     engine/thread_pool_test.cpp
 )

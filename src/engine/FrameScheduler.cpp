@@ -294,12 +294,19 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                         last_compile_ms_ = outcome->compile_ms;
                         total_frames_ =
                             outcome->clip_info.has_value() ? outcome->clip_info->num_frames : 0;
-                        if (config_.auto_decode_on_compile && total_frames_ > 0) {
-                            const int target = (compile_job->initial_frame >= 0)
-                                                   ? compile_job->initial_frame
-                                                   : last_seek_frame_;
-                            auto_frame = std::clamp(target, 0, total_frames_ - 1);
-                            should_auto_seek = true;
+                        if (total_frames_ > 0) {
+                            if (pending_seek_.has_value() &&
+                                pending_seek_->revision == compile_job->revision) {
+                                pending_seek_->frame_number =
+                                    std::clamp(pending_seek_->frame_number, 0, total_frames_ - 1);
+                                rebuildPrefetchLocked(pending_seek_->frame_number, last_direction_);
+                            } else if (config_.auto_decode_on_compile) {
+                                const int target = (compile_job->initial_frame >= 0)
+                                                       ? compile_job->initial_frame
+                                                       : last_seek_frame_;
+                                auto_frame = std::clamp(target, 0, total_frames_ - 1);
+                                should_auto_seek = true;
+                            }
                         }
                     } else {
                         total_frames_ = 0;
