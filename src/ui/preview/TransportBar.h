@@ -4,6 +4,7 @@
 
 #include <QComboBox>
 #include <QLabel>
+#include <QSlider>
 #include <QSpinBox>
 #include <QToolButton>
 #include <QWidget>
@@ -33,6 +34,8 @@ signals:
     void compareModeChanged(avsprism::render::CompareMode mode);
     void channelViewChanged(avsprism::render::ChannelView view);
     void colorMatrixChanged(avsprism::render::ColorMatrix matrix);
+    void muteToggled(bool muted);
+    void volumeChanged(float linear_gain);
 
 private:
     QString formatTimecode(int frame) const;
@@ -41,6 +44,8 @@ private:
     QToolButton* btn_stop_ = nullptr;
     QToolButton* btn_prev_ = nullptr;
     QToolButton* btn_next_ = nullptr;
+    QToolButton* btn_mute_ = nullptr;
+    QSlider* slider_volume_ = nullptr;
     QSpinBox* spin_frame_ = nullptr;
     QLabel* lbl_total_ = nullptr;
     QLabel* lbl_timecode_ = nullptr;

@@ -20,12 +20,16 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    panels/CommandPalette.h
+    panels/CommandPalette.cpp
     panels/CropTrimPanel.h
     panels/CropTrimPanel.cpp
     panels/DiagnosticsPanel.h
     panels/DiagnosticsPanel.cpp
     panels/InspectorPanel.h
     panels/InspectorPanel.cpp
+    panels/MacroPanel.h
+    panels/MacroPanel.cpp
     panels/PluginManagerDialog.h
     panels/PluginManagerDialog.cpp
     panels/ScopePanel.h
@@ -60,6 +64,7 @@ target_link_libraries(avsprism_ui
         AvsPrism::Avs
         AvsPrism::Engine
         AvsPrism::Render
+        AvsPrism::Scripting
         AvsPrism::Scintilla5
         Qt6::Core
         Qt6::Gui

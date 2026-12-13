@@ -35,6 +35,17 @@ TransportBar::TransportBar(QWidget* parent) : QWidget(parent) {
     btn_next_ = new QToolButton(this);
     btn_next_->setToolTip(QStringLiteral("Next Frame (Right)"));
 
+    btn_mute_ = new QToolButton(this);
+    btn_mute_->setCheckable(true);
+    btn_mute_->setText(QStringLiteral("Vol"));
+    btn_mute_->setToolTip(QStringLiteral("Mute / Unmute WASAPI Audio"));
+
+    slider_volume_ = new QSlider(Qt::Horizontal, this);
+    slider_volume_->setRange(0, 100);
+    slider_volume_->setValue(100);
+    slider_volume_->setFixedWidth(64);
+    slider_volume_->setToolTip(QStringLiteral("WASAPI Audio Volume"));
+
     spin_frame_ = new QSpinBox(this);
     spin_frame_->setRange(0, 0);
     spin_frame_->setMinimumWidth(78);
@@ -71,6 +82,9 @@ TransportBar::TransportBar(QWidget* parent) : QWidget(parent) {
     lay->addWidget(btn_play_);
     lay->addWidget(btn_stop_);
     lay->addWidget(btn_next_);
+    lay->addSpacing(4);
+    lay->addWidget(btn_mute_);
+    lay->addWidget(slider_volume_);
     lay->addSpacing(6);
     lay->addWidget(spin_frame_);
     lay->addWidget(lbl_total_);
@@ -87,6 +101,12 @@ TransportBar::TransportBar(QWidget* parent) : QWidget(parent) {
     connect(btn_stop_, &QToolButton::clicked, this, &TransportBar::stopClicked);
     connect(btn_prev_, &QToolButton::clicked, this, [this]() { emit stepRequested(-1); });
     connect(btn_next_, &QToolButton::clicked, this, [this]() { emit stepRequested(1); });
+    connect(btn_mute_, &QToolButton::toggled, this, [this](bool muted) {
+        btn_mute_->setText(muted ? QStringLiteral("Mute") : QStringLiteral("Vol"));
+        emit muteToggled(muted);
+    });
+    connect(slider_volume_, &QSlider::valueChanged, this,
+            [this](int v) { emit volumeChanged(static_cast<float>(v) / 100.0f); });
     connect(spin_frame_, &QSpinBox::valueChanged, this, &TransportBar::frameJumpRequested);
 
     connect(combo_zoom_, &QComboBox::currentIndexChanged, this, [this](int idx) {
