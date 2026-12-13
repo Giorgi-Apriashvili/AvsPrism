@@ -5,6 +5,8 @@ add_library(avsprism_ui STATIC
     TabManager.cpp
     ThemeManager.h
     ThemeManager.cpp
+    ToolDrawer.h
+    ToolDrawer.cpp
     Win11Dwm.h
     Win11Dwm.cpp
     editor/AvsScintillaEditor.h
