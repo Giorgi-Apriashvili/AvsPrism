@@ -5,6 +5,8 @@ add_library(avsprism_render STATIC
     D3D11Device.cpp
     D3D11VideoRenderer.h
     D3D11VideoRenderer.cpp
+    FrameExport.h
+    FrameExport.cpp
     GpuScopeShaders.h
     GpuScopes.h
     GpuScopes.cpp
@@ -28,4 +30,6 @@ target_link_libraries(avsprism_render
         $<$<PLATFORM_ID:Windows>:d3d11>
         $<$<PLATFORM_ID:Windows>:dxgi>
         $<$<PLATFORM_ID:Windows>:d3dcompiler>
+        $<$<PLATFORM_ID:Windows>:windowscodecs>
+        $<$<PLATFORM_ID:Windows>:ole32>
 )
