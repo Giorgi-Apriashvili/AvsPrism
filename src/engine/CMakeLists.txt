@@ -1,4 +1,6 @@
 add_library(avsprism_engine STATIC
+    AutocompleteEngine.h
+    AutocompleteEngine.cpp
     FrameCache.h
     FrameCache.cpp
     FrameScheduler.h

@@ -73,6 +73,7 @@ public:
     std::vector<FunctionSignature> mergeFromEnvironment(const AvsEnvironment& env);
 
     void scanAvsiFile(const std::filesystem::path& file_path);
+    bool addSignature(FunctionSignature sig) { return addOrUpdate(std::move(sig)); }
 
     [[nodiscard]] const FunctionSignature* find(std::string_view name) const noexcept;
     [[nodiscard]] const std::vector<FunctionSignature>& all() const noexcept { return entries_; }
