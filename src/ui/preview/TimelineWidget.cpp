@@ -41,6 +41,11 @@ void TimelineWidget::setBookmarks(std::vector<int> bookmarks) {
     update();
 }
 
+void TimelineWidget::setTrimRanges(std::vector<engine::TrimRange> trims) {
+    trims_ = std::move(trims);
+    update();
+}
+
 void TimelineWidget::setLoopRange(int start_frame, int end_frame) {
     has_loop_ = true;
     loop_start_ = std::min(start_frame, end_frame);
@@ -100,6 +105,15 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
         const double x1 = frameToX(range.end);
         const double seg_w = std::max(2.0, x1 - x0);
         p.drawRoundedRect(QRectF(x0, tr.bottom() - 3.0, seg_w, 3.0), 1.5, 1.5);
+    }
+
+    // Trim selection ranges rendered on the upper track strip (violet)
+    p.setBrush(QColor(0xA7, 0x8B, 0xFA, 210));
+    for (const auto& t : trims_) {
+        const double x0 = frameToX(t.start_frame);
+        const double x1 = frameToX(t.end_frame);
+        const double seg_w = std::max(2.0, x1 - x0);
+        p.drawRoundedRect(QRectF(x0, tr.top(), seg_w, 3.5), 1.5, 1.5);
     }
 
     // Optional A-B loop tint

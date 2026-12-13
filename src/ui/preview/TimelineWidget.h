@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/BookmarkManager.h"
 #include "engine/FrameCache.h"
 
 #include <QWidget>
@@ -18,6 +19,7 @@ public:
     void setCurrentFrame(int frame);
     void setCachedRanges(std::vector<engine::FrameRange> ranges);
     void setBookmarks(std::vector<int> bookmarks);
+    void setTrimRanges(std::vector<engine::TrimRange> trims);
     void setLoopRange(int start_frame, int end_frame);
     void clearLoopRange();
 
@@ -50,6 +52,7 @@ private:
 
     std::vector<engine::FrameRange> cached_ranges_;
     std::vector<int> bookmarks_;
+    std::vector<engine::TrimRange> trims_;
 };
 
 }  // namespace avsprism::ui

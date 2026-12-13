@@ -20,6 +20,8 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    panels/CropTrimPanel.h
+    panels/CropTrimPanel.cpp
     panels/DiagnosticsPanel.h
     panels/DiagnosticsPanel.cpp
     panels/InspectorPanel.h
