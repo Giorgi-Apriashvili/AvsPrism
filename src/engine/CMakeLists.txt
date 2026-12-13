@@ -1,6 +1,8 @@
 add_library(avsprism_engine STATIC
     FrameCache.h
     FrameCache.cpp
+    FrameScheduler.h
+    FrameScheduler.cpp
     ISessionBackend.h
     InProcessSession.h
     InProcessSession.cpp
@@ -19,4 +21,6 @@ target_link_libraries(avsprism_engine
     PUBLIC
         AvsPrism::Warnings
         AvsPrism::Avs
+    PRIVATE
+        $<$<PLATFORM_ID:Windows>:ole32>
 )
