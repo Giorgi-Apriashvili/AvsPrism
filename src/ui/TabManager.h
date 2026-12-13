@@ -1,0 +1,74 @@
+#pragma once
+
+#include "avs/AvsLibrary.h"
+#include "engine/FrameCache.h"
+#include "engine/FrameScheduler.h"
+
+#include <QObject>
+#include <QString>
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace avsprism::ui {
+
+struct ScriptTab {
+    int id = 0;
+    QString title;
+    std::filesystem::path file_path;
+    QString script_text;
+    bool dirty = false;
+    int current_frame = 0;
+
+    std::shared_ptr<engine::FrameCache> cache;
+    std::unique_ptr<engine::FrameScheduler> scheduler;
+    std::optional<avs::ClipInfo> clip_info;
+    std::shared_ptr<const avs::FrameBuffer> last_frame;
+    std::optional<avs::ScriptError> last_error;
+};
+
+class TabManager final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit TabManager(std::shared_ptr<avs::AvsLibrary> library, QObject* parent = nullptr);
+    ~TabManager() override;
+
+    int createTab(const QString& title, const QString& initial_script,
+                  const std::filesystem::path& file_path = {});
+    void closeTab(int index);
+
+    [[nodiscard]] int count() const noexcept { return static_cast<int>(tabs_.size()); }
+    [[nodiscard]] int activeIndex() const noexcept { return active_index_; }
+    [[nodiscard]] int compareIndex() const noexcept { return compare_index_; }
+
+    void setActiveIndex(int index);
+    void setCompareIndex(int index);
+
+    [[nodiscard]] ScriptTab* tabAt(int index) noexcept;
+    [[nodiscard]] ScriptTab* activeTab() noexcept;
+    [[nodiscard]] ScriptTab* compareTab() noexcept;
+
+    void compileTab(int index, const QString& script_text);
+    void seekActive(int frame);
+
+signals:
+    void tabCompiled(int tab_id, const avsprism::engine::CompileOutcome& outcome);
+    void tabCompileFailed(int tab_id, const avsprism::avs::ScriptError& error);
+    void tabFrameReady(int tab_id, const avsprism::engine::FrameDelivery& delivery);
+    void tabFrameError(int tab_id, int frame, const avsprism::avs::ScriptError& error);
+    void tabCacheUpdated(int tab_id);
+
+private:
+    [[nodiscard]] ScriptTab* findById(int tab_id) noexcept;
+
+    std::shared_ptr<avs::AvsLibrary> library_;
+    std::vector<std::unique_ptr<ScriptTab>> tabs_;
+    int next_tab_id_ = 1;
+    int active_index_ = -1;
+    int compare_index_ = -1;
+};
+
+}  // namespace avsprism::ui
