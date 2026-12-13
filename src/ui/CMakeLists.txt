@@ -7,6 +7,8 @@ add_library(avsprism_ui STATIC
     ThemeManager.cpp
     Win11Dwm.h
     Win11Dwm.cpp
+    editor/EditorTheme.h
+    editor/EditorTheme.cpp
     preview/PreviewPane.h
     preview/PreviewPane.cpp
     preview/TimelineWidget.h
