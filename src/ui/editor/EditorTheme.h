@@ -5,8 +5,6 @@
 
 #include <QColor>
 
-#include <cstdint>
-
 namespace avsprism::ui {
 
 struct SyntaxPalette {
@@ -19,6 +17,8 @@ struct SyntaxPalette {
     QColor selection_bg;
     QColor brace_bg;
     QColor brace_fg;
+    QColor brace_bad_fg;
+    QColor indent_guide;
 
     QColor comment;
     QColor number;
@@ -47,8 +47,8 @@ inline constexpr int kIndicatorError = 8;
 [[nodiscard]] SyntaxPalette syntaxPaletteForTheme(AppTheme theme) noexcept;
 
 #ifdef _WIN32
-void configureScintillaControl(void* sci_hwnd) noexcept;
-void applyScintillaPalette(void* sci_hwnd, AppTheme theme) noexcept;
+void configureScintillaControl(void* sci_hwnd, double dpr = 1.0) noexcept;
+void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr = 1.0) noexcept;
 #endif
 
 }  // namespace avsprism::ui

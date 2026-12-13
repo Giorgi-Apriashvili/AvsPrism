@@ -121,7 +121,7 @@ void AvsScintillaEditor::ensureCreated() {
 
     SetWindowSubclass(sci_hwnd_, &AvsScintillaEditor::subclassProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
-    configureScintillaControl(sci_hwnd_);
+    configureScintillaControl(sci_hwnd_, devicePixelRatioF());
     applyTheme(theme_);
 
     if (!pending_initial_text_.isEmpty()) {
@@ -332,7 +332,7 @@ void AvsScintillaEditor::applyTheme(AppTheme theme) {
     if (sci_hwnd_ == nullptr) {
         return;
     }
-    applyScintillaPalette(sci_hwnd_, theme);
+    applyScintillaPalette(sci_hwnd_, theme, devicePixelRatioF());
     applyRestyle();
 #endif
 }
