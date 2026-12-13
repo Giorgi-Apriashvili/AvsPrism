@@ -8,6 +8,8 @@ add_library(avsprism_engine STATIC
     InProcessSession.cpp
     PlaybackController.h
     PlaybackController.cpp
+    ScriptAnalyzer.h
+    ScriptAnalyzer.cpp
     ThreadPool.h
     ThreadPool.cpp
 )
