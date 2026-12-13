@@ -1,0 +1,70 @@
+#pragma once
+
+#include "avs/AvsLibrary.h"
+#include "render/D3D11Device.h"
+#include "ui/TabManager.h"
+#include "ui/ThemeManager.h"
+#include "ui/preview/PreviewPane.h"
+
+#include <QDockWidget>
+#include <QLabel>
+#include <QMainWindow>
+#include <QPlainTextEdit>
+#include <QTabBar>
+#include <QTimer>
+
+#include <filesystem>
+#include <memory>
+
+namespace avsprism::ui {
+
+class MainWindow final : public QMainWindow {
+    Q_OBJECT
+
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+    ~MainWindow() override = default;
+
+    void openScriptFile(const std::filesystem::path& path);
+
+protected:
+    void showEvent(QShowEvent* event) override;
+
+private:
+    void buildMenus();
+    void buildLayout();
+    void connectSignals();
+
+    void newTab(const QString& title, const QString& script,
+                const std::filesystem::path& path = {});
+    void onActiveTabChanged(int index);
+    void onTabCloseRequested(int index);
+    void openFileDialog();
+    void saveActiveTab(bool save_as);
+    void reloadActiveTab();
+    void applyTheme(AppTheme theme);
+    void updateStatusClipInfo();
+    void updateTelemetryDisplay();
+
+    AppTheme theme_ = AppTheme::Dark;
+    bool chrome_applied_ = false;
+    bool syncing_editor_ = false;
+    bool auto_reload_ = false;
+
+    std::shared_ptr<avs::AvsLibrary> avs_lib_;
+    std::shared_ptr<render::D3D11Device> d3d_device_;
+    TabManager* tabs_ = nullptr;
+
+    QTabBar* tab_bar_ = nullptr;
+    PreviewPane* preview_ = nullptr;
+    QDockWidget* editor_dock_ = nullptr;
+    QPlainTextEdit* editor_ = nullptr;
+    QTimer* debounce_timer_ = nullptr;
+
+    QLabel* status_avs_ = nullptr;
+    QLabel* status_gpu_ = nullptr;
+    QLabel* status_clip_ = nullptr;
+    QLabel* status_pixel_ = nullptr;
+};
+
+}  // namespace avsprism::ui

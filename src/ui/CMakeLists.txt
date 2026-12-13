@@ -1,10 +1,14 @@
 add_library(avsprism_ui STATIC
+    MainWindow.h
+    MainWindow.cpp
     TabManager.h
     TabManager.cpp
     ThemeManager.h
     ThemeManager.cpp
     Win11Dwm.h
     Win11Dwm.cpp
+    preview/PreviewPane.h
+    preview/PreviewPane.cpp
     preview/TimelineWidget.h
     preview/TimelineWidget.cpp
     preview/TransportBar.h
