@@ -81,8 +81,8 @@ struct ResolvedColorimetry {
     bool is_hdr_source = false;
 };
 
-// Matches HLSL cbuffer FrameParams (16-byte aligned rows).
-struct alignas(16) FrameShaderParams {
+// Matches HLSL cbuffer FrameParams (16-byte aligned 160-byte layout).
+struct FrameShaderParams {
     std::array<float, 4> yuv_row0 = {1.0f, 0.0f, 0.0f, 0.0f};
     std::array<float, 4> yuv_row1 = {0.0f, 1.0f, 0.0f, 0.0f};
     std::array<float, 4> yuv_row2 = {0.0f, 0.0f, 1.0f, 0.0f};
@@ -102,6 +102,7 @@ struct alignas(16) FrameShaderParams {
     // x: zoom_factor, y: diff_gain, z: show_grid, w: viewport_width
     std::array<float, 4> extra_params = {1.0f, 8.0f, 0.0f, 1.0f};
 };
+static_assert(sizeof(FrameShaderParams) % 16 == 0, "D3D11 cbuffer must be 16-byte aligned");
 
 // Format mode codes passed in FrameShaderParams::frame_info.z
 inline constexpr float kShaderFormatPlanarYuv = 0.0f;
