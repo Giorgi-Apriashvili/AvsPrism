@@ -21,18 +21,31 @@ It combines full native AviSynth+ plugin compatibility with a multithreaded zero
 - **Qt 6.8+** (`Qt6Widgets`, `Qt6Svg`, `Qt6Test`)
 - **AviSynth+ 3.7.x+** installed (`AviSynth.dll` on PATH or configured in Settings)
 
-## Building
+## Building & Packaging
 
 ```powershell
-# Configure (set QT6_PREFIX if Qt is installed outside C:\Qt\6.10.3\msvc2022_64)
-cmake --preset win11-msvc-release
+# Build & run full test suite (Qt 6 + DirectWrite Scintilla 5 + D3D11 + Lua 5.4 + AviSynth+ plugin compat)
+.\scripts\build.ps1 -Preset win11-msvc-release
 
-# Build
-cmake --build --preset win11-msvc-release
+# Headless core/engine/render/scripting/plugin tests without Qt 6
+.\scripts\build.ps1 -Preset win11-msvc-headless
 
-# Run tests (including live AviSynth+ plugin compatibility suite)
-ctest --preset win11-msvc-release --output-on-failure
+# Create portable Windows 11 release package (bundles Qt 6 runtime via windeployqt)
+.\scripts\deploy_windows.ps1 -Zip
 ```
+
+## Key Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `F5` | Reload & compile active AviSynth+ script |
+| `Ctrl+Space` | Trigger live plugin / parameter / path / slider autocomplete |
+| `Ctrl+F` / `Ctrl+H` | Inline Find / Replace (C++11 Regex) |
+| `Ctrl+/` | Toggle line comment |
+| `Ctrl+Shift+P` | Fuzzy Command Palette |
+| `Space` / `Left` / `Right` | Play/Pause & frame stepping (when preview focused) |
+| `Ctrl+B` / `F2` / `Shift+F2` | Toggle, Next, and Previous Bookmark |
+| `Ctrl+Shift+S` / `Ctrl+Shift+C` | Save Frame Snapshot (PNG/BMP/TIFF/JPEG) / Copy Frame to Clipboard |
 
 ## Contributing & Git Policy
 
