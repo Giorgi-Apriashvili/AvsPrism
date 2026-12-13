@@ -20,6 +20,10 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    panels/DiagnosticsPanel.h
+    panels/DiagnosticsPanel.cpp
+    panels/PluginManagerDialog.h
+    panels/PluginManagerDialog.cpp
     preview/PreviewPane.h
     preview/PreviewPane.cpp
     preview/TimelineWidget.h
