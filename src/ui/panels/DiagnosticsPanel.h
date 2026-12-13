@@ -31,6 +31,7 @@ signals:
 private:
     QTabWidget* tabs_ = nullptr;
     QTreeWidget* error_tree_ = nullptr;
+    QLabel* detail_label_ = nullptr;
     QComboBox* graph_mode_ = nullptr;
     QLabel* graph_summary_ = nullptr;
     QPlainTextEdit* graph_view_ = nullptr;

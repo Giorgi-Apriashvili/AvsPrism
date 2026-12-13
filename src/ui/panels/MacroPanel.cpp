@@ -69,7 +69,10 @@ MacroPanel::MacroPanel(QWidget* parent) : QWidget(parent) {
     for (const auto& m : kBuiltinMacros) {
         macro_presets_->addItem(QString::fromUtf8(m.name));
     }
-    auto* run_macro_btn = new QPushButton(QStringLiteral("Run Lua Macro"), lua_tab);
+    auto* run_macro_btn = new QPushButton(QStringLiteral("Run"), lua_tab);
+    run_macro_btn->setProperty("accent", true);
+    run_macro_btn->setProperty("compact", true);
+    run_macro_btn->setToolTip(QStringLiteral("Run Lua 5.4 Macro"));
     lua_bar->addWidget(macro_presets_, 1);
     lua_bar->addWidget(run_macro_btn);
     lua_lay->addLayout(lua_bar);
@@ -108,7 +111,10 @@ MacroPanel::MacroPanel(QWidget* parent) : QWidget(parent) {
                               QString::fromStdString(p.command_template));
     }
     cli_run_btn_ = new QPushButton(QStringLiteral("Run"), cli_tab);
+    cli_run_btn_->setProperty("accent", true);
+    cli_run_btn_->setProperty("compact", true);
     cli_stop_btn_ = new QPushButton(QStringLiteral("Stop"), cli_tab);
+    cli_stop_btn_->setProperty("compact", true);
     cli_stop_btn_->setEnabled(false);
     cli_bar->addWidget(cli_presets_, 1);
     cli_bar->addWidget(cli_run_btn_);

@@ -12,6 +12,10 @@
 #include <QStyleOption>
 #include <QSvgRenderer>
 
+static void initPrismUiIcons() {
+    Q_INIT_RESOURCE(prism_ui_icons);
+}
+
 namespace avsprism::ui {
 
 namespace {
@@ -166,6 +170,12 @@ ThemeColors ThemeManager::colors(AppTheme theme) {
 }
 
 void ThemeManager::apply(QApplication& app, AppTheme theme) {
+    static const int init_icons = []() {
+        initPrismUiIcons();
+        return 0;
+    }();
+    (void)init_icons;
+
     const auto c = colors(theme);
     app.setStyle(new PrismProxyStyle(c));
 
@@ -248,10 +258,9 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         QPushButton[accent="true"]:hover { border-color: %6; }
         QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
             background: %3; color: %6; border: 1px solid %5; border-radius: 6px;
-            padding: 3px 8px; min-height: 20px; selection-background-color: %9;
+            padding: 3px 7px; min-height: 20px; selection-background-color: %9;
             selection-color: %10;
         }
-        QComboBox { padding-right: 22px; }
         QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover, QLineEdit:hover {
             border-color: %8;
         }
@@ -261,6 +270,10 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         QComboBox::drop-down {
             subcontrol-origin: padding; subcontrol-position: top right; width: 20px;
             border: none; background: transparent;
+        }
+        QComboBox::down-arrow {
+            image: url(:/icons/chevron_down_%13.svg);
+            width: 11px; height: 11px;
         }
         QComboBox QAbstractItemView {
             background: %2; color: %6; border: 1px solid %5; border-radius: 6px;
@@ -272,7 +285,15 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         }
         QSpinBox::up-button:hover, QSpinBox::down-button:hover,
         QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
-            background: %4;
+            background: %4; border-radius: 3px;
+        }
+        QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+            image: url(:/icons/chevron_up_%13.svg);
+            width: 9px; height: 9px;
+        }
+        QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+            image: url(:/icons/chevron_down_%13.svg);
+            width: 9px; height: 9px;
         }
         QSlider::groove:horizontal {
             height: 4px; background: %5; border-radius: 2px;
@@ -356,7 +377,9 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
                             .arg(c.window_bg.name(), c.panel_bg.name(), c.control_bg.name(),
                                  c.control_hover.name(), c.border.name(), c.text_primary.name(),
                                  c.text_secondary.name(), c.text_muted.name(), c.accent.name(),
-                                 c.accent_fg.name(), c.rail_bg.name(), preferredMonoFontFamily());
+                                 c.accent_fg.name(), c.rail_bg.name(), preferredMonoFontFamily(),
+                                 theme == AppTheme::Dark ? QStringLiteral("dark")
+                                                         : QStringLiteral("light"));
 
     app.setStyleSheet(qss);
 }

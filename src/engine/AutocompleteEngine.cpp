@@ -167,7 +167,7 @@ std::optional<int> fuzzyScore(std::string_view pattern, std::string_view candida
                 score += 35;  // CamelCase / start / underscore bonus
             }
             if (pattern[p_idx] == candidate[c_idx]) {
-                score += 2;  // exact-case tie-break
+                score += 4;  // exact-case tie-break
             }
             prev_match = c_idx;
             ++p_idx;
@@ -315,14 +315,16 @@ CompletionResult AutocompleteEngine::complete(std::string_view script_utf8,
                 case avs::FunctionSource::AutoloadScript:
                     kind = CompletionKind::ScriptFunction;
                     origin = sig.origin_file.empty() ? "Autoload .avsi" : sig.origin_file;
-                    bonus += 15;
+                    bonus += 6;
                     break;
                 case avs::FunctionSource::LocalScript:
                     kind = CompletionKind::ScriptFunction;
                     origin = "Local Function";
                     bonus += 40;
                     break;
-                case avs::FunctionSource::Internal: break;
+                case avs::FunctionSource::Internal:
+                    bonus += 16;
+                    break;
             }
             res.items.push_back(CompletionItem{
                 .label = sig.name,

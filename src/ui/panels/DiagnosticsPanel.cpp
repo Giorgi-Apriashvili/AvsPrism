@@ -23,16 +23,27 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
     root->addWidget(tabs_);
 
     // Tab 1: Problems / Diagnostics
-    error_tree_ = new QTreeWidget(this);
+    auto* prob_tab = new QWidget(this);
+    auto* prob_lay = new QVBoxLayout(prob_tab);
+    prob_lay->setContentsMargins(6, 6, 6, 6);
+    prob_lay->setSpacing(6);
+
+    error_tree_ = new QTreeWidget(prob_tab);
     error_tree_->setRootIsDecorated(false);
     error_tree_->setAlternatingRowColors(true);
-    error_tree_->setWordWrap(true);
     error_tree_->setHeaderLabels(
         {QStringLiteral("Sev"), QStringLiteral("Line"), QStringLiteral("Message")});
     error_tree_->header()->setStretchLastSection(true);
     error_tree_->setColumnWidth(0, 52);
     error_tree_->setColumnWidth(1, 44);
-    tabs_->addTab(error_tree_, QStringLiteral("Problems (0)"));
+    prob_lay->addWidget(error_tree_, 1);
+
+    detail_label_ = new QLabel(QStringLiteral("No diagnostics — script compiled cleanly."), prob_tab);
+    detail_label_->setProperty("role", "badge");
+    detail_label_->setWordWrap(true);
+    prob_lay->addWidget(detail_label_);
+
+    tabs_->addTab(prob_tab, QStringLiteral("Problems (0)"));
 
     auto activateItem = [this](QTreeWidgetItem* item) {
         if (item == nullptr) {
@@ -83,6 +94,7 @@ DiagnosticsPanel::DiagnosticsPanel(QWidget* parent) : QWidget(parent) {
 
 void DiagnosticsPanel::clearDiagnostics() {
     error_tree_->clear();
+    detail_label_->setText(QStringLiteral("No diagnostics \u2014 script compiled cleanly."));
     tabs_->setTabText(0, QStringLiteral("Problems (0)"));
 }
 
@@ -102,6 +114,11 @@ void DiagnosticsPanel::setScriptError(const avs::ScriptError& error) {
     item->setData(1, Qt::UserRole, error.line);
     item->setData(1, Qt::UserRole + 1, error.column);
     item->setForeground(0, QColor(248, 113, 113));
+    detail_label_->setText(error.line > 0
+                               ? QStringLiteral("Line %1: %2\n(Click entry above to jump to line)")
+                                     .arg(error.line)
+                                     .arg(msg)
+                               : msg);
     tabs_->setTabText(0, QStringLiteral("Problems (1)"));
     tabs_->setCurrentIndex(0);
 }
@@ -114,6 +131,7 @@ void DiagnosticsPanel::setInfoMessage(const QString& message) {
     item->setText(2, message);
     item->setToolTip(2, message);
     item->setForeground(0, QColor(76, 194, 255));
+    detail_label_->setText(message);
     tabs_->setTabText(0, QStringLiteral("Problems (0)"));
 }
 

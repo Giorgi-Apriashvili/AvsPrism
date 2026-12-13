@@ -84,7 +84,8 @@ ScopePanel::ScopePanel(std::shared_ptr<render::D3D11Device> device, QWidget* par
     mod_combo_->addItem(QStringLiteral("Mod4"), 4);
     mod_combo_->addItem(QStringLiteral("Mod8"), 8);
     mod_combo_->addItem(QStringLiteral("Mod16"), 16);
-    mod_combo_->setFixedWidth(84);
+    mod_combo_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    mod_combo_->setMinimumWidth(78);
     bar->addWidget(mod_combo_);
 
     autocrop_btn_ = new QPushButton(QStringLiteral("Insert Autocrop"), this);
@@ -148,7 +149,7 @@ void ScopePanel::recompute() {
     updatePixmap();
 
     signal_label_->setText(
-        QStringLiteral("Frame #%1  \u2022  %2\u00D7%3  \u2022  %4 (%5-bit)")
+        QStringLiteral("Frame #%1 \u2022 %2\u00D7%3 \u2022 %4 \u2022 %5-bit")
             .arg(last_frame_->frame_number)
             .arg(last_frame_->width)
             .arg(last_frame_->height)

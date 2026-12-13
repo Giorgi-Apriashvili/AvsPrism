@@ -84,7 +84,7 @@ InspectorPanel::InspectorPanel(QWidget* parent) : QWidget(parent) {
     clip_tree_->setAlternatingRowColors(true);
     clip_tree_->setHeaderLabels({QStringLiteral("Field"), QStringLiteral("Value")});
     clip_tree_->header()->setStretchLastSection(true);
-    clip_tree_->setColumnWidth(0, 92);
+    clip_tree_->setColumnWidth(0, 100);
     clip_tree_->setMaximumHeight(172);
     root->addWidget(clip_tree_);
 
