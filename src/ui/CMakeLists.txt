@@ -35,6 +35,7 @@ target_link_libraries(avsprism_ui
         AvsPrism::Avs
         AvsPrism::Engine
         AvsPrism::Render
+        AvsPrism::Scintilla5
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets

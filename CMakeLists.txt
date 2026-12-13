@@ -25,6 +25,9 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(CompilerWarnings)
 include(FetchAviSynthHeaders)
+if(WIN32)
+    include(FetchScintilla)
+endif()
 
 if(AVSPRISM_ENABLE_QT)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Svg)
