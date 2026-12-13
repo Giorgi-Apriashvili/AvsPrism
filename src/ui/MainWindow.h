@@ -9,6 +9,7 @@
 #include "render/D3D11Device.h"
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
+#include "ui/ToolDrawer.h"
 #include "ui/editor/EditorPane.h"
 #include "ui/panels/CropTrimPanel.h"
 #include "ui/panels/DiagnosticsPanel.h"
@@ -18,25 +19,38 @@
 #include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
 
-#include <QDockWidget>
 #include <QLabel>
 #include <QMainWindow>
+#include <QSplitter>
 #include <QTabBar>
 #include <QTimer>
+#include <QToolButton>
 
 #include <filesystem>
 #include <memory>
 
 namespace avsprism::ui {
 
+struct MainWindowOptions {
+    bool enable_session_persistence = true;
+    AppTheme initial_theme = AppTheme::Dark;
+};
+
 class MainWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(MainWindowOptions options = {}, QWidget* parent = nullptr);
     ~MainWindow() override;
 
     void openScriptFile(const std::filesystem::path& path);
+    void applyTheme(AppTheme theme);
+
+    [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
+    [[nodiscard]] PreviewPane* previewPane() noexcept { return preview_; }
+    [[nodiscard]] ToolDrawer* toolDrawer() noexcept { return drawer_; }
+    [[nodiscard]] QSplitter* workspaceSplitter() noexcept { return splitter_; }
+    [[nodiscard]] TabManager* tabManager() noexcept { return tabs_; }
 
 signals:
     void catalogUpdated();
@@ -52,12 +66,15 @@ private:
 
     void newTab(const QString& title, const QString& script,
                 const std::filesystem::path& path = {});
+    void attachTabCloseButton(int index);
+    void refreshTabTitle(int index);
     void onActiveTabChanged(int index);
     void onTabCloseRequested(int index);
     void openFileDialog();
     void saveActiveTab(bool save_as);
     void reloadActiveTab();
-    void applyTheme(AppTheme theme);
+    void toggleSplitOrientation();
+
     void rescanPluginCatalogAsync();
     void requestFilterGraphAsync(int mode);
     void openPluginManagerDialog();
@@ -71,11 +88,15 @@ private:
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
+    void refreshChromeIcons();
 
+    MainWindowOptions options_;
     AppTheme theme_ = AppTheme::Dark;
     bool chrome_applied_ = false;
     bool syncing_editor_ = false;
     bool auto_reload_ = false;
+    std::size_t last_plugin_count_ = 0;
+    std::size_t last_internal_count_ = 0;
 
     std::shared_ptr<avs::AvsLibrary> avs_lib_;
     std::shared_ptr<render::D3D11Device> d3d_device_;
@@ -86,29 +107,40 @@ private:
     TabManager* tabs_ = nullptr;
 
     QTabBar* tab_bar_ = nullptr;
-    PreviewPane* preview_ = nullptr;
-    QDockWidget* editor_dock_ = nullptr;
+    QToolButton* btn_new_tab_ = nullptr;
+    QToolButton* btn_reload_ = nullptr;
+    QToolButton* btn_auto_reload_ = nullptr;
+    QToolButton* btn_split_ = nullptr;
+    QToolButton* btn_theme_ = nullptr;
+    QToolButton* btn_palette_ = nullptr;
+
+    QSplitter* splitter_ = nullptr;
     EditorPane* editor_ = nullptr;
-    QDockWidget* diagnostics_dock_ = nullptr;
-    DiagnosticsPanel* diagnostics_ = nullptr;
-    QDockWidget* macro_dock_ = nullptr;
-    MacroPanel* macro_panel_ = nullptr;
-    QDockWidget* slider_dock_ = nullptr;
+    PreviewPane* preview_ = nullptr;
+
+    ToolDrawer* drawer_ = nullptr;
     SliderPanel* slider_panel_ = nullptr;
-    QDockWidget* inspector_dock_ = nullptr;
     InspectorPanel* inspector_ = nullptr;
-    QDockWidget* scope_dock_ = nullptr;
     ScopePanel* scope_panel_ = nullptr;
-    QDockWidget* crop_trim_dock_ = nullptr;
     CropTrimPanel* crop_trim_ = nullptr;
+    DiagnosticsPanel* diagnostics_ = nullptr;
+    MacroPanel* macro_panel_ = nullptr;
+
+    int page_sliders_ = 0;
+    int page_inspector_ = 1;
+    int page_scopes_ = 2;
+    int page_crop_trim_ = 3;
+    int page_diagnostics_ = 4;
+    int page_macros_ = 5;
+
     QTimer* debounce_timer_ = nullptr;
     QTimer* autosave_timer_ = nullptr;
 
     QLabel* status_avs_ = nullptr;
     QLabel* status_gpu_ = nullptr;
     QLabel* status_clip_ = nullptr;
-    QLabel* status_cursor_ = nullptr;
     QLabel* status_pixel_ = nullptr;
+    QLabel* status_cursor_ = nullptr;
 };
 
 }  // namespace avsprism::ui

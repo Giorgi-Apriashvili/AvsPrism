@@ -13,6 +13,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QFileDialog>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QList>
@@ -35,7 +36,7 @@ namespace avsprism::ui {
 
 namespace {
 
-constexpr const char* kDefaultDemoScript = R"(# AvsPrism — AviSynth+ Demo Script (F5 to reload, Space to play)
+constexpr const char* kDefaultDemoScript = R"(# AvsPrism — AviSynth+ Studio Script (F5 Reload • F6 Switch Focus • Ctrl+Space Autocomplete)
 [<separator="Color Grading">]
 ColorBarsHD(width=1280, height=720)
 ConvertToYUV420(matrix="Rec709")
@@ -46,13 +47,51 @@ propSet("_ColorRange", 1)
 Prefetch(4)
 )";
 
+constexpr std::string_view kPlusSvg =
+    "<line x1='12' y1='5' x2='12' y2='19'/><line x1='5' y1='12' x2='19' y2='12'/>";
+constexpr std::string_view kCloseSvg =
+    "<line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/>";
+constexpr std::string_view kReloadSvg =
+    "<path d='M21 12a9 9 0 1 1-2.64-6.36'/><polyline points='21 3 21 9 15 9'/>";
+constexpr std::string_view kSplitVertSvg =
+    "<rect x='3' y='3' width='18' height='18' rx='2'/><line x1='3' y1='12' x2='21' y2='12'/>";
+constexpr std::string_view kSplitHorzSvg =
+    "<rect x='3' y='3' width='18' height='18' rx='2'/><line x1='12' y1='3' x2='12' y2='21'/>";
+constexpr std::string_view kMoonSvg =
+    "<path d='M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z'/>";
+constexpr std::string_view kSunSvg =
+    "<circle cx='12' cy='12' r='4'/><line x1='12' y1='2' x2='12' y2='5'/>"
+    "<line x1='12' y1='19' x2='12' y2='22'/><line x1='4.93' y1='4.93' x2='7.05' y2='7.05'/>"
+    "<line x1='16.95' y1='16.95' x2='19.07' y2='19.07'/><line x1='2' y1='12' x2='5' y2='12'/>"
+    "<line x1='19' y1='12' x2='22' y2='12'/>";
+constexpr std::string_view kCmdSvg =
+    "<polyline points='4 17 10 11 4 5'/><line x1='12' y1='19' x2='20' y2='19'/>";
+constexpr std::string_view kSlidersSvg =
+    "<line x1='4' y1='21' x2='4' y2='14'/><line x1='4' y1='10' x2='4' y2='3'/>"
+    "<line x1='12' y1='21' x2='12' y2='12'/><line x1='12' y1='8' x2='12' y2='3'/>"
+    "<line x1='20' y1='21' x2='20' y2='16'/><line x1='20' y1='12' x2='20' y2='3'/>"
+    "<line x1='1' y1='14' x2='7' y2='14'/><line x1='9' y1='8' x2='15' y2='8'/>"
+    "<line x1='17' y1='16' x2='23' y2='16'/>";
+constexpr std::string_view kInspectSvg =
+    "<circle cx='12' cy='12' r='10'/><line x1='12' y1='16' x2='12' y2='12'/>"
+    "<line x1='12' y1='8' x2='12.01' y2='8'/>";
+constexpr std::string_view kScopeSvg =
+    "<polyline points='22 12 18 12 15 21 9 3 6 12 2 12'/>";
+constexpr std::string_view kCropSvg =
+    "<path d='M6.13 1L6 16a2 2 0 0 0 2 2h15'/><path d='M1 6.13L16 6a2 2 0 0 1 2 2v15'/>";
+constexpr std::string_view kDiagSvg =
+    "<circle cx='12' cy='12' r='10'/><line x1='12' y1='8' x2='12' y2='12'/>"
+    "<line x1='12' y1='16' x2='12.01' y2='16'/>";
+constexpr std::string_view kMacroSvg =
+    "<polygon points='13 2 3 14 12 14 11 22 21 10 12 10 13 2'/>";
+
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
+    : QMainWindow(parent), options_(options), theme_(options.initial_theme) {
     setWindowTitle(QStringLiteral("AvsPrism %1").arg(QString::fromUtf8(kVersionString.data())));
-    resize(1480, 900);
-    setDockOptions(QMainWindow::AnimatedDocks | QMainWindow::AllowNestedDocks |
-                   QMainWindow::AllowTabbedDocks);
+    setWindowIcon(ThemeManager::makeAppIcon());
+    resize(1520, 940);
 
     if (auto lib = avs::AvsLibrary::load(); lib.has_value()) {
         avs_lib_ = *lib;
@@ -80,10 +119,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         rescanPluginCatalogAsync();
     }
 
-    if (!restoreSessionSnapshot()) {
+    const bool restored = options_.enable_session_persistence && restoreSessionSnapshot();
+    if (!restored) {
         newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
     }
-    autosave_timer_->start();
+    if (options_.enable_session_persistence) {
+        autosave_timer_->start();
+    }
+    applyTheme(theme_);
 }
 
 MainWindow::~MainWindow() {
@@ -92,7 +135,9 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    saveSessionSnapshot();
+    if (options_.enable_session_persistence) {
+        saveSessionSnapshot();
+    }
     audio_engine_.stop();
     QMainWindow::closeEvent(event);
 }
@@ -190,15 +235,26 @@ void MainWindow::buildMenus() {
     auto* act_alpha = view_menu->addAction(QStringLiteral("Alpha Checkerboard"));
     act_alpha->setCheckable(true);
     view_menu->addSeparator();
-    view_menu->addAction(editor_dock_->toggleViewAction());
-    view_menu->addAction(diagnostics_dock_->toggleViewAction());
-    view_menu->addAction(macro_dock_->toggleViewAction());
-    view_menu->addAction(slider_dock_->toggleViewAction());
-    view_menu->addAction(inspector_dock_->toggleViewAction());
-    view_menu->addAction(scope_dock_->toggleViewAction());
-    view_menu->addAction(crop_trim_dock_->toggleViewAction());
+    auto* act_split = view_menu->addAction(QStringLiteral("Toggle Vertical / Horizontal Split"));
+    auto* act_drawer = view_menu->addAction(QStringLiteral("Toggle Tool Drawer"),
+                                            QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    auto* act_p_sliders = view_menu->addAction(QStringLiteral("Show Sliders Drawer"));
+    auto* act_p_inspect = view_menu->addAction(QStringLiteral("Show Inspector Drawer"));
+    auto* act_p_scopes = view_menu->addAction(QStringLiteral("Show GPU Scopes Drawer"));
+    auto* act_p_crop = view_menu->addAction(QStringLiteral("Show Crop / Trim / Bookmarks Drawer"));
+    auto* act_p_diag = view_menu->addAction(QStringLiteral("Show Diagnostics & Filter Graph"));
+    auto* act_p_macros = view_menu->addAction(QStringLiteral("Show Lua Macros & CLI Encoder"));
     view_menu->addSeparator();
     auto* act_theme = view_menu->addAction(QStringLiteral("Toggle Dark / Light Theme"));
+
+    connect(act_split, &QAction::triggered, this, &MainWindow::toggleSplitOrientation);
+    connect(act_drawer, &QAction::triggered, drawer_, &ToolDrawer::toggleCollapsed);
+    connect(act_p_sliders, &QAction::triggered, this, [this]() { drawer_->openPage(page_sliders_); });
+    connect(act_p_inspect, &QAction::triggered, this, [this]() { drawer_->openPage(page_inspector_); });
+    connect(act_p_scopes, &QAction::triggered, this, [this]() { drawer_->openPage(page_scopes_); });
+    connect(act_p_crop, &QAction::triggered, this, [this]() { drawer_->openPage(page_crop_trim_); });
+    connect(act_p_diag, &QAction::triggered, this, [this]() { drawer_->openPage(page_diagnostics_); });
+    connect(act_p_macros, &QAction::triggered, this, [this]() { drawer_->openPage(page_macros_); });
 
     connect(act_fit, &QAction::triggered, this, [this]() { preview_->viewport()->setFitToWindow(); });
     connect(act_100, &QAction::triggered, this,
@@ -242,116 +298,166 @@ void MainWindow::buildMenus() {
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
     connect(act_graph, &QAction::triggered, this, [this]() {
-        diagnostics_dock_->show();
+        drawer_->openPage(page_diagnostics_);
         requestFilterGraphAsync(0);
     });
 }
 
 void MainWindow::buildLayout() {
     auto* central = new QWidget(this);
-    auto* root_lay = new QVBoxLayout(central);
-    root_lay->setContentsMargins(0, 0, 0, 0);
-    root_lay->setSpacing(0);
+    auto* outer_lay = new QHBoxLayout(central);
+    outer_lay->setContentsMargins(0, 0, 0, 0);
+    outer_lay->setSpacing(0);
 
-    auto* tab_row = new QWidget(central);
-    auto* tab_lay = new QHBoxLayout(tab_row);
-    tab_lay->setContentsMargins(6, 4, 6, 0);
-    tab_lay->setSpacing(4);
+    // Main Vertical Workspace: TabStrip -> Editor (TOP) / Video Preview (BOTTOM)
+    auto* workspace = new QWidget(central);
+    auto* ws_lay = new QVBoxLayout(workspace);
+    ws_lay->setContentsMargins(0, 0, 0, 0);
+    ws_lay->setSpacing(0);
 
-    tab_bar_ = new QTabBar(tab_row);
-    tab_bar_->setTabsClosable(true);
+    auto* tab_strip = new QFrame(workspace);
+    tab_strip->setObjectName(QStringLiteral("TabStrip"));
+    tab_strip->setFixedHeight(38);
+    auto* tab_lay = new QHBoxLayout(tab_strip);
+    tab_lay->setContentsMargins(8, 3, 8, 0);
+    tab_lay->setSpacing(5);
+
+    tab_bar_ = new QTabBar(tab_strip);
+    tab_bar_->setTabsClosable(false);
     tab_bar_->setMovable(false);
     tab_bar_->setExpanding(false);
+    tab_bar_->setUsesScrollButtons(true);
+    tab_lay->addWidget(tab_bar_);
 
-    auto* btn_add = new QToolButton(tab_row);
-    btn_add->setText(QStringLiteral("+"));
-    btn_add->setToolTip(QStringLiteral("New Script Tab (Ctrl+N)"));
-    connect(btn_add, &QToolButton::clicked, this, [this]() {
-        newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
-               QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
-    });
+    btn_new_tab_ = new QToolButton(tab_strip);
+    btn_new_tab_->setProperty("iconOnly", true);
+    btn_new_tab_->setFixedSize(26, 26);
+    btn_new_tab_->setToolTip(QStringLiteral("New Script Tab (Ctrl+N)"));
+    tab_lay->addWidget(btn_new_tab_);
+    tab_lay->addStretch(1);
 
-    tab_lay->addWidget(tab_bar_, 1);
-    tab_lay->addWidget(btn_add);
+    btn_reload_ = new QToolButton(tab_strip);
+    btn_reload_->setProperty("compact", true);
+    btn_reload_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    btn_reload_->setText(QStringLiteral("Reload"));
+    btn_reload_->setToolTip(QStringLiteral("Compile & Reload Preview (F5)"));
+    tab_lay->addWidget(btn_reload_);
 
-    preview_ = new PreviewPane(d3d_device_, central);
-    root_lay->addWidget(tab_row);
-    root_lay->addWidget(preview_, 1);
-    setCentralWidget(central);
+    btn_auto_reload_ = new QToolButton(tab_strip);
+    btn_auto_reload_->setProperty("compact", true);
+    btn_auto_reload_->setCheckable(true);
+    btn_auto_reload_->setText(QStringLiteral("Auto"));
+    btn_auto_reload_->setToolTip(QStringLiteral("Auto-reload preview on script edits"));
+    tab_lay->addWidget(btn_auto_reload_);
 
-    editor_dock_ = new QDockWidget(QStringLiteral("Script Editor"), this);
-    editor_dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea |
-                                  Qt::BottomDockWidgetArea);
-    editor_ = new EditorPane(editor_dock_);
+    btn_split_ = new QToolButton(tab_strip);
+    btn_split_->setProperty("iconOnly", true);
+    btn_split_->setFixedSize(28, 26);
+    btn_split_->setToolTip(QStringLiteral("Toggle Editor Above/Below vs Left/Right"));
+    tab_lay->addWidget(btn_split_);
+
+    btn_theme_ = new QToolButton(tab_strip);
+    btn_theme_->setProperty("iconOnly", true);
+    btn_theme_->setFixedSize(28, 26);
+    btn_theme_->setToolTip(QStringLiteral("Switch Dark / Light Theme"));
+    tab_lay->addWidget(btn_theme_);
+
+    btn_palette_ = new QToolButton(tab_strip);
+    btn_palette_->setProperty("iconOnly", true);
+    btn_palette_->setFixedSize(28, 26);
+    btn_palette_->setToolTip(QStringLiteral("Command Palette (Ctrl+Shift+P)"));
+    tab_lay->addWidget(btn_palette_);
+
+    // Primary Vertical Splitter: Editor ABOVE (36%), Video Preview BELOW (64%)
+    splitter_ = new QSplitter(Qt::Vertical, workspace);
+    splitter_->setChildrenCollapsible(false);
+
+    editor_ = new EditorPane(splitter_);
     editor_->setAutocompleteEngine(&autocomplete_);
     editor_->setFunctionDocs(&function_docs_);
-    editor_->applyTheme(theme_);
-    editor_dock_->setWidget(editor_);
-    addDockWidget(Qt::LeftDockWidgetArea, editor_dock_);
-    resizeDocks({editor_dock_}, {500}, Qt::Horizontal);
+    preview_ = new PreviewPane(d3d_device_, splitter_);
 
-    diagnostics_dock_ = new QDockWidget(QStringLiteral("Diagnostics & Filter Graph"), this);
-    diagnostics_dock_->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::RightDockWidgetArea |
-                                       Qt::LeftDockWidgetArea);
-    diagnostics_ = new DiagnosticsPanel(diagnostics_dock_);
-    diagnostics_dock_->setWidget(diagnostics_);
-    addDockWidget(Qt::BottomDockWidgetArea, diagnostics_dock_);
+    splitter_->addWidget(editor_);
+    splitter_->addWidget(preview_);
+    splitter_->setStretchFactor(0, 2);
+    splitter_->setStretchFactor(1, 3);
+    splitter_->setSizes({310, 560});
 
-    macro_dock_ = new QDockWidget(QStringLiteral("Macros & CLI Encoder"), this);
-    macro_panel_ = new MacroPanel(macro_dock_);
-    macro_dock_->setWidget(macro_panel_);
-    addDockWidget(Qt::BottomDockWidgetArea, macro_dock_);
-    tabifyDockWidget(diagnostics_dock_, macro_dock_);
-    diagnostics_dock_->raise();
-    resizeDocks({diagnostics_dock_}, {140}, Qt::Vertical);
+    ws_lay->addWidget(tab_strip);
+    ws_lay->addWidget(splitter_, 1);
 
-    slider_dock_ = new QDockWidget(QStringLiteral("Sliders"), this);
-    slider_panel_ = new SliderPanel(slider_dock_);
+    // Collapsible Right ToolDrawer + Activity Rail
+    drawer_ = new ToolDrawer(central);
+    slider_panel_ = new SliderPanel(drawer_);
     slider_panel_->setCatalogSource(&autocomplete_, &function_docs_);
-    slider_dock_->setWidget(slider_panel_);
+    inspector_ = new InspectorPanel(drawer_);
+    scope_panel_ = new ScopePanel(d3d_device_, drawer_);
+    crop_trim_ = new CropTrimPanel(drawer_);
+    diagnostics_ = new DiagnosticsPanel(drawer_);
+    macro_panel_ = new MacroPanel(drawer_);
 
-    inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
-    inspector_ = new InspectorPanel(inspector_dock_);
-    inspector_dock_->setWidget(inspector_);
+    page_sliders_ = drawer_->addPage(QStringLiteral("Sliders"), QStringLiteral("User Sliders & Toggles"),
+                                     kSlidersSvg, slider_panel_);
+    page_inspector_ = drawer_->addPage(QStringLiteral("Inspector"),
+                                       QStringLiteral("Clip Info, Pixel Probe & Frame Properties"),
+                                       kInspectSvg, inspector_);
+    page_scopes_ = drawer_->addPage(QStringLiteral("GPU Scopes"),
+                                    QStringLiteral("DirectCompute Histogram, Waveform & Vectorscope"),
+                                    kScopeSvg, scope_panel_);
+    page_crop_trim_ = drawer_->addPage(QStringLiteral("Crop & Trim"),
+                                       QStringLiteral("Crop, GPU Autocrop, Trim Ranges & Bookmarks"),
+                                       kCropSvg, crop_trim_);
+    page_diagnostics_ = drawer_->addPage(QStringLiteral("Diagnostics"),
+                                         QStringLiteral("Errors & AviSynth+ Filter Graph"),
+                                         kDiagSvg, diagnostics_);
+    page_macros_ = drawer_->addPage(QStringLiteral("Macros & CLI"),
+                                    QStringLiteral("Lua 5.4 Macros & External Encoder Runner"),
+                                    kMacroSvg, macro_panel_);
+    drawer_->openPage(page_sliders_);
 
-    scope_dock_ = new QDockWidget(QStringLiteral("GPU Scopes"), this);
-    scope_panel_ = new ScopePanel(d3d_device_, scope_dock_);
-    scope_dock_->setWidget(scope_panel_);
-
-    crop_trim_dock_ = new QDockWidget(QStringLiteral("Crop / Trim / Bookmarks"), this);
-    crop_trim_ = new CropTrimPanel(crop_trim_dock_);
-    crop_trim_dock_->setWidget(crop_trim_);
-
-    addDockWidget(Qt::RightDockWidgetArea, slider_dock_);
-    tabifyDockWidget(slider_dock_, inspector_dock_);
-    tabifyDockWidget(inspector_dock_, scope_dock_);
-    tabifyDockWidget(scope_dock_, crop_trim_dock_);
-    slider_dock_->raise();
-    resizeDocks({slider_dock_}, {310}, Qt::Horizontal);
+    outer_lay->addWidget(workspace, 1);
+    outer_lay->addWidget(drawer_);
+    setCentralWidget(central);
 
     status_avs_ = new QLabel(this);
     status_gpu_ = new QLabel(this);
     status_clip_ = new QLabel(this);
-    status_cursor_ = new QLabel(QStringLiteral("Ln 1, Col 1  |"), this);
     status_pixel_ = new QLabel(this);
-    status_pixel_->setStyleSheet(QStringLiteral("font-family: 'Cascadia Mono', Consolas;"));
+    status_pixel_->setProperty("role", "mono");
+    status_pixel_->setMinimumWidth(210);
+    status_pixel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    status_cursor_ = new QLabel(QStringLiteral("Ln 1, Col 1"), this);
+    status_cursor_->setProperty("role", "mono");
+    status_cursor_->setMinimumWidth(88);
+    status_cursor_->setAlignment(Qt::AlignCenter);
 
+    statusBar()->setContentsMargins(6, 0, 6, 0);
     statusBar()->addWidget(status_avs_);
     statusBar()->addWidget(status_gpu_);
     statusBar()->addWidget(status_clip_, 1);
-    statusBar()->addPermanentWidget(status_cursor_);
     statusBar()->addPermanentWidget(status_pixel_);
+    statusBar()->addPermanentWidget(status_cursor_);
 
     updateStatusAvsLabel(0, 0);
     if (d3d_device_) {
         status_gpu_->setText(
-            QStringLiteral("D3D11: %1  |").arg(QString::fromUtf8(d3d_device_->adapterName())));
+            QStringLiteral("  %1  ").arg(QString::fromUtf8(d3d_device_->adapterName())));
     }
 }
 
 void MainWindow::connectSignals() {
     connect(tab_bar_, &QTabBar::currentChanged, this, &MainWindow::onActiveTabChanged);
-    connect(tab_bar_, &QTabBar::tabCloseRequested, this, &MainWindow::onTabCloseRequested);
+    connect(btn_new_tab_, &QToolButton::clicked, this, [this]() {
+        newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
+               QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
+    });
+    connect(btn_reload_, &QToolButton::clicked, this, &MainWindow::reloadActiveTab);
+    connect(btn_auto_reload_, &QToolButton::toggled, this, [this](bool on) { auto_reload_ = on; });
+    connect(btn_split_, &QToolButton::clicked, this, &MainWindow::toggleSplitOrientation);
+    connect(btn_theme_, &QToolButton::clicked, this, [this]() {
+        applyTheme(theme_ == AppTheme::Dark ? AppTheme::Light : AppTheme::Dark);
+    });
+    connect(btn_palette_, &QToolButton::clicked, this, &MainWindow::openCommandPalette);
 
     connect(editor_, &EditorPane::textChanged, this, [this]() {
         if (syncing_editor_) {
@@ -507,6 +613,9 @@ void MainWindow::connectSignals() {
                 if (!outcome.discovered_plugins.empty()) {
                     autocomplete_.mergeSignatures(outcome.discovered_plugins);
                     editor_->setCatalogFunctions(autocomplete_.snapshotCatalog());
+                    last_plugin_count_ += outcome.discovered_plugins.size();
+                    updateStatusAvsLabel(last_plugin_count_, last_internal_count_);
+                    emit catalogUpdated();
                 }
                 auto* active = tabs_->activeTab();
                 if (active == nullptr || active->id != tab_id) {
@@ -514,6 +623,7 @@ void MainWindow::connectSignals() {
                 }
                 preview_->viewport()->clearErrorBanner();
                 editor_->clearErrorSquiggle();
+                drawer_->setPageAlertBadge(page_diagnostics_, false);
                 if (outcome.clip_info.has_value()) {
                     diagnostics_->clearDiagnostics();
                     const auto& ci = *outcome.clip_info;
@@ -544,6 +654,7 @@ void MainWindow::connectSignals() {
                 preview_->viewport()->showErrorBanner(msg);
                 editor_->setErrorSquiggle(err.line, err.column, msg);
                 diagnostics_->setScriptError(err);
+                drawer_->setPageAlertBadge(page_diagnostics_, true);
             });
 
     connect(tabs_, &TabManager::tabFrameReady, this,
@@ -569,6 +680,7 @@ void MainWindow::connectSignals() {
                             .arg(frame)
                             .arg(QString::fromUtf8(err.message)));
                     diagnostics_->setScriptError(err);
+                    drawer_->setPageAlertBadge(page_diagnostics_, true);
                 }
             });
 
@@ -580,12 +692,38 @@ void MainWindow::connectSignals() {
     });
 }
 
+void MainWindow::attachTabCloseButton(int index) {
+    const auto c = ThemeManager::colors(theme_);
+    auto* close_btn = new QToolButton(tab_bar_);
+    close_btn->setProperty("iconOnly", true);
+    close_btn->setFixedSize(16, 16);
+    close_btn->setIcon(ThemeManager::makeSvgIcon(kCloseSvg, c.text_muted, 11));
+    close_btn->setToolTip(QStringLiteral("Close Tab (Ctrl+W)"));
+    connect(close_btn, &QToolButton::clicked, this, [this, close_btn]() {
+        for (int i = 0; i < tab_bar_->count(); ++i) {
+            if (tab_bar_->tabButton(i, QTabBar::RightSide) == close_btn) {
+                onTabCloseRequested(i);
+                return;
+            }
+        }
+    });
+    tab_bar_->setTabButton(index, QTabBar::RightSide, close_btn);
+}
+
+void MainWindow::refreshTabTitle(int index) {
+    if (const auto* t = tabs_->tabAt(index)) {
+        const QString lbl = t->dirty ? (QStringLiteral("\u2022 ") + t->title) : t->title;
+        tab_bar_->setTabText(index, lbl);
+    }
+}
+
 void MainWindow::newTab(const QString& title, const QString& script,
                         const std::filesystem::path& path) {
     const int idx = tabs_->createTab(title, script, path);
     {
         const QSignalBlocker b(tab_bar_);
         tab_bar_->addTab(title);
+        attachTabCloseButton(idx);
         tab_bar_->setCurrentIndex(idx);
     }
     onActiveTabChanged(idx);
@@ -640,10 +778,12 @@ void MainWindow::onActiveTabChanged(int index) {
         preview_->viewport()->showErrorBanner(msg);
         editor_->setErrorSquiggle(tab->last_error->line, tab->last_error->column, msg);
         diagnostics_->setScriptError(*tab->last_error);
+        drawer_->setPageAlertBadge(page_diagnostics_, true);
     } else {
         preview_->viewport()->clearErrorBanner();
         editor_->clearErrorSquiggle();
         diagnostics_->clearDiagnostics();
+        drawer_->setPageAlertBadge(page_diagnostics_, false);
     }
     if (tab->scheduler) {
         preview_->setCachedRanges(tab->scheduler->cachedRanges());
@@ -653,6 +793,8 @@ void MainWindow::onActiveTabChanged(int index) {
         inspector_->setFrame(tab->last_frame);
         scope_panel_->updateFrame(tab->last_frame,
                                   preview_->viewport()->viewportState().colorimetry);
+    } else {
+        preview_->viewport()->clearPrimaryFrame();
     }
     tabs_->seekActive(prev_frame);
     updateStatusClipInfo();
@@ -660,12 +802,16 @@ void MainWindow::onActiveTabChanged(int index) {
 }
 
 void MainWindow::onTabCloseRequested(int index) {
-    if (tabs_->count() <= 1) {
+    if (tabs_->count() <= 1 || index < 0 || index >= tabs_->count()) {
         return;
     }
     tabs_->closeTab(index);
-    tab_bar_->removeTab(index);
-    onActiveTabChanged(tab_bar_->currentIndex());
+    {
+        const QSignalBlocker b(tab_bar_);
+        tab_bar_->removeTab(index);
+        tab_bar_->setCurrentIndex(tabs_->activeIndex());
+    }
+    onActiveTabChanged(tabs_->activeIndex());
 }
 
 void MainWindow::openFileDialog() {
@@ -709,6 +855,7 @@ void MainWindow::saveActiveTab(bool save_as) {
     const QByteArray utf8 = editor_->text().toUtf8();
     out.write(utf8.constData(), utf8.size());
     tab->dirty = false;
+    refreshTabTitle(tabs_->activeIndex());
     editor_->setScriptDirectory(tab->file_path.parent_path());
 }
 
@@ -718,14 +865,43 @@ void MainWindow::reloadActiveTab() {
     }
 }
 
+void MainWindow::toggleSplitOrientation() {
+    const bool to_horiz = (splitter_->orientation() == Qt::Vertical);
+    splitter_->setOrientation(to_horiz ? Qt::Horizontal : Qt::Vertical);
+    splitter_->setSizes(to_horiz ? QList<int>{520, 760} : QList<int>{310, 560});
+    refreshChromeIcons();
+}
+
 void MainWindow::applyTheme(AppTheme theme) {
     theme_ = theme;
     if (auto* app = qobject_cast<QApplication*>(QApplication::instance())) {
         ThemeManager::apply(*app, theme_);
     }
-    applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
+    if (chrome_applied_) {
+        applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
+    }
     preview_->applyTheme(theme_);
     editor_->applyTheme(theme_);
+    drawer_->applyTheme(theme_);
+    slider_panel_->applyTheme(theme_);
+    refreshChromeIcons();
+}
+
+void MainWindow::refreshChromeIcons() {
+    const auto c = ThemeManager::colors(theme_);
+    btn_new_tab_->setIcon(ThemeManager::makeSvgIcon(kPlusSvg, c.text_secondary, 14));
+    btn_reload_->setIcon(ThemeManager::makeSvgIcon(kReloadSvg, c.accent, 14));
+    btn_split_->setIcon(ThemeManager::makeSvgIcon(
+        splitter_->orientation() == Qt::Vertical ? kSplitVertSvg : kSplitHorzSvg, c.text_secondary,
+        15));
+    btn_theme_->setIcon(ThemeManager::makeSvgIcon(
+        theme_ == AppTheme::Dark ? kSunSvg : kMoonSvg, c.text_secondary, 15));
+    btn_palette_->setIcon(ThemeManager::makeSvgIcon(kCmdSvg, c.text_secondary, 15));
+    for (int i = 0; i < tab_bar_->count(); ++i) {
+        if (auto* b = qobject_cast<QToolButton*>(tab_bar_->tabButton(i, QTabBar::RightSide))) {
+            b->setIcon(ThemeManager::makeSvgIcon(kCloseSvg, c.text_muted, 11));
+        }
+    }
 }
 
 void MainWindow::rescanPluginCatalogAsync() {
@@ -751,8 +927,12 @@ void MainWindow::rescanPluginCatalogAsync() {
         QMetaObject::invokeMethod(
             this,
             [this, catalog = std::move(catalog), plugins, internals]() mutable {
+                const auto prior = autocomplete_.snapshotCatalog();
                 autocomplete_.setCatalog(std::move(catalog));
+                autocomplete_.mergeSignatures(prior);
                 editor_->setCatalogFunctions(autocomplete_.snapshotCatalog());
+                last_plugin_count_ = plugins;
+                last_internal_count_ = internals;
                 updateStatusAvsLabel(plugins, internals);
                 emit catalogUpdated();
             },

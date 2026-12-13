@@ -200,18 +200,20 @@ bool MainWindow::restoreSessionSnapshot() {
     for (const auto& d : loaded->autoload_dirs) {
         tabs_->addAutoloadDir(d);
     }
-    if (!loaded->dark_theme) {
-        applyTheme(AppTheme::Light);
-    }
+    theme_ = loaded->dark_theme ? AppTheme::Dark : AppTheme::Light;
     for (const auto& st : loaded->tabs) {
-        const int idx =
-            tabs_->createTab(QString::fromUtf8(st.title), QString::fromUtf8(st.script_text), st.file_path);
+        const int idx = tabs_->createTab(QString::fromUtf8(st.title),
+                                         QString::fromUtf8(st.script_text), st.file_path);
         if (auto* tab = tabs_->tabAt(idx)) {
             tab->current_frame = st.current_frame;
             tab->dirty = st.dirty;
         }
-        const QSignalBlocker b(tab_bar_);
-        tab_bar_->addTab(QString::fromUtf8(st.title));
+        {
+            const QSignalBlocker b(tab_bar_);
+            tab_bar_->addTab(QString::fromUtf8(st.title));
+            attachTabCloseButton(idx);
+            refreshTabTitle(idx);
+        }
         tabs_->compileTab(idx, QString::fromUtf8(st.script_text));
     }
     const int target_idx = std::clamp(loaded->active_tab_index, 0, tabs_->count() - 1);
@@ -225,18 +227,18 @@ bool MainWindow::restoreSessionSnapshot() {
 
 void MainWindow::updateStatusAvsLabel(std::size_t plugins, std::size_t internals) {
     if (!avs_lib_) {
-        status_avs_->setText(QStringLiteral("AviSynth+ Not Loaded  |"));
+        status_avs_->setText(QStringLiteral("AviSynth+ Not Loaded"));
         return;
     }
     const auto& c = avs_lib_->capabilities();
     if (plugins > 0 || internals > 0) {
-        status_avs_->setText(QStringLiteral("AviSynth+ v%1.%2 (%3 plugins, %4 internal)  |")
+        status_avs_->setText(QStringLiteral("AviSynth+ v%1.%2 (%3 plugins, %4 internal)")
                                  .arg(c.interface_version)
                                  .arg(c.interface_bugfix)
                                  .arg(plugins)
                                  .arg(internals));
     } else {
-        status_avs_->setText(QStringLiteral("AviSynth+ API v%1.%2  |")
+        status_avs_->setText(QStringLiteral("AviSynth+ v%1.%2 (scanning plugins...)")
                                  .arg(c.interface_version)
                                  .arg(c.interface_bugfix));
     }
@@ -250,9 +252,9 @@ void MainWindow::updateStatusClipInfo() {
     }
     const auto& ci = *tab->clip_info;
     const QString hdr =
-        preview_->viewport()->isHdrOutputActive() ? QStringLiteral(" • HDR10") : QString();
+        preview_->viewport()->isHdrOutputActive() ? QStringLiteral(" \u2022 HDR10") : QString();
     status_clip_->setText(
-        QStringLiteral("%1×%2 • %3 • %4 fps • %5 frames%6")
+        QStringLiteral("  %1\u00D7%2 \u2022 %3 \u2022 %4 fps \u2022 %5 frames%6")
             .arg(ci.width)
             .arg(ci.height)
             .arg(QString::fromUtf8(ci.format.name.data(),
