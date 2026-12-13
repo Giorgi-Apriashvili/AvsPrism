@@ -3,6 +3,7 @@ add_library(avsprism_render STATIC
     Colorimetry.cpp
     D3D11Device.h
     D3D11Device.cpp
+    VideoShaders.h
 )
 
 add_library(AvsPrism::Render ALIAS avsprism_render)
