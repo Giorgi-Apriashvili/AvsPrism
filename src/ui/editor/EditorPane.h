@@ -1,0 +1,74 @@
+#pragma once
+
+#include "engine/AutocompleteEngine.h"
+#include "engine/FunctionDocs.h"
+#include "ui/ThemeManager.h"
+
+#include <QString>
+#include <QWidget>
+
+#include <cstddef>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace avsprism::ui {
+
+class AvsScintillaEditor;
+class CalltipWidget;
+class CompletionPopup;
+class FindReplaceBar;
+
+class EditorPane final : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit EditorPane(QWidget* parent = nullptr);
+
+    void setAutocompleteEngine(const engine::AutocompleteEngine* engine) noexcept {
+        autocomplete_ = engine;
+    }
+    void setFunctionDocs(const engine::FunctionDocs* docs);
+    void setScriptDirectory(const std::filesystem::path& dir) { script_dir_ = dir; }
+
+    void setText(const QString& text);
+    [[nodiscard]] QString text() const;
+    [[nodiscard]] std::string utf8Text() const;
+
+    void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
+    void applyTheme(AppTheme theme);
+
+    void setErrorSquiggle(int line_1based, int column_1based, const QString& message);
+    void clearErrorSquiggle();
+    void gotoLineColumn(int line_1based, int column_1based = 1);
+    void insertTextAtCursor(const QString& text);
+    void openFindBar(bool show_replace);
+    void triggerCompletion();
+    void toggleComment();
+    void focusEditor();
+
+    [[nodiscard]] AvsScintillaEditor* editor() noexcept { return editor_; }
+
+signals:
+    void textChanged();
+    void cursorPositionChanged(int line_1based, int column_1based);
+    void reloadRequested();
+    void saveRequested();
+
+private:
+    void refreshCompletion(bool explicit_trigger);
+    void refreshCalltip();
+    void onCompletionAccepted(const engine::CompletionItem& item);
+
+    FindReplaceBar* find_bar_ = nullptr;
+    AvsScintillaEditor* editor_ = nullptr;
+    CompletionPopup* completion_popup_ = nullptr;
+    CalltipWidget* calltip_widget_ = nullptr;
+
+    const engine::AutocompleteEngine* autocomplete_ = nullptr;
+    std::filesystem::path script_dir_;
+    std::size_t last_replace_start_ = 0;
+    std::size_t last_replace_end_ = 0;
+};
+
+}  // namespace avsprism::ui

@@ -14,6 +14,8 @@ add_library(avsprism_ui STATIC
     editor/CalltipWidget.cpp
     editor/CompletionPopup.h
     editor/CompletionPopup.cpp
+    editor/EditorPane.h
+    editor/EditorPane.cpp
     editor/EditorTheme.h
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
