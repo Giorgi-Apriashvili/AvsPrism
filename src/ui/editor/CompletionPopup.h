@@ -35,9 +35,13 @@ public:
     bool acceptCurrent();
 
     [[nodiscard]] const engine::CompletionItem* currentItem() const noexcept;
+    [[nodiscard]] bool ownsNativeHwnd(void* hwnd) const noexcept;
 
 signals:
     void itemAccepted(const avsprism::engine::CompletionItem& item);
+
+protected:
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private:
     void updateDetailFooter();
@@ -48,6 +52,7 @@ private:
     const engine::FunctionDocs* docs_ = nullptr;
     std::vector<engine::CompletionItem> items_;
     AppTheme theme_ = AppTheme::Dark;
+    int row_height_ = 26;
 };
 
 }  // namespace avsprism::ui

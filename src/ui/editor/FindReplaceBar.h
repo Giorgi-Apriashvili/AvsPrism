@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/ThemeManager.h"
+
 #include <QFrame>
 #include <QString>
 
@@ -19,6 +21,7 @@ public:
     void open(bool show_replace);
     void closeBar();
     void setStatusMessage(const QString& message);
+    void applyTheme(AppTheme theme);
 
     [[nodiscard]] QString query() const;
     [[nodiscard]] QString replacement() const;
@@ -33,6 +36,7 @@ signals:
     void closed();
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
@@ -42,6 +46,9 @@ private:
     QToolButton* case_btn_ = nullptr;
     QToolButton* word_btn_ = nullptr;
     QToolButton* regex_btn_ = nullptr;
+    QToolButton* prev_btn_ = nullptr;
+    QToolButton* next_btn_ = nullptr;
+    QToolButton* close_btn_ = nullptr;
     QLabel* status_label_ = nullptr;
 };
 

@@ -6,6 +6,7 @@
 
 #include <QFrame>
 #include <QPoint>
+#include <QRect>
 
 class QLabel;
 
@@ -20,7 +21,8 @@ public:
     void setFunctionDocs(const engine::FunctionDocs* docs) noexcept { docs_ = docs; }
     void applyTheme(AppTheme theme);
 
-    void showCalltip(const engine::CalltipInfo& tip, const QPoint& global_top_anchor);
+    void showCalltip(const engine::CalltipInfo& tip, const QPoint& global_top_anchor,
+                     const QPoint& global_bottom_anchor = {}, const QRect& avoid_rect = {});
     void hideCalltip();
 
 private:
