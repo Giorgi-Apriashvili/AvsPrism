@@ -46,15 +46,17 @@ void completeFilePaths(const CursorContext& ctx, const std::filesystem::path& sc
         name_part = raw.substr(slash + 1);
     }
 
+    std::error_code ec;
+    const std::filesystem::path base_dir =
+        script_dir.empty() ? std::filesystem::current_path(ec) : script_dir;
     std::filesystem::path search_dir =
-        dir_part.empty() ? script_dir
+        dir_part.empty() ? base_dir
                          : std::filesystem::path(std::u8string(
                                reinterpret_cast<const char8_t*>(dir_part.data()), dir_part.size()));
-    if (!search_dir.is_absolute() && !script_dir.empty()) {
-        search_dir = script_dir / search_dir;
+    if (!search_dir.is_absolute() && !base_dir.empty()) {
+        search_dir = base_dir / search_dir;
     }
 
-    std::error_code ec;
     if (search_dir.empty() || !std::filesystem::exists(search_dir, ec) ||
         !std::filesystem::is_directory(search_dir, ec)) {
         return;
@@ -69,7 +71,9 @@ void completeFilePaths(const CursorContext& ctx, const std::filesystem::path& sc
         std::string fname(reinterpret_cast<const char*>(u8_name.data()), u8_name.size());
         const bool is_dir = entry.is_directory(ec);
         if (!is_dir) {
-            const std::string ext = toLowerAscii(entry.path().extension().string());
+            const auto u8_ext = entry.path().extension().u8string();
+            const std::string ext = toLowerAscii(
+                std::string_view(reinterpret_cast<const char*>(u8_ext.data()), u8_ext.size()));
             if (want_dll && ext != ".dll") {
                 continue;
             }
@@ -102,11 +106,11 @@ void completeSliderSnippets(const CursorContext& ctx, std::vector<CompletionItem
         const char* detail;
     };
     static constexpr Snip kSnips[] = {
-        {"Slider (Int)", "\"Value\", 0, 100, 50>", "AvsPmod integer user slider"},
-        {"Slider (Float)", "\"Strength\", 0.0, 2.0, 1.0>", "AvsPmod float user slider"},
-        {"Slider (Mod Step)", "\"Radius % 2\", 0, 32, 4>", "AvsPmod stepped slider"},
-        {"Separator", "separator=\"Section\">", "AvsPmod slider group header"},
-        {"Toggle Section", "filter_tag>]\n# filters\n[</filter_tag>", "AvsPmod checkbox toggle"},
+        {"Slider (Int)", "\"Value\", 0, 100, 50>]", "AvsPmod integer user slider"},
+        {"Slider (Float)", "\"Strength\", 0.0, 2.0, 1.0>]", "AvsPmod float user slider"},
+        {"Slider (Mod Step)", "\"Radius\", 0, 32, 4 % 2>]", "AvsPmod stepped slider"},
+        {"Separator", "separator=\"Section\">]", "AvsPmod slider group header"},
+        {"Toggle Section", "MyFilter=1>]\n# filters\n[</MyFilter>]", "AvsPmod checkbox toggle"},
     };
     for (const auto& s : kSnips) {
         std::vector<std::size_t> pos;
@@ -243,7 +247,11 @@ CompletionResult AutocompleteEngine::complete(std::string_view script_utf8,
                 for (const auto& u : call.used_named_params) {
                     used.insert(toLowerAscii(u));
                 }
-                for (const auto& param : sig->params) {
+                for (std::size_t pi = 0; pi < sig->params.size(); ++pi) {
+                    const auto& param = sig->params[pi];
+                    if (pi == 0 && call.is_oop_call && sig->acceptsLeadingClip()) {
+                        continue;  // Leading clip is supplied implicitly by OOP chain
+                    }
                     if (param.name.empty() || used.contains(toLowerAscii(param.name))) {
                         continue;
                     }

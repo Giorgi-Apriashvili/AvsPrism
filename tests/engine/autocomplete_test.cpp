@@ -79,4 +79,36 @@ TEST_CASE("AutocompleteEngine completes local functions, variables, and AvsPmod 
     const auto rs = engine.complete(slider_s, slider_s.size());
     REQUIRE_FALSE(rs.items.empty());
     REQUIRE(rs.items[0].kind == CompletionKind::Snippet);
+    REQUIRE(rs.items[0].insert_text.ends_with(">]"));
+}
+
+TEST_CASE("AutocompleteEngine suppresses numbers/decimals and handles mid-word replacement",
+          "[engine][autocomplete]") {
+    AutocompleteEngine engine;
+    PluginCatalog cat;
+    cat.addSignature(FunctionSignature{
+        .name = "Tweak",
+        .raw_params = "c[hue]f[sat]f",
+        .source = FunctionSource::Internal,
+        .params = parseAvsParamString("c[hue]f[sat]f"),
+    });
+    cat.addSignature(FunctionSignature{
+        .name = "ConvertToRGB24",
+        .raw_params = "c",
+        .source = FunctionSource::Internal,
+        .params = parseAvsParamString("c"),
+    });
+    engine.setCatalog(std::move(cat));
+
+    // Typing numbers or floating point dots must NOT pop up completions
+    const std::string num_script = "Tweak(sat=1.)";
+    REQUIRE(engine.complete(num_script, 12).items.empty());
+    const std::string int_script = "BlankClip(width=24";
+    REQUIRE(engine.complete(int_script, int_script.size()).items.empty());
+
+    // Mid-word completion replaces the full identifier token
+    const std::string mid = "ConvToRGB";
+    const auto r_mid = engine.complete(mid, 4);
+    REQUIRE(r_mid.context.replace_start == 0);
+    REQUIRE(r_mid.context.replace_end == mid.size());
 }

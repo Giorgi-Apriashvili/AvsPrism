@@ -406,6 +406,10 @@ CursorContext ScriptAnalyzer::analyzeCursor(std::string_view script_utf8,
         ctx.kind = CursorKind::SliderTag;
         ctx.replace_start = slider_start;
         ctx.replace_end = limit;
+        if (limit + 1 < script_utf8.size() && script_utf8[limit] == '>' &&
+            script_utf8[limit + 1] == ']') {
+            ctx.replace_end = limit + 2;
+        }
         ctx.prefix = std::string(script_utf8.substr(slider_start, limit - slider_start));
         return ctx;
     }
@@ -424,21 +428,46 @@ CursorContext ScriptAnalyzer::analyzeCursor(std::string_view script_utf8,
         return ctx;
     }
 
-    // Extract identifier prefix directly before cursor
+    // Extract identifier prefix directly before cursor (and full token end for mid-word replace)
     std::size_t tok_start = limit;
     while (tok_start > 0 && isIdentChar(script_utf8[tok_start - 1])) {
         --tok_start;
     }
+    std::size_t tok_end = limit;
+    while (tok_end < script_utf8.size() && isIdentChar(script_utf8[tok_end])) {
+        ++tok_end;
+    }
     ctx.replace_start = tok_start;
-    ctx.replace_end = limit;
+    ctx.replace_end = tok_end;
     ctx.prefix = std::string(script_utf8.substr(tok_start, limit - tok_start));
 
-    // Check whether identifier follows '.' (OOP chain)
+    // Never trigger autocomplete on numeric literals (e.g. "1280", "0.5")
+    if (!ctx.prefix.empty() && std::isdigit(static_cast<unsigned char>(ctx.prefix.front())) != 0) {
+        ctx.kind = CursorKind::Comment;
+        return ctx;
+    }
+
+    // Check whether identifier follows '.' (OOP chain vs floating-point literal like "1.")
     std::size_t before = tok_start;
     while (before > 0 && std::isspace(static_cast<unsigned char>(script_utf8[before - 1]))) {
         --before;
     }
     if (before > 0 && script_utf8[before - 1] == '.') {
+        std::size_t lhs = before - 1;
+        while (lhs > 0 && std::isspace(static_cast<unsigned char>(script_utf8[lhs - 1]))) {
+            --lhs;
+        }
+        // If '.' follows a numeric literal (e.g. "1." or "0."), suppress OOP completion
+        if (lhs > 0 && std::isdigit(static_cast<unsigned char>(script_utf8[lhs - 1])) != 0) {
+            std::size_t num_start = lhs;
+            while (num_start > 0 && isIdentChar(script_utf8[num_start - 1])) {
+                --num_start;
+            }
+            if (std::isdigit(static_cast<unsigned char>(script_utf8[num_start])) != 0) {
+                ctx.kind = CursorKind::Comment;
+                return ctx;
+            }
+        }
         ctx.kind = CursorKind::OopMember;
     } else {
         ctx.kind = CursorKind::Identifier;
