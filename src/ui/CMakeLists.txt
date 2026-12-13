@@ -9,6 +9,10 @@ add_library(avsprism_ui STATIC
     Win11Dwm.cpp
     editor/AvsScintillaEditor.h
     editor/AvsScintillaEditor.cpp
+    editor/CalltipWidget.h
+    editor/CalltipWidget.cpp
+    editor/CompletionPopup.h
+    editor/CompletionPopup.cpp
     editor/EditorTheme.h
     editor/EditorTheme.cpp
     preview/PreviewPane.h
