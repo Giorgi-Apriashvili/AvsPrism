@@ -3,6 +3,10 @@ add_library(avsprism_ui STATIC
     ThemeManager.cpp
     Win11Dwm.h
     Win11Dwm.cpp
+    preview/TimelineWidget.h
+    preview/TimelineWidget.cpp
+    preview/VideoViewport.h
+    preview/VideoViewport.cpp
 )
 
 add_library(AvsPrism::Ui ALIAS avsprism_ui)
