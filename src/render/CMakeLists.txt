@@ -3,6 +3,10 @@ add_library(avsprism_render STATIC
     Colorimetry.cpp
     D3D11Device.h
     D3D11Device.cpp
+    D3D11VideoRenderer.h
+    D3D11VideoRenderer.cpp
+    PlaneTextureUploader.h
+    PlaneTextureUploader.cpp
     VideoShaders.h
 )
 
