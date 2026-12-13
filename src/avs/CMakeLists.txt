@@ -1,6 +1,8 @@
 add_library(avsprism_avs STATIC
     AvsClip.h
     AvsClip.cpp
+    AvsEnvironment.h
+    AvsEnvironment.cpp
     AvsError.h
     AvsError.cpp
     AvsLibrary.h
