@@ -8,7 +8,11 @@
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
 #include "ui/editor/EditorPane.h"
+#include "ui/panels/CropTrimPanel.h"
 #include "ui/panels/DiagnosticsPanel.h"
+#include "ui/panels/InspectorPanel.h"
+#include "ui/panels/ScopePanel.h"
+#include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
 
 #include <QDockWidget>
@@ -53,6 +57,9 @@ private:
     void rescanPluginCatalogAsync();
     void requestFilterGraphAsync(int mode);
     void openPluginManagerDialog();
+    void saveFrameSnapshotDialog();
+    void copyFrameToClipboard();
+    void runGpuAutocrop(int mod_align);
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
@@ -75,6 +82,14 @@ private:
     EditorPane* editor_ = nullptr;
     QDockWidget* diagnostics_dock_ = nullptr;
     DiagnosticsPanel* diagnostics_ = nullptr;
+    QDockWidget* slider_dock_ = nullptr;
+    SliderPanel* slider_panel_ = nullptr;
+    QDockWidget* inspector_dock_ = nullptr;
+    InspectorPanel* inspector_ = nullptr;
+    QDockWidget* scope_dock_ = nullptr;
+    ScopePanel* scope_panel_ = nullptr;
+    QDockWidget* crop_trim_dock_ = nullptr;
+    CropTrimPanel* crop_trim_ = nullptr;
     QTimer* debounce_timer_ = nullptr;
 
     QLabel* status_avs_ = nullptr;

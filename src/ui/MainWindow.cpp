@@ -1,14 +1,18 @@
 #include "ui/MainWindow.h"
 #include "avs/AvsEnvironment.h"
 #include "avs/PluginCatalog.h"
+#include "render/FrameExport.h"
+#include "render/GpuScopes.h"
 #include "ui/Win11Dwm.h"
 #include "ui/panels/PluginManagerDialog.h"
 #include "version.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -26,8 +30,10 @@ namespace avsprism::ui {
 namespace {
 
 constexpr const char* kDefaultDemoScript = R"(# AvsPrism — AviSynth+ Demo Script (F5 to reload, Space to play)
+[<separator="Color Grading">]
 ColorBarsHD(width=1280, height=720)
 ConvertToYUV420(matrix="Rec709")
+Tweak(hue=[<"Hue", -180.0, 180.0, 0.0 % 1.0>], sat=[<"Saturation", 0.0, 3.0, 1.00 % 0.05>])
 ConvertBits(10)
 propSet("_Matrix", 1)
 propSet("_ColorRange", 1)
@@ -88,6 +94,11 @@ void MainWindow::buildMenus() {
     auto* act_save = file_menu->addAction(QStringLiteral("&Save"), QKeySequence::Save);
     auto* act_save_as = file_menu->addAction(QStringLiteral("Save &As..."), QKeySequence::SaveAs);
     file_menu->addSeparator();
+    auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."),
+                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
+    auto* act_copy_img = file_menu->addAction(QStringLiteral("Copy Frame to &Clipboard"),
+                                              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    file_menu->addSeparator();
     auto* act_reload = file_menu->addAction(QStringLiteral("&Reload Preview"), QKeySequence(Qt::Key_F5));
     auto* act_auto = file_menu->addAction(QStringLiteral("Auto-Reload on Edit"));
     act_auto->setCheckable(true);
@@ -101,6 +112,8 @@ void MainWindow::buildMenus() {
     connect(act_open, &QAction::triggered, this, &MainWindow::openFileDialog);
     connect(act_save, &QAction::triggered, this, [this]() { saveActiveTab(false); });
     connect(act_save_as, &QAction::triggered, this, [this]() { saveActiveTab(true); });
+    connect(act_snap, &QAction::triggered, this, &MainWindow::saveFrameSnapshotDialog);
+    connect(act_copy_img, &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
     connect(act_reload, &QAction::triggered, this, &MainWindow::reloadActiveTab);
     connect(act_auto, &QAction::toggled, this, [this](bool on) { auto_reload_ = on; });
     connect(act_quit, &QAction::triggered, this, &QWidget::close);
@@ -128,7 +141,17 @@ void MainWindow::buildMenus() {
                                             QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left));
     auto* act_next_s = play_menu->addAction(QStringLiteral("Forward 1 Second"),
                                             QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right));
+    play_menu->addSeparator();
+    auto* act_bm_tog = play_menu->addAction(QStringLiteral("Toggle Bookmark"),
+                                            QKeySequence(Qt::CTRL | Qt::Key_B));
+    auto* act_bm_next =
+        play_menu->addAction(QStringLiteral("Next Bookmark"), QKeySequence(Qt::Key_F2));
+    auto* act_bm_prev = play_menu->addAction(QStringLiteral("Previous Bookmark"),
+                                             QKeySequence(Qt::SHIFT | Qt::Key_F2));
     connect(act_play, &QAction::triggered, this, [this]() { preview_->togglePlayback(); });
+    connect(act_bm_tog, &QAction::triggered, crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
+    connect(act_bm_next, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpNextBookmark);
+    connect(act_bm_prev, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpPrevBookmark);
     connect(act_prev, &QAction::triggered, this, [this]() { preview_->stepFrames(-1); });
     connect(act_next, &QAction::triggered, this, [this]() { preview_->stepFrames(1); });
     connect(act_prev_s, &QAction::triggered, this, [this]() {
@@ -151,6 +174,10 @@ void MainWindow::buildMenus() {
     view_menu->addSeparator();
     view_menu->addAction(editor_dock_->toggleViewAction());
     view_menu->addAction(diagnostics_dock_->toggleViewAction());
+    view_menu->addAction(slider_dock_->toggleViewAction());
+    view_menu->addAction(inspector_dock_->toggleViewAction());
+    view_menu->addAction(scope_dock_->toggleViewAction());
+    view_menu->addAction(crop_trim_dock_->toggleViewAction());
     view_menu->addSeparator();
     auto* act_theme = view_menu->addAction(QStringLiteral("Toggle Dark / Light Theme"));
 
@@ -246,7 +273,31 @@ void MainWindow::buildLayout() {
     diagnostics_ = new DiagnosticsPanel(diagnostics_dock_);
     diagnostics_dock_->setWidget(diagnostics_);
     addDockWidget(Qt::BottomDockWidgetArea, diagnostics_dock_);
-    resizeDocks({diagnostics_dock_}, {150}, Qt::Vertical);
+    resizeDocks({diagnostics_dock_}, {140}, Qt::Vertical);
+
+    slider_dock_ = new QDockWidget(QStringLiteral("Sliders"), this);
+    slider_panel_ = new SliderPanel(slider_dock_);
+    slider_panel_->setCatalogSource(&autocomplete_, &function_docs_);
+    slider_dock_->setWidget(slider_panel_);
+
+    inspector_dock_ = new QDockWidget(QStringLiteral("Inspector"), this);
+    inspector_ = new InspectorPanel(inspector_dock_);
+    inspector_dock_->setWidget(inspector_);
+
+    scope_dock_ = new QDockWidget(QStringLiteral("GPU Scopes"), this);
+    scope_panel_ = new ScopePanel(d3d_device_, scope_dock_);
+    scope_dock_->setWidget(scope_panel_);
+
+    crop_trim_dock_ = new QDockWidget(QStringLiteral("Crop / Trim / Bookmarks"), this);
+    crop_trim_ = new CropTrimPanel(crop_trim_dock_);
+    crop_trim_dock_->setWidget(crop_trim_);
+
+    addDockWidget(Qt::RightDockWidgetArea, slider_dock_);
+    tabifyDockWidget(slider_dock_, inspector_dock_);
+    tabifyDockWidget(inspector_dock_, scope_dock_);
+    tabifyDockWidget(scope_dock_, crop_trim_dock_);
+    slider_dock_->raise();
+    resizeDocks({slider_dock_}, {310}, Qt::Horizontal);
 
     status_avs_ = new QLabel(this);
     status_gpu_ = new QLabel(this);
@@ -279,11 +330,44 @@ void MainWindow::connectSignals() {
         if (auto* tab = tabs_->activeTab()) {
             tab->script_text = editor_->text();
             tab->dirty = true;
+            slider_panel_->syncFromScript(tab->script_text);
         }
         if (auto_reload_) {
             debounce_timer_->start();
         }
     });
+    connect(slider_panel_, &SliderPanel::scriptUpdated, this,
+            [this](const QString& updated, bool compile_now) {
+                syncing_editor_ = true;
+                editor_->setText(updated);
+                syncing_editor_ = false;
+                if (auto* tab = tabs_->activeTab()) {
+                    tab->script_text = updated;
+                    tab->dirty = true;
+                }
+                if (compile_now) {
+                    reloadActiveTab();
+                }
+            });
+    connect(slider_panel_, &SliderPanel::insertSnippetRequested, this, [this](const QString& snip) {
+        editor_->insertTextAtCursor(snip);
+        slider_panel_->syncFromScript(editor_->text(), true);
+    });
+    connect(scope_panel_, &ScopePanel::applyAutocropRequested, this,
+            [this](const render::AutocropRect& rect) {
+                crop_trim_->applyAutocropRect(rect);
+                editor_->insertTextAtCursor(QString::fromStdString(rect.formatAvsCrop()) +
+                                            QLatin1Char('\n'));
+            });
+    connect(crop_trim_, &CropTrimPanel::insertSnippetRequested, editor_,
+            &EditorPane::insertTextAtCursor);
+    connect(crop_trim_, &CropTrimPanel::seekRequested, tabs_, &TabManager::seekActive);
+    connect(crop_trim_, &CropTrimPanel::gpuAutocropRequested, this, &MainWindow::runGpuAutocrop);
+    connect(crop_trim_, &CropTrimPanel::timelineMarkersChanged, this,
+            [this](const std::vector<int>& bookmarks, const std::vector<engine::TrimRange>& trims) {
+                preview_->timeline()->setBookmarks(bookmarks);
+                preview_->timeline()->setTrimRanges(trims);
+            });
     connect(editor_, &EditorPane::reloadRequested, this, &MainWindow::reloadActiveTab);
     connect(editor_, &EditorPane::saveRequested, this, [this]() { saveActiveTab(false); });
     connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
@@ -315,9 +399,12 @@ void MainWindow::connectSignals() {
                     }
                 }
                 status_pixel_->setText(txt);
+                inspector_->setPixelProbe(x, y, s, fmt);
             });
-    connect(preview_->viewport(), &VideoViewport::pixelHoverLeft, this,
-            [this]() { status_pixel_->clear(); });
+    connect(preview_->viewport(), &VideoViewport::pixelHoverLeft, this, [this]() {
+        status_pixel_->clear();
+        inspector_->clearPixelProbe();
+    });
 
     connect(tabs_, &TabManager::tabCompiled, this,
             [this](int tab_id, const engine::CompileOutcome& outcome) {
@@ -335,11 +422,14 @@ void MainWindow::connectSignals() {
                     diagnostics_->clearDiagnostics();
                     const auto& ci = *outcome.clip_info;
                     preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
+                    inspector_->setClipInfo(outcome.clip_info);
+                    crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
                 } else {
                     const QString info = QStringLiteral("Script evaluated to %1 (no video clip)")
                                              .arg(QString::fromUtf8(outcome.display_value));
                     preview_->viewport()->showErrorBanner(info);
                     diagnostics_->setInfoMessage(info);
+                    inspector_->setClipInfo(std::nullopt);
                 }
                 updateStatusClipInfo();
                 updateTelemetryDisplay();
@@ -364,6 +454,10 @@ void MainWindow::connectSignals() {
             [this](int tab_id, const engine::FrameDelivery& d) {
                 if (auto* active = tabs_->activeTab(); active && active->id == tab_id) {
                     preview_->presentPrimaryFrame(d.frame_number, d.frame);
+                    inspector_->setFrame(d.frame);
+                    scope_panel_->updateFrame(d.frame,
+                                              preview_->viewport()->viewportState().colorimetry);
+                    crop_trim_->setCurrentFrame(d.frame_number);
                     updateTelemetryDisplay();
                 }
                 if (auto* cmp = tabs_->compareTab(); cmp && cmp->id == tab_id) {
@@ -430,11 +524,16 @@ void MainWindow::onActiveTabChanged(int index) {
     editor_->setScriptDirectory(tab->file_path.empty() ? std::filesystem::path{}
                                                        : tab->file_path.parent_path());
     editor_->setText(tab->script_text);
+    slider_panel_->syncFromScript(tab->script_text, true);
     syncing_editor_ = false;
 
     if (tab->clip_info.has_value()) {
         const auto& ci = *tab->clip_info;
         preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
+        inspector_->setClipInfo(tab->clip_info);
+        crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
+    } else {
+        inspector_->setClipInfo(std::nullopt);
     }
     if (tab->last_error.has_value()) {
         const QString msg = QString::fromUtf8(tab->last_error->message);
@@ -451,6 +550,9 @@ void MainWindow::onActiveTabChanged(int index) {
     }
     if (tab->last_frame) {
         preview_->viewport()->setPrimaryFrame(tab->last_frame);
+        inspector_->setFrame(tab->last_frame);
+        scope_panel_->updateFrame(tab->last_frame,
+                                  preview_->viewport()->viewportState().colorimetry);
     }
     tabs_->seekActive(prev_frame);
     updateStatusClipInfo();
@@ -608,6 +710,73 @@ void MainWindow::openPluginManagerDialog() {
         rescanPluginCatalogAsync();
     });
     dlg.exec();
+}
+
+void MainWindow::saveFrameSnapshotDialog() {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->last_frame || !d3d_device_) {
+        return;
+    }
+    const QString def_name = QStringLiteral("frame_%1.png").arg(tab->current_frame);
+    const QString file = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Save Frame Snapshot"), def_name,
+        QStringLiteral("PNG Image (*.png);;TIFF Image (*.tiff *.tif);;BMP Image (*.bmp);;JPEG Image (*.jpg)"));
+    if (file.isEmpty()) {
+        return;
+    }
+
+    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame,
+                                               preview_->viewport()->viewportState().colorimetry);
+    if (!rendered.has_value()) {
+        QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
+                             QString::fromUtf8(rendered.error()));
+        return;
+    }
+    const std::filesystem::path out_path(file.toStdWString());
+    bg_pool_.submit(engine::TaskPriority::Normal,
+                    [this, img = std::move(*rendered), out_path](std::stop_token) {
+                        auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height,
+                                                             out_path);
+                        if (!res.has_value()) {
+                            QMetaObject::invokeMethod(
+                                this,
+                                [this, msg = QString::fromUtf8(res.error())]() {
+                                    QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
+                                                         msg);
+                                },
+                                Qt::QueuedConnection);
+                        }
+                    });
+}
+
+void MainWindow::copyFrameToClipboard() {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->last_frame || !d3d_device_) {
+        return;
+    }
+    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame,
+                                               preview_->viewport()->viewportState().colorimetry);
+    if (!rendered.has_value()) {
+        return;
+    }
+    QImage qimg(rendered->rgba8.data(), rendered->width, rendered->height, rendered->width * 4,
+                QImage::Format_RGBA8888);
+    if (auto* cb = QApplication::clipboard()) {
+        cb->setImage(qimg.copy());
+    }
+}
+
+void MainWindow::runGpuAutocrop(int mod_align) {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->last_frame || !d3d_device_) {
+        return;
+    }
+    render::GpuScopes scopes(d3d_device_);
+    auto crop = scopes.detectAutocrop(*tab->last_frame, mod_align, 0.06f,
+                                      preview_->viewport()->viewportState().colorimetry);
+    if (crop.has_value() && crop->valid) {
+        crop_trim_->applyAutocropRect(*crop);
+    }
 }
 
 void MainWindow::updateStatusAvsLabel(std::size_t plugins, std::size_t internals) {
