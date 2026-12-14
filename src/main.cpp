@@ -20,6 +20,7 @@ int main(int argc, char* argv[]) {
             options.enable_session_persistence = false;
         } else if (arg == "--light") {
             options.initial_theme = avsprism::ui::AppTheme::Light;
+            options.theme_override = true;
         }
     }
 

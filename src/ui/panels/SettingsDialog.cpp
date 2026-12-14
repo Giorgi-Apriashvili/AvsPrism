@@ -73,8 +73,8 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
                                SettingsPage initial_page, QWidget* parent)
     : QDialog(parent), theme_(theme), base_settings_(initial) {
     setWindowTitle(QStringLiteral("AvsPrism Settings"));
-    resize(800, 580);
-    setMinimumSize(680, 460);
+    resize(840, 620);
+    setMinimumSize(720, 480);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -91,7 +91,8 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     nav_list_->setIconSize(QSize(16, 16));
     nav_list_->setSpacing(2);
     nav_list_->setStyleSheet(
-        QStringLiteral("QListWidget { background: %1; padding: 10px 8px; outline: none; }"
+        QStringLiteral("QListWidget { background: %1; border: none; border-radius: 0px; "
+                       "padding: 10px 8px; outline: none; }"
                        "QListWidget::item { padding: 8px 10px; border-radius: 6px; color: %2; }"
                        "QListWidget::item:hover { background: %3; }"
                        "QListWidget::item:selected { background: %4; color: %5; font-weight: 600; }")

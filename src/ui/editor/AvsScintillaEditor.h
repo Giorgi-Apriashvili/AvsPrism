@@ -46,6 +46,7 @@ enum class EditorAppShortcut : std::uint8_t {
     Zoom100,
     ToggleDrawer,
     GotoFrame,
+    OpenSettings,
 };
 
 class AvsScintillaEditor final : public QWidget {

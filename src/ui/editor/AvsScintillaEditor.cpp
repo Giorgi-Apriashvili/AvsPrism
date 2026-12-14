@@ -153,6 +153,10 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
             emit appShortcutRequested(EditorAppShortcut::ToggleDrawer);
             return true;
         }
+        if (!shift && vk == VK_OEM_COMMA) {
+            emit appShortcutRequested(EditorAppShortcut::OpenSettings);
+            return true;
+        }
         if (vk == VK_OEM_PLUS || vk == VK_ADD) {
             adjustZoom(1);
             return true;

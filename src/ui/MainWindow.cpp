@@ -58,6 +58,16 @@ constexpr std::string_view kSunSvg =
     "<line x1='19' y1='12' x2='22' y2='12'/>";
 constexpr std::string_view kCmdSvg =
     "<polyline points='4 17 10 11 4 5'/><line x1='12' y1='19' x2='20' y2='19'/>";
+constexpr std::string_view kGearSvg =
+    "<circle cx='12' cy='12' r='3'/><path d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06"
+    "a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21"
+    "a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06"
+    "a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3"
+    "a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06"
+    "a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3"
+    "a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06"
+    "a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21"
+    "a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'/>";
 constexpr std::string_view kSlidersSvg =
     "<line x1='4' y1='21' x2='4' y2='14'/><line x1='4' y1='10' x2='4' y2='3'/>"
     "<line x1='12' y1='21' x2='12' y2='12'/><line x1='12' y1='8' x2='12' y2='3'/>"
@@ -85,14 +95,38 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     setWindowIcon(ThemeManager::makeAppIcon());
     resize(1520, 940);
 
-    if (auto lib = avs::AvsLibrary::load(); lib.has_value()) {
-        avs_lib_ = *lib;
+    if (options_.enable_session_persistence) {
+        settings_ = engine::AppSettings::loadOrDefault(engine::AppSettings::defaultSettingsPath());
+        if (!options_.theme_override) {
+            theme_ = settings_.editor.dark_theme ? AppTheme::Dark : AppTheme::Light;
+        } else {
+            settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
+        }
+    } else {
+        settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
+    }
+
+    if (!settings_.paths.avisynth_dll_path.empty()) {
+        if (auto lib = avs::AvsLibrary::load(settings_.paths.avisynth_dll_path); lib.has_value()) {
+            avs_lib_ = *lib;
+        }
+    }
+    if (!avs_lib_) {
+        if (auto lib = avs::AvsLibrary::load(); lib.has_value()) {
+            avs_lib_ = *lib;
+        }
     }
     if (auto dev = render::D3D11Device::create(/*prefer_warp=*/false); dev.has_value()) {
         d3d_device_ = *dev;
     }
 
     function_docs_.loadCoreDefaults();
+    if (!settings_.paths.filter_db_path.empty()) {
+        std::error_code ec;
+        if (std::filesystem::exists(settings_.paths.filter_db_path, ec)) {
+            (void)function_docs_.importAvsPmodFile(settings_.paths.filter_db_path);
+        }
+    }
     tabs_ = new TabManager(avs_lib_, this);
     debounce_timer_ = new QTimer(this);
     debounce_timer_->setSingleShot(true);
@@ -107,6 +141,14 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     buildLayout();
     buildMenus();
     connectSignals();
+    applySettings(settings_, /*persist=*/false);
+
+    if (settings_.video.startup_zoom == engine::StartupZoom::Percent100) {
+        preview_->viewport()->setZoomPercent(100.0);
+    } else if (settings_.video.startup_zoom == engine::StartupZoom::RememberLast &&
+               settings_.video.last_zoom_percent > 5.0) {
+        preview_->viewport()->setZoomPercent(settings_.video.last_zoom_percent);
+    }
 
     if (!avs_lib_) {
         preview_->viewport()->showErrorBanner(QStringLiteral(
@@ -115,12 +157,16 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
         rescanPluginCatalogAsync();
     }
 
-    const bool restored = options_.enable_session_persistence && restoreSessionSnapshot();
+    const bool restored = options_.enable_session_persistence &&
+                          settings_.paths.restore_session_on_startup && restoreSessionSnapshot();
     if (!restored) {
         newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
     }
     if (options_.enable_session_persistence) {
         autosave_timer_->start();
+        if (settings_.updates.auto_check_on_startup) {
+            checkUpdatesOnStartupAsync();
+        }
     }
     if (auto* app = QApplication::instance()) {
         app->installEventFilter(this);
@@ -138,6 +184,13 @@ MainWindow::~MainWindow() {
 
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (options_.enable_session_persistence) {
+        settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
+        settings_.editor.vertical_split = (splitter_->orientation() == Qt::Vertical);
+        settings_.video.auto_refresh_on_edit = auto_reload_;
+        settings_.video.last_zoom_percent =
+            std::clamp(static_cast<double>(preview_->viewport()->effectiveZoom()) * 100.0, 10.0,
+                       3200.0);
+        (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
         saveSessionSnapshot();
     }
     audio_engine_.stop();
@@ -206,12 +259,17 @@ void MainWindow::buildMenus() {
                                          QKeySequence(Qt::CTRL | Qt::Key_Equal));
     auto* act_zout = edit_menu->addAction(QStringLiteral("Editor Zoom Out"),
                                           QKeySequence(Qt::CTRL | Qt::Key_Minus));
+    edit_menu->addSeparator();
+    auto* act_settings =
+        edit_menu->addAction(QStringLiteral("&Settings..."), QKeySequence(Qt::CTRL | Qt::Key_Comma));
     connect(act_find, &QAction::triggered, this, [this]() { editor_->openFindBar(false); });
     connect(act_replace, &QAction::triggered, this, [this]() { editor_->openFindBar(true); });
     connect(act_comment, &QAction::triggered, this, [this]() { editor_->toggleComment(); });
     connect(act_complete, &QAction::triggered, this, [this]() { editor_->triggerCompletion(); });
     connect(act_zin, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(1); });
     connect(act_zout, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(-1); });
+    connect(act_settings, &QAction::triggered, this,
+            [this]() { openSettingsDialog(SettingsPage::Video); });
 
     auto* play_menu = menuBar()->addMenu(QStringLiteral("&Playback"));
     auto* act_play =
@@ -320,6 +378,8 @@ void MainWindow::buildMenus() {
     auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
     auto* act_graph = tools_menu->addAction(QStringLiteral("Dump &Filter Graph"));
+    tools_menu->addSeparator();
+    auto* act_updates = tools_menu->addAction(QStringLiteral("Check for &Updates..."));
     connect(act_palette, &QAction::triggered, this, &MainWindow::openCommandPalette);
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
@@ -327,6 +387,8 @@ void MainWindow::buildMenus() {
         drawer_->openPage(page_diagnostics_);
         requestFilterGraphAsync(0);
     });
+    connect(act_updates, &QAction::triggered, this,
+            [this]() { openSettingsDialog(SettingsPage::Updates, /*auto_check_updates=*/true); });
 }
 
 void MainWindow::buildLayout() {
@@ -402,6 +464,12 @@ void MainWindow::buildLayout() {
     btn_palette_->setFixedSize(28, 26);
     btn_palette_->setToolTip(QStringLiteral("Command Palette (Ctrl+Shift+P)"));
     tab_lay->addWidget(btn_palette_);
+
+    btn_settings_ = new QToolButton(tab_strip);
+    btn_settings_->setProperty("iconOnly", true);
+    btn_settings_->setFixedSize(28, 26);
+    btn_settings_->setToolTip(QStringLiteral("Settings (Ctrl+,)"));
+    tab_lay->addWidget(btn_settings_);
 
     // Primary Vertical Splitter: Editor ABOVE (36%), Video Preview BELOW (64%)
     splitter_ = new QSplitter(Qt::Vertical, workspace);
@@ -482,6 +550,11 @@ void MainWindow::buildLayout() {
     status_cursor_->setMinimumWidth(80);
     status_cursor_->setAlignment(Qt::AlignCenter);
 
+    status_update_btn_ = new QToolButton(this);
+    status_update_btn_->setFixedHeight(20);
+    status_update_btn_->setToolTip(QStringLiteral("A new AvsPrism release is available — click to update"));
+    status_update_btn_->hide();
+
     status_focus_btn_ = new QToolButton(this);
     status_focus_btn_->setFixedHeight(20);
     status_focus_btn_->setToolTip(QStringLiteral("Active keyboard focus — click or press F6 to switch"));
@@ -495,6 +568,7 @@ void MainWindow::buildLayout() {
     statusBar()->addPermanentWidget(status_progress_);
     statusBar()->addPermanentWidget(status_pixel_);
     statusBar()->addPermanentWidget(status_cursor_);
+    statusBar()->addPermanentWidget(status_update_btn_);
     statusBar()->addPermanentWidget(status_focus_btn_);
 
     updateStatusAvsLabel(0, 0);
@@ -517,6 +591,10 @@ void MainWindow::connectSignals() {
         applyTheme(theme_ == AppTheme::Dark ? AppTheme::Light : AppTheme::Dark);
     });
     connect(btn_palette_, &QToolButton::clicked, this, &MainWindow::openCommandPalette);
+    connect(btn_settings_, &QToolButton::clicked, this,
+            [this]() { openSettingsDialog(SettingsPage::Video); });
+    connect(status_update_btn_, &QToolButton::clicked, this,
+            [this]() { openSettingsDialog(SettingsPage::Updates, /*auto_check_updates=*/true); });
     connect(status_focus_btn_, &QToolButton::clicked, this, &MainWindow::toggleFocusBetweenPanes);
 
     connect(editor_, &EditorPane::textChanged, this, [this]() {
@@ -726,7 +804,14 @@ void MainWindow::connectSignals() {
                     preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
                     inspector_->setClipInfo(outcome.clip_info);
                     crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
+                    if (user_requested_reload_) {
+                        user_requested_reload_ = false;
+                        if (settings_.video.focus_preview_on_refresh) {
+                            preview_->focusPreview();
+                        }
+                    }
                 } else {
+                    user_requested_reload_ = false;
                     const QString info = QStringLiteral("Script evaluated to %1 (no video clip)")
                                              .arg(QString::fromUtf8(outcome.display_value));
                     preview_->viewport()->showErrorBanner(info);
@@ -865,7 +950,9 @@ void MainWindow::onActiveTabChanged(int index) {
     if (index < 0 || index >= tabs_->count()) {
         return;
     }
-    const int prev_frame = tabs_->activeTab() ? tabs_->activeTab()->current_frame : 0;
+    const auto* prev_tab = tabs_->activeTab();
+    const int prev_frame = (prev_tab != nullptr) ? prev_tab->current_frame : 0;
+    const auto prev_clip = (prev_tab != nullptr) ? prev_tab->clip_info : std::nullopt;
     if (preview_->playback().state() == engine::PlaybackState::Playing) {
         preview_->stopPlayback();
     }
@@ -881,6 +968,10 @@ void MainWindow::onActiveTabChanged(int index) {
                                                        : tab->file_path.parent_path());
     editor_->setText(tab->script_text);
     slider_panel_->syncFromScript(tab->script_text, true);
+    if (settings_.sliders.auto_open_drawer &&
+        !engine::SliderParser::parse(tab->script_text.toStdString()).empty()) {
+        drawer_->openPage(page_sliders_);
+    }
     syncing_editor_ = false;
 
     if (tab->clip_info.has_value()) {
@@ -923,7 +1014,22 @@ void MainWindow::onActiveTabChanged(int index) {
         endActivity("tab_compile");
         endActivity("tab_decode");
     }
-    tabs_->seekActive(prev_frame);
+    int target_frame = tab->current_frame;
+    if (settings_.video.shared_timeline && prev_tab != nullptr && prev_tab != tab) {
+        bool share_ok = !settings_.video.shared_timeline_same_chars_only;
+        if (!share_ok && prev_clip.has_value() && tab->clip_info.has_value()) {
+            share_ok = (prev_clip->num_frames == tab->clip_info->num_frames &&
+                        prev_clip->fps_num == tab->clip_info->fps_num &&
+                        prev_clip->fps_den == tab->clip_info->fps_den);
+        }
+        if (share_ok) {
+            target_frame = prev_frame;
+        }
+    }
+    if (tab->clip_info.has_value() && tab->clip_info->num_frames > 0) {
+        target_frame = std::clamp(target_frame, 0, tab->clip_info->num_frames - 1);
+    }
+    tabs_->seekActive(target_frame);
     updateStatusClipInfo();
     updateTelemetryDisplay();
 }
@@ -988,6 +1094,7 @@ void MainWindow::saveActiveTab(bool save_as) {
 
 void MainWindow::reloadActiveTab() {
     if (tabs_->activeTab() != nullptr) {
+        user_requested_reload_ = true;
         tabs_->compileTab(tabs_->activeIndex(), editor_->text());
     }
 }
@@ -1026,6 +1133,7 @@ void MainWindow::refreshChromeIcons() {
     btn_theme_->setIcon(ThemeManager::makeSvgIcon(
         theme_ == AppTheme::Dark ? kSunSvg : kMoonSvg, c.text_secondary, 15));
     btn_palette_->setIcon(ThemeManager::makeSvgIcon(kCmdSvg, c.text_secondary, 15));
+    btn_settings_->setIcon(ThemeManager::makeSvgIcon(kGearSvg, c.text_secondary, 15));
     for (int i = 0; i < tab_bar_->count(); ++i) {
         if (auto* b = qobject_cast<QToolButton*>(tab_bar_->tabButton(i, QTabBar::RightSide))) {
             b->setIcon(ThemeManager::makeSvgIcon(kCloseSvg, c.text_muted, 11));

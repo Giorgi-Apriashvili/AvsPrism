@@ -1,9 +1,11 @@
 #include "ui/MainWindow.h"
+#include "engine/Updater.h"
 #include "render/FrameExport.h"
 #include "render/GpuScopes.h"
 #include "ui/Win11Dwm.h"
 #include "ui/panels/CommandPalette.h"
 #include "ui/panels/PluginManagerDialog.h"
+#include "version.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -61,7 +63,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                      (!shift && key == Qt::Key_PageUp));
                 const bool is_close_tab = (!shift && (key == Qt::Key_W || key == Qt::Key_F4));
                 const bool is_new_tab = (!shift && key == Qt::Key_N);
-                if (is_next_tab || is_prev_tab || is_close_tab || is_new_tab) {
+                const bool is_settings = (!shift && key == Qt::Key_Comma);
+                if (is_next_tab || is_prev_tab || is_close_tab || is_new_tab || is_settings) {
                     if (event->type() == QEvent::ShortcutOverride) {
                         event->accept();
                         return true;
@@ -75,6 +78,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                     } else if (is_new_tab) {
                         newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
                                QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
+                    } else if (is_settings) {
+                        openSettingsDialog(SettingsPage::Video);
                     }
                     return true;
                 }
@@ -139,7 +144,115 @@ void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
         case EditorAppShortcut::Zoom100: preview_->viewport()->setZoomPercent(100.0); break;
         case EditorAppShortcut::ToggleDrawer: drawer_->toggleCollapsed(); break;
         case EditorAppShortcut::GotoFrame: gotoFrameDialog(); break;
+        case EditorAppShortcut::OpenSettings: openSettingsDialog(SettingsPage::Video); break;
     }
+}
+
+void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
+    const bool autoload_changed = (s.paths.autoload_dirs != settings_.paths.autoload_dirs);
+    const bool filter_db_changed = (s.paths.filter_db_path != settings_.paths.filter_db_path);
+    settings_ = s;
+
+    preview_->setUpdateWhileDragging(settings_.video.update_while_dragging);
+    preview_->setWheelFunction(settings_.video.mouse_wheel);
+    auto st = preview_->viewport()->viewportState();
+    st.colorimetry.matrix = static_cast<render::ColorMatrix>(
+        std::clamp(settings_.video.default_yuv_matrix, 0, 7));
+    st.colorimetry.range =
+        static_cast<render::ColorRange>(std::clamp(settings_.video.default_color_range, 0, 2));
+    st.colorimetry.hdr_output_mode =
+        static_cast<render::HdrOutputMode>(std::clamp(settings_.video.default_hdr_output, 0, 2));
+    st.colorimetry.tone_map =
+        static_cast<render::ToneMapMode>(std::clamp(settings_.video.default_tone_map, 0, 3));
+    st.show_pixel_grid = settings_.video.show_pixel_grid;
+    st.colorimetry.show_alpha_checkerboard = settings_.video.show_alpha_checkerboard;
+    preview_->applyViewportState(st);
+
+    auto_reload_ = settings_.video.auto_refresh_on_edit;
+    if (btn_auto_reload_ != nullptr) {
+        const QSignalBlocker b(btn_auto_reload_);
+        btn_auto_reload_->setChecked(auto_reload_);
+    }
+    debounce_timer_->setInterval(std::clamp(settings_.video.auto_refresh_debounce_ms, 50, 3000));
+    autosave_timer_->setInterval(std::clamp(settings_.paths.autosave_interval_sec, 5, 600) * 1000);
+
+    tabs_->applyCacheSettings(settings_.video.frame_cache_mb, settings_.video.prefetch_ahead,
+                              settings_.video.prefetch_behind);
+    if (autoload_changed || !settings_.paths.autoload_dirs.empty()) {
+        tabs_->setAutoloadDirs(settings_.paths.autoload_dirs);
+    }
+    if (filter_db_changed && !settings_.paths.filter_db_path.empty()) {
+        std::error_code ec;
+        if (std::filesystem::exists(settings_.paths.filter_db_path, ec)) {
+            (void)function_docs_.importAvsPmodFile(settings_.paths.filter_db_path);
+        }
+    }
+
+    editor_->applySettings(settings_.editor, settings_.autocomplete);
+    slider_panel_->applySettings(settings_.sliders);
+
+    const Qt::Orientation target_orient =
+        settings_.editor.vertical_split ? Qt::Vertical : Qt::Horizontal;
+    if (splitter_->orientation() != target_orient) {
+        splitter_->setOrientation(target_orient);
+        splitter_->setSizes(target_orient == Qt::Horizontal ? QList<int>{520, 760}
+                                                            : QList<int>{310, 560});
+        refreshChromeIcons();
+    }
+
+    const AppTheme target_theme = settings_.editor.dark_theme ? AppTheme::Dark : AppTheme::Light;
+    if (target_theme != theme_) {
+        applyTheme(target_theme);
+    }
+    if (autoload_changed && avs_lib_) {
+        rescanPluginCatalogAsync();
+    }
+    if (persist && options_.enable_session_persistence) {
+        (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
+    }
+}
+
+void MainWindow::openSettingsDialog(SettingsPage page, bool auto_check_updates) {
+    SettingsDialog dlg(settings_, theme_, page, this);
+    connect(&dlg, &SettingsDialog::settingsApplied, this,
+            [this](const engine::AppSettings& updated) { applySettings(updated, /*persist=*/true); });
+    connect(&dlg, &SettingsDialog::restartForUpdateRequested, this, [this]() {
+        if (options_.enable_session_persistence) {
+            saveSessionSnapshot();
+        }
+        QApplication::quit();
+    });
+    if (auto_check_updates) {
+        QTimer::singleShot(80, &dlg, &SettingsDialog::startUpdateCheck);
+    }
+    dlg.exec();
+}
+
+void MainWindow::checkUpdatesOnStartupAsync() {
+    bg_pool_.submit(engine::TaskPriority::Low, [this](std::stop_token stop) {
+        auto res = engine::Updater::fetchLatestRelease({}, stop);
+        if (!res.has_value() || stop.stop_requested()) {
+            return;
+        }
+        const auto cur = engine::Updater::parseVersion(kVersionString).value_or(engine::SemVer{});
+        if (res->version <= cur) {
+            return;
+        }
+        const QString tag = QString::fromStdString(res->tag);
+        QMetaObject::invokeMethod(
+            this,
+            [this, tag]() {
+                const auto c = ThemeManager::colors(theme_);
+                status_update_btn_->setText(QStringLiteral("Update %1").arg(tag));
+                status_update_btn_->setStyleSheet(
+                    QStringLiteral("QToolButton { background: %1; color: %2; border: none; "
+                                   "border-radius: 4px; padding: 0 8px; min-height: 0px; "
+                                   "font-size: 8pt; font-weight: 600; }")
+                        .arg(c.accent.name(), c.accent_fg.name()));
+                status_update_btn_->show();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void MainWindow::gotoFrameDialog() {
@@ -261,8 +374,14 @@ void MainWindow::quickSaveFramePng() {
     std::filesystem::path dir;
     std::wstring stem = L"frame";
     if (!tab->file_path.empty()) {
-        dir = tab->file_path.parent_path();
         stem = tab->file_path.stem().wstring();
+    }
+    if (!settings_.paths.quick_save_dir.empty()) {
+        dir = settings_.paths.quick_save_dir;
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+    } else if (!tab->file_path.empty()) {
+        dir = tab->file_path.parent_path();
     } else {
         const QString pics = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
         dir = pics.isEmpty() ? std::filesystem::current_path()
@@ -564,6 +683,10 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
                     flashStatusMessage(QStringLiteral("Copied: Frame %1 (%2)").arg(f).arg(tc));
                 }
             });
+
+    menu->addSeparator();
+    connect(menu->addAction(QStringLiteral("Settings...\tCtrl+,")), &QAction::triggered, this,
+            [this]() { openSettingsDialog(SettingsPage::Video); });
 
     return menu;
 }

@@ -22,6 +22,7 @@ QWidget* SettingsDialog::buildUpdatesPage() {
     auto* scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* page = new QWidget(scroll);
     auto* lay = new QVBoxLayout(page);
     lay->setContentsMargins(22, 18, 22, 18);
@@ -55,11 +56,13 @@ QWidget* SettingsDialog::buildUpdatesPage() {
                                  : QStringLiteral("Portable ZIP (automatic verified archive swap)");
     auto* mode_lbl = new QLabel(QStringLiteral("Install mode: %1").arg(mode_str), card);
     mode_lbl->setProperty("role", "muted");
+    mode_lbl->setWordWrap(true);
     mode_lbl->setStyleSheet(QStringLiteral("border: none; background: transparent;"));
     auto* repo_lbl = new QLabel(
-        QStringLiteral("Modern C++23 AviSynth+ Studio • GitHub Releases with strict SHA-256 verification"),
+        QStringLiteral("Modern C++23 AviSynth+ Studio • GitHub Releases with SHA-256 verification"),
         card);
     repo_lbl->setProperty("role", "muted");
+    repo_lbl->setWordWrap(true);
     repo_lbl->setStyleSheet(QStringLiteral("border: none; background: transparent;"));
     info_col->addWidget(name_lbl);
     info_col->addWidget(mode_lbl);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "avs/AvsLibrary.h"
+#include "engine/AppSettings.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
 #include "engine/SessionStore.h"
@@ -16,6 +17,7 @@
 #include "ui/panels/InspectorPanel.h"
 #include "ui/panels/MacroPanel.h"
 #include "ui/panels/ScopePanel.h"
+#include "ui/panels/SettingsDialog.h"
 #include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
 
@@ -39,6 +41,7 @@ namespace avsprism::ui {
 struct MainWindowOptions {
     bool enable_session_persistence = true;
     AppTheme initial_theme = AppTheme::Dark;
+    bool theme_override = false;
 };
 
 class MainWindow final : public QMainWindow {
@@ -50,6 +53,10 @@ public:
 
     void openScriptFile(const std::filesystem::path& path);
     void applyTheme(AppTheme theme);
+    void applySettings(const engine::AppSettings& settings, bool persist = true);
+    void openSettingsDialog(SettingsPage page = SettingsPage::Video,
+                            bool auto_check_updates = false);
+    [[nodiscard]] const engine::AppSettings& settings() const noexcept { return settings_; }
 
     [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
     [[nodiscard]] PreviewPane* previewPane() noexcept { return preview_; }
@@ -107,6 +114,7 @@ private:
     void gotoFrameDialog();
 
     void rescanPluginCatalogAsync();
+    void checkUpdatesOnStartupAsync();
     void requestFilterGraphAsync(int mode);
     void openPluginManagerDialog();
     void openCommandPalette();
@@ -133,10 +141,12 @@ private:
     };
 
     MainWindowOptions options_;
+    engine::AppSettings settings_;
     AppTheme theme_ = AppTheme::Dark;
     bool chrome_applied_ = false;
     bool syncing_editor_ = false;
     bool auto_reload_ = false;
+    bool user_requested_reload_ = false;
     std::size_t last_plugin_count_ = 0;
     std::size_t last_internal_count_ = 0;
 
@@ -155,6 +165,7 @@ private:
     QToolButton* btn_split_ = nullptr;
     QToolButton* btn_theme_ = nullptr;
     QToolButton* btn_palette_ = nullptr;
+    QToolButton* btn_settings_ = nullptr;
 
     QSplitter* splitter_ = nullptr;
     EditorPane* editor_ = nullptr;
@@ -190,6 +201,7 @@ private:
     QProgressBar* status_progress_ = nullptr;
     QLabel* status_pixel_ = nullptr;
     QLabel* status_cursor_ = nullptr;
+    QToolButton* status_update_btn_ = nullptr;
     QToolButton* status_focus_btn_ = nullptr;
 };
 

@@ -3,6 +3,7 @@
 #include "ui/editor/CompletionPopup.h"
 #include "ui/panels/CommandPalette.h"
 #include "ui/panels/PluginManagerDialog.h"
+#include "ui/panels/SettingsDialog.h"
 
 #include <QApplication>
 #include <QDir>
@@ -364,6 +365,27 @@ private slots:
         QVERIFY(win.editorPane()->text().contains(QStringLiteral("# ColorBarsHD")));
         win.editorPane()->toggleComment();
         QVERIFY(!win.editorPane()->text().contains(QStringLiteral("# ColorBarsHD")));
+
+        // 10. SettingsDialog: Video & Preview + Updates & About + live apply
+        {
+            SettingsDialog dlg(win.settings(), AppTheme::Dark, SettingsPage::Video, &win);
+            dlg.show();
+            raiseAndPosition(&dlg, 140, 100);
+            captureWindowIfRequested(&dlg, QStringLiteral("12_settings_video.png"));
+            QCOMPARE(dlg.currentSettings().video.shared_timeline, true);
+
+            dlg.selectPage(SettingsPage::Updates);
+            QTest::qWait(80);
+            captureWindowIfRequested(&dlg, QStringLiteral("13_settings_updates.png"));
+
+            auto updated_settings = dlg.currentSettings();
+            updated_settings.video.mouse_wheel = engine::WheelFunction::FrameStepCtrlZoom;
+            updated_settings.video.focus_preview_on_refresh = true;
+            win.applySettings(updated_settings, /*persist=*/false);
+            QCOMPARE(win.settings().video.mouse_wheel, engine::WheelFunction::FrameStepCtrlZoom);
+            QCOMPARE(win.settings().video.focus_preview_on_refresh, true);
+            dlg.close();
+        }
 
 #ifdef _WIN32
         if (auto* hwnd = reinterpret_cast<HWND>(win.winId())) {
