@@ -90,11 +90,35 @@ float3 hlgToLinear(float3 e) {
     return lerp(lo, hi, step(0.5, e)) * 1000.0;
 }
 
+float3 srgbToLinear(float3 s) {
+    s = saturate(s);
+    float3 lo = s / 12.92;
+    float3 hi = pow((s + 0.055) / 1.055, 2.4);
+    return lerp(lo, hi, step(0.04045, s));
+}
+
 float3 linearToSrgb(float3 lin) {
     lin = max(lin, 0.0);
     float3 lo = lin * 12.92;
     float3 hi = 1.055 * pow(lin, 1.0 / 2.4) - 0.055;
     return lerp(lo, hi, step(0.0031308, lin));
+}
+
+// ITU-R BT.2087 linear primaries conversion matrices
+float3 bt709ToBt2020(float3 rgb) {
+    return max(float3(
+        dot(rgb, float3(0.6274040, 0.3292820, 0.0433136)),
+        dot(rgb, float3(0.0690970, 0.9195400, 0.0113612)),
+        dot(rgb, float3(0.0163916, 0.0880132, 0.8955950))
+    ), 0.0);
+}
+
+float3 bt2020ToBt709(float3 rgb) {
+    return max(float3(
+        dot(rgb, float3( 1.6604910, -0.5876411, -0.0728499)),
+        dot(rgb, float3(-0.1245505,  1.1328999, -0.0083494)),
+        dot(rgb, float3(-0.0181508, -0.1005789,  1.1187297))
+    ), 0.0);
 }
 
 float3 hableCurve(float3 x) {
@@ -107,8 +131,9 @@ float3 applyHdrPipeline(float3 rgb, float4 hdr_p, float output_hdr10) {
     int tm = (int)(hdr_p.y + 0.5);
     if (transfer < 2 || transfer > 3) {
         if (output_hdr10 > 0.5) {
-            float3 lin_nits = pow(saturate(rgb), 2.2) * hdr_p.w;
-            return linearToPq(lin_nits);
+            float3 lin709 = srgbToLinear(rgb);
+            float3 lin2020_nits = bt709ToBt2020(lin709) * hdr_p.w;
+            return linearToPq(lin2020_nits);
         }
         return saturate(rgb);
     }
@@ -118,7 +143,7 @@ float3 applyHdrPipeline(float3 rgb, float4 hdr_p, float output_hdr10) {
         return linearToPq(nits);
     }
     if (tm == 0) {
-        return saturate(linearToSrgb(nits / max(hdr_p.w, 1.0)));
+        return saturate(linearToSrgb(bt2020ToBt709(nits / max(hdr_p.w, 1.0))));
     }
 
     float3 x = nits / max(hdr_p.w, 1.0);
@@ -137,7 +162,7 @@ float3 applyHdrPipeline(float3 rgb, float4 hdr_p, float output_hdr10) {
             : (knee + (1.0 - knee) * (1.0 - exp(-(luma - knee) / max(peak - knee, 0.25))));
         mapped = x * (out_luma / luma);
     }
-    return saturate(linearToSrgb(mapped));
+    return saturate(linearToSrgb(bt2020ToBt709(mapped)));
 }
 
 float4 decodeSample(Texture2D t0, Texture2D t1, Texture2D t2, Texture2D t3,
@@ -225,6 +250,12 @@ float3 diffHeatmap(float mag) {
 
 float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Target {
     int cmp_mode = (int)(a_view_params.z + 0.5);
+    int extra_flags = (int)(a_extra_params.z + 0.5);
+    bool show_grid = (extra_flags & 1) != 0;
+    bool show_alpha_chk = (extra_flags & 2) != 0;
+    bool flip_h = (extra_flags & 4) != 0;
+    bool flip_v = (extra_flags & 8) != 0;
+
     float2 img_uv = screen_uv * a_viewport_uv.xy + a_viewport_uv.zw;
 
     if (cmp_mode == 2) {
@@ -235,6 +266,8 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
         if (img_uv.x < 0.0 || img_uv.x > 1.0 || img_uv.y < 0.0 || img_uv.y > 1.0) {
             return float4(0.07, 0.07, 0.09, 1.0);
         }
+        if (flip_h) img_uv.x = 1.0 - img_uv.x;
+        if (flip_v) img_uv.y = 1.0 - img_uv.y;
         float4 col = right_side
             ? decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
                            b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x)
@@ -249,6 +282,8 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
     if (img_uv.x < 0.0 || img_uv.x > 1.0 || img_uv.y < 0.0 || img_uv.y > 1.0) {
         return float4(0.07, 0.07, 0.09, 1.0);
     }
+    if (flip_h) img_uv.x = 1.0 - img_uv.x;
+    if (flip_v) img_uv.y = 1.0 - img_uv.y;
 
     float4 colA = decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
                                a_range_params, a_chroma_params, a_frame_info, a_hdr_params, a_view_params, a_extra_params.x);
@@ -270,10 +305,6 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
         float diff = length(abs(colA.rgb - colB.rgb)) * a_extra_params.y;
         final_col = float4(diffHeatmap(diff), 1.0);
     }
-
-    int extra_flags = (int)(a_extra_params.z + 0.5);
-    bool show_grid = (extra_flags & 1) != 0;
-    bool show_alpha_chk = (extra_flags & 2) != 0;
 
     // Optional checkerboard alpha compositing (opt-in since AviSynth RGB32 leaves alpha=0 by default)
     if (show_alpha_chk && final_col.a < 0.999) {

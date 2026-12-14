@@ -25,6 +25,8 @@ struct ViewportState {
     float split_pos = 0.5f;
     float diff_gain = 8.0f;
     bool show_pixel_grid = true;
+    bool flip_horizontal = false;
+    bool flip_vertical = false;
     ColorimetryOverrides colorimetry;
 };
 
@@ -63,6 +65,7 @@ public:
 
 private:
     [[nodiscard]] std::expected<void, std::string> createSwapChainRtv();
+    void syncSwapChainColorSpace(bool want_hdr10);
     void drawIntoTarget(ID3D11RenderTargetView* rtv, int target_w, int target_h);
     void computeViewportUv(int target_w, int target_h, std::array<float, 4>& out_uv,
                            float& out_zoom) const noexcept;
@@ -70,6 +73,7 @@ private:
     std::shared_ptr<D3D11Device> device_;
     HWND hwnd_ = nullptr;
     DisplayColorInfo display_color_;
+    bool swapchain_is_10bit_ = false;
     bool hdr_swapchain_active_ = false;
     int swap_w_ = 0;
     int swap_h_ = 0;

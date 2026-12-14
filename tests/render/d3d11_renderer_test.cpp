@@ -132,4 +132,14 @@ TEST_CASE("D3D11 Split-Wipe, Difference Heatmap, and coordinate mapping work on 
     REQUIRE(mapped.has_value());
     REQUIRE(mapped->first == 32);
     REQUIRE(mapped->second == 16);
+
+    // Horizontal & vertical flip mirrors screen-to-image coordinate mapping
+    st.compare_mode = CompareMode::Single;
+    st.flip_horizontal = true;
+    st.flip_vertical = true;
+    renderer.setViewportState(st);
+    const auto flipped = renderer.screenToImagePixel(4.5, 2.5, 64, 32);
+    REQUIRE(flipped.has_value());
+    REQUIRE(flipped->first == 59);
+    REQUIRE(flipped->second == 29);
 }

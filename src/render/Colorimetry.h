@@ -46,6 +46,12 @@ enum class ToneMapMode : std::uint8_t {
     Reinhard,
 };
 
+enum class HdrOutputMode : std::uint8_t {
+    Auto = 0,
+    ForceSdr,
+    ForceHdr10,
+};
+
 enum class ChannelView : std::uint8_t {
     Composite = 0,
     Plane0,
@@ -67,6 +73,7 @@ struct ColorimetryOverrides {
     ChromaLocation chroma_location = ChromaLocation::Auto;
     TransferFunction transfer = TransferFunction::Auto;
     ToneMapMode tone_map = ToneMapMode::Bt2390;
+    HdrOutputMode hdr_output_mode = HdrOutputMode::Auto;
     ChannelView channel_view = ChannelView::Composite;
     float hdr_peak_nits = 1000.0f;
     float sdr_target_nits = 203.0f;

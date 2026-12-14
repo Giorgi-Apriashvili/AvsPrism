@@ -104,7 +104,8 @@ std::expected<void, std::string> D3D11VideoRenderer::attachToHwnd(HWND hwnd, int
     swap_w_ = std::max(1, width);
     swap_h_ = std::max(1, height);
     display_color_ = device_->queryDisplayColor(hwnd_);
-    hdr_swapchain_active_ = display_color_.supports_hdr;
+    swapchain_is_10bit_ = true;
+    hdr_swapchain_active_ = false;
 
     backbuffer_rtv_.Reset();
     swap_chain_.Reset();
@@ -126,7 +127,7 @@ std::expected<void, std::string> D3D11VideoRenderer::attachToHwnd(HWND hwnd, int
                                                             nullptr, nullptr, &sc1);
     if (FAILED(hr)) {
         desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        hdr_swapchain_active_ = false;
+        swapchain_is_10bit_ = false;
         hr = device_->factory()->CreateSwapChainForHwnd(device_->device(), hwnd_, &desc, nullptr,
                                                         nullptr, &sc1);
         if (FAILED(hr)) {
@@ -140,16 +141,31 @@ std::expected<void, std::string> D3D11VideoRenderer::attachToHwnd(HWND hwnd, int
         return std::unexpected("Failed to acquire IDXGISwapChain3");
     }
 
-    if (hdr_swapchain_active_) {
-        if (FAILED(swap_chain_->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020))) {
-            hdr_swapchain_active_ = false;
-        }
-    }
-    if (!hdr_swapchain_active_) {
-        (void)swap_chain_->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
-    }
+    // Always start in 10-bit SDR Rec.709 (P709) so Windows 11 DWM renders SDR videos with exact
+    // Rec.709 primaries and user SDR brightness; HDR10 (G2084_P2020) engages dynamically for real
+    // PQ/HLG sources or explicit ForceHdr10 mode.
+    (void)swap_chain_->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
 
     return createSwapChainRtv();
+}
+
+void D3D11VideoRenderer::syncSwapChainColorSpace(bool want_hdr10) {
+    if (!swap_chain_) {
+        hdr_swapchain_active_ = false;
+        return;
+    }
+    const bool target = want_hdr10 && swapchain_is_10bit_ && display_color_.supports_hdr;
+    if (target == hdr_swapchain_active_) {
+        return;
+    }
+    if (target) {
+        if (SUCCEEDED(swap_chain_->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020))) {
+            hdr_swapchain_active_ = true;
+            return;
+        }
+    }
+    (void)swap_chain_->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    hdr_swapchain_active_ = false;
 }
 
 std::expected<void, std::string> D3D11VideoRenderer::createSwapChainRtv() {
@@ -195,6 +211,11 @@ std::expected<void, std::string> D3D11VideoRenderer::uploadPrimaryFrame(
     if (auto init = initializePipeline(); !init.has_value()) {
         return init;
     }
+    const auto resolved = resolveColorimetry(frame, state_.colorimetry);
+    const bool want_hdr10 =
+        (state_.colorimetry.hdr_output_mode == HdrOutputMode::ForceHdr10) ||
+        (state_.colorimetry.hdr_output_mode == HdrOutputMode::Auto && resolved.is_hdr_source);
+    syncSwapChainColorSpace(want_hdr10);
     return uploadFrameToGpuSlot(*device_, frame, state_.colorimetry, hdr_swapchain_active_, slot_a_);
 }
 
@@ -261,7 +282,9 @@ void D3D11VideoRenderer::drawIntoTarget(ID3D11RenderTargetView* rtv, int target_
     pa.view_params[2] = static_cast<float>(cmp);
     pa.view_params[3] = std::clamp(state_.split_pos, 0.0f, 1.0f);
     const int extra_flags = (state_.show_pixel_grid ? 1 : 0) |
-                            (state_.colorimetry.show_alpha_checkerboard ? 2 : 0);
+                            (state_.colorimetry.show_alpha_checkerboard ? 2 : 0) |
+                            (state_.flip_horizontal ? 4 : 0) |
+                            (state_.flip_vertical ? 8 : 0);
     pa.extra_params = {zoom, state_.diff_gain, static_cast<float>(extra_flags),
                        static_cast<float>(target_w)};
 
@@ -398,10 +421,16 @@ std::optional<std::pair<int, int>> D3D11VideoRenderer::screenToImagePixel(
     float zoom = 1.0f;
     computeViewportUv(viewport_w, viewport_h, uv_xform, zoom);
 
-    const double img_u = u * uv_xform[0] + uv_xform[2];
-    const double img_v = v * uv_xform[1] + uv_xform[3];
+    double img_u = u * uv_xform[0] + uv_xform[2];
+    double img_v = v * uv_xform[1] + uv_xform[3];
     if (img_u < 0.0 || img_u >= 1.0 || img_v < 0.0 || img_v >= 1.0) {
         return std::nullopt;
+    }
+    if (state_.flip_horizontal) {
+        img_u = std::clamp(1.0 - img_u, 0.0, 0.9999999);
+    }
+    if (state_.flip_vertical) {
+        img_v = std::clamp(1.0 - img_v, 0.0, 0.9999999);
     }
     const int px = std::clamp(static_cast<int>(std::floor(img_u * slot_a_.width)), 0,
                               slot_a_.width - 1);
