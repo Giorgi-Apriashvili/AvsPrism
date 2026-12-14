@@ -392,6 +392,72 @@ private slots:
             dlg.close();
         }
 
+        // 11. Inline Find & Replace bar (Ctrl+H)
+        win.editorPane()->openFindBar(true);
+        QTest::qWait(80);
+        captureWindowIfRequested(&win, QStringLiteral("14_find_replace_bar.png"));
+        QVERIFY(win.editorPane()->editor()->findNext(QStringLiteral("ColorBarsHD"), false, false,
+                                                     false));
+
+        // 12. Horizontal Split layout (Editor Left, Video Right) + Compare SplitWipe
+        {
+            auto hs = win.settings();
+            hs.editor.vertical_split = false;
+            win.applySettings(hs, /*persist=*/false);
+            QCOMPARE(win.workspaceSplitter()->orientation(), Qt::Horizontal);
+            QTest::qWait(100);
+            captureWindowIfRequested(&win, QStringLiteral("15_horizontal_split.png"));
+
+            // Pin active frame as Compare B & enable SplitWipe
+            if (auto* tab = win.tabManager()->activeTab(); tab && tab->last_frame) {
+                win.previewPane()->presentCompareFrame(tab->last_frame);
+                auto st = win.previewPane()->viewport()->viewportState();
+                st.compare_mode = render::CompareMode::SplitWipe;
+                st.split_pos = 0.5f;
+                win.previewPane()->applyViewportState(st);
+                QTest::qWait(80);
+                captureWindowIfRequested(&win, QStringLiteral("16_compare_split_wipe.png"));
+                st.compare_mode = render::CompareMode::Single;
+                win.previewPane()->applyViewportState(st);
+                win.previewPane()->clearCompareFrame();
+            }
+
+            hs.editor.vertical_split = true;
+            win.applySettings(hs, /*persist=*/false);
+            QCOMPARE(win.workspaceSplitter()->orientation(), Qt::Vertical);
+        }
+
+        // 13. GPU Scopes (Waveform & Vectorscope) + Macros & CLI drawer pages
+        win.toolDrawer()->openPage(2);  // GPU Scopes
+        QTest::qWait(60);
+        for (auto* btn : win.scopePanel()->findChildren<QToolButton*>()) {
+            if (btn->text() == QStringLiteral("Wave")) {
+                btn->click();
+                QTest::qWait(100);
+                captureWindowIfRequested(&win, QStringLiteral("17_scopes_waveform.png"));
+            } else if (btn->text() == QStringLiteral("Vector")) {
+                btn->click();
+                QTest::qWait(100);
+                captureWindowIfRequested(&win, QStringLiteral("18_scopes_vectorscope.png"));
+            }
+        }
+
+        win.toolDrawer()->openPage(5);  // Macros & CLI
+        QTest::qWait(80);
+        captureWindowIfRequested(&win, QStringLiteral("19_macros_cli.png"));
+
+        // 14. Determinate progress bar & flash status message
+        win.beginActivity("unit_pct", QStringLiteral("Encoding pass 1 (65%)..."), 0, 65);
+        QTest::qWait(60);
+        QCOMPARE(win.activityProgressBar()->maximum(), 100);
+        QCOMPARE(win.activityProgressBar()->value(), 65);
+        QVERIFY(win.activityStatusLabel()->text().contains(QStringLiteral("Encoding pass 1")));
+        win.endActivity("unit_pct");
+        QTest::qWait(40);
+        QCOMPARE(win.activityProgressBar()->value(), 0);
+        win.flashStatusMessage(QStringLiteral("All UI checks passed"), 1000);
+        QVERIFY(win.activityStatusLabel()->text().contains(QStringLiteral("All UI checks passed")));
+
 #ifdef _WIN32
         if (auto* hwnd = reinterpret_cast<HWND>(win.winId())) {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);

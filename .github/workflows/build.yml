@@ -86,7 +86,7 @@ jobs:
 
       - name: Run Engine, AviSynth+ Plugin Compat, WARP D3D11 & Updater Tests
         run: |
-          ctest --preset win11-msvc-release --output-on-failure -E avsprism_ui_tests
+          ctest --preset win11-msvc-release --output-on-failure -E "_ui_tests$"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Ensure Inno Setup 6 is available

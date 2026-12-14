@@ -1,0 +1,382 @@
+#include "ui/MainWindow.h"
+#include "ui/panels/SettingsDialog.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCursor>
+#include <QDir>
+#include <QGuiApplication>
+#include <QMenu>
+#include <QPixmap>
+#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSignalSpy>
+#include <QSlider>
+#include <QTest>
+#include <QToolTip>
+#include <QWheelEvent>
+
+#include <filesystem>
+#include <fstream>
+
+#ifdef _WIN32
+#include <Scintilla.h>
+#include <dwmapi.h>
+#include <windows.h>
+#endif
+
+namespace avsprism::ui {
+
+namespace {
+
+void raiseWidget(QWidget* w, int x = 60, int y = 40) {
+    if (w == nullptr) return;
+    w->move(x, y);
+#ifdef _WIN32
+    if (auto* hwnd = reinterpret_cast<HWND>(w->winId())) {
+        ShowWindow(hwnd, SW_RESTORE);
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+#endif
+    QTest::qWait(80);
+}
+
+void captureShot(QWidget* w, const QString& filename) {
+    const QString dir = qEnvironmentVariable("AVSPRISM_CAPTURE_DIR");
+    if (dir.isEmpty() || w == nullptr) return;
+    QDir().mkpath(dir);
+    QCursor::setPos(0, 0);
+    QToolTip::hideText();
+    QApplication::processEvents();
+    QTest::qWait(140);
+
+    QRect rc = w->frameGeometry();
+#ifdef _WIN32
+    if (auto* hwnd = reinterpret_cast<HWND>(w->winId())) {
+        RECT dwm_rc{};
+        if (SUCCEEDED(DwmGetWindowAttribute(hwnd, 9, &dwm_rc, sizeof(dwm_rc)))) {
+            const double dpr = std::max(1.0, w->devicePixelRatioF());
+            rc = QRect(static_cast<int>(dwm_rc.left / dpr), static_cast<int>(dwm_rc.top / dpr),
+                       static_cast<int>((dwm_rc.right - dwm_rc.left) / dpr),
+                       static_cast<int>((dwm_rc.bottom - dwm_rc.top) / dpr));
+        }
+    }
+#endif
+    if (QScreen* scr = QGuiApplication::primaryScreen()) {
+        const QPixmap pm = scr->grabWindow(0, rc.x(), rc.y(), rc.width(), rc.height());
+        (void)pm.save(dir + QLatin1Char('/') + filename, "PNG");
+    }
+}
+
+void clearTopMost(QWidget* w) {
+#ifdef _WIN32
+    if (w != nullptr) {
+        if (auto* hwnd = reinterpret_cast<HWND>(w->winId())) {
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
+#else
+    (void)w;
+#endif
+}
+
+}  // namespace
+
+class UiSettingsTest final : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        QApplication::setWindowIcon(ThemeManager::makeAppIcon());
+        ThemeManager::apply(*qApp, AppTheme::Dark);
+    }
+
+    void allSixSettingsPagesDarkAndLight() {
+        engine::AppSettings init;
+        init.paths.autoload_dirs = {L"C:\\AviSynth\\CustomPlugins"};
+        SettingsDialog dlg(init, AppTheme::Dark, SettingsPage::Video);
+        dlg.show();
+        raiseWidget(&dlg, 100, 60);
+
+        struct PageCase {
+            SettingsPage page;
+            const char* slug;
+        };
+        const PageCase pages[] = {
+            {SettingsPage::Video, "01_video"},
+            {SettingsPage::Editor, "02_editor"},
+            {SettingsPage::Autocomplete, "03_autocomplete"},
+            {SettingsPage::Sliders, "04_sliders"},
+            {SettingsPage::Paths, "05_paths"},
+            {SettingsPage::Updates, "06_updates"},
+        };
+
+        // Dark theme pass: zero horizontal overflow on every page
+        for (const auto& pc : pages) {
+            dlg.selectPage(pc.page);
+            QTest::qWait(60);
+            for (auto* sa : dlg.findChildren<QScrollArea*>()) {
+                if (sa->isVisible()) {
+                    QVERIFY2(!sa->horizontalScrollBar()->isVisible(),
+                             "Settings page should not clip horizontally");
+                }
+            }
+            captureShot(&dlg, QStringLiteral("settings_%1_dark.png").arg(QString::fromLatin1(pc.slug)));
+        }
+
+        // Live Dark -> Light transition inside open SettingsDialog
+        ThemeManager::apply(*qApp, AppTheme::Light);
+        dlg.applyTheme(AppTheme::Light);
+        QTest::qWait(80);
+        for (const auto& pc : pages) {
+            dlg.selectPage(pc.page);
+            QTest::qWait(60);
+            captureShot(&dlg, QStringLiteral("settings_%1_light.png").arg(QString::fromLatin1(pc.slug)));
+        }
+
+        // Restore Defaults resets non-default autoload_dirs cleanly
+        QCOMPARE(dlg.currentSettings().paths.autoload_dirs.size(), std::size_t{1});
+        dlg.resetToDefaults();
+        QVERIFY(dlg.currentSettings().paths.autoload_dirs.empty());
+        QCOMPARE(dlg.currentSettings().video.frame_cache_mb, 512);
+        QCOMPARE(dlg.currentSettings().editor.dark_theme, true);
+
+        clearTopMost(&dlg);
+        dlg.close();
+        ThemeManager::apply(*qApp, AppTheme::Dark);
+    }
+
+    void timelineDragAndViewportWheelSettings() {
+        // 1. TimelineWidget: live update while dragging vs release-only seek
+        TimelineWidget tl;
+        tl.resize(400, 34);
+        tl.setTotalFrames(100);
+        tl.show();
+        QTest::qWait(40);
+
+        QSignalSpy seek_spy(&tl, &TimelineWidget::seekRequested);
+        tl.setUpdateWhileDragging(true);
+        QTest::mousePress(&tl, Qt::LeftButton, Qt::NoModifier, QPoint(100, 17));
+        QTest::mouseMove(&tl, QPoint(220, 17));
+        QTest::mouseRelease(&tl, Qt::LeftButton, Qt::NoModifier, QPoint(220, 17));
+        QVERIFY2(seek_spy.count() >= 2, "Live drag should emit seek during press and move");
+
+        seek_spy.clear();
+        tl.setUpdateWhileDragging(false);
+        QTest::mousePress(&tl, Qt::LeftButton, Qt::NoModifier, QPoint(80, 17));
+        QTest::mouseMove(&tl, QPoint(260, 17));
+        QCOMPARE(seek_spy.count(), 0);
+        QTest::mouseRelease(&tl, Qt::LeftButton, Qt::NoModifier, QPoint(260, 17));
+        QCOMPARE(seek_spy.count(), 1);
+        tl.close();
+
+        // 2. VideoViewport: WheelFunction Zoom vs FrameStep vs FrameStepCtrlZoom
+        auto dev = render::D3D11Device::create(/*prefer_warp=*/true);
+        VideoViewport vp(dev.has_value() ? *dev : nullptr);
+        vp.resize(400, 240);
+        vp.show();
+        QTest::qWait(60);
+
+        auto* canvas = vp.findChildren<QWidget*>().last();
+        QVERIFY(canvas != nullptr);
+        QSignalSpy zoom_spy(&vp, &VideoViewport::zoomChanged);
+        QSignalSpy step_spy(&vp, &VideoViewport::wheelStepRequested);
+
+        auto sendWheel = [&](int y_delta, Qt::KeyboardModifiers mods) {
+            QWheelEvent ev(QPointF(100, 100), canvas->mapToGlobal(QPointF(100, 100)), QPoint(),
+                           QPoint(0, y_delta), Qt::NoButton, mods, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(canvas, &ev);
+        };
+
+        vp.setWheelFunction(engine::WheelFunction::Zoom);
+        sendWheel(120, Qt::NoModifier);
+        QCOMPARE(zoom_spy.count(), 1);
+        QCOMPARE(step_spy.count(), 0);
+
+        zoom_spy.clear();
+        vp.setWheelFunction(engine::WheelFunction::FrameStep);
+        sendWheel(120, Qt::NoModifier);
+        sendWheel(-120, Qt::NoModifier);
+        QCOMPARE(zoom_spy.count(), 0);
+        QCOMPARE(step_spy.count(), 2);
+        QCOMPARE(step_spy.at(0).at(0).toInt(), 1);
+        QCOMPARE(step_spy.at(1).at(0).toInt(), -1);
+
+        step_spy.clear();
+        vp.setWheelFunction(engine::WheelFunction::FrameStepCtrlZoom);
+        sendWheel(120, Qt::NoModifier);
+        QCOMPARE(step_spy.count(), 1);
+        QCOMPARE(zoom_spy.count(), 0);
+        sendWheel(120, Qt::ControlModifier);
+        QCOMPARE(zoom_spy.count(), 1);
+        vp.close();
+    }
+
+    void sharedTimelineFocusRefreshEditorAndQuickSave() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        // 1. Apply EditorSettings and verify live Scintilla state
+        auto s = win.settings();
+        s.editor.tab_width = 2;
+        s.editor.indent_with_spaces = false;
+        s.editor.word_wrap = true;
+        s.editor.show_line_numbers = false;
+        s.editor.show_whitespace = true;
+        s.video.frame_cache_mb = 256;
+        s.video.prefetch_ahead = 4;
+        s.video.prefetch_behind = 1;
+        win.applySettings(s, /*persist=*/false);
+
+#ifdef _WIN32
+        auto* sci = static_cast<HWND>(win.editorPane()->editor()->nativeScintillaHwnd());
+        QVERIFY(sci != nullptr);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETTABWIDTH, 0, 0)), 2);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETUSETABS, 0, 0)), 1);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETWRAPMODE, 0, 0)), SC_WRAP_WORD);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETMARGINWIDTHN, 0, 0)), 0);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETVIEWWS, 0, 0)), SCWS_VISIBLEALWAYS);
+#endif
+        QCOMPARE(win.tabManager()->activeTab()->cache->stats().max_bytes,
+                 std::size_t{256} * 1024ULL * 1024ULL);
+
+        // Restore clean editor defaults
+        s.editor = engine::EditorSettings{};
+        win.applySettings(s, /*persist=*/false);
+#ifdef _WIN32
+        QVERIFY(static_cast<int>(SendMessageW(sci, SCI_GETMARGINWIDTHN, 0, 0)) > 0);
+        QCOMPARE(static_cast<int>(SendMessageW(sci, SCI_GETWRAPMODE, 0, 0)), SC_WRAP_NONE);
+#endif
+
+        // 2. Shared timeline (same characteristics vs mismatched characteristics vs disabled)
+        win.previewPane()->jumpToFrame(24);
+        QTRY_COMPARE_WITH_TIMEOUT(win.tabManager()->activeTab()->current_frame, 24, 5000);
+
+        // Open a 2nd tab with matching clip length/fps via Ctrl+N then compile identical ColorBarsHD
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_N, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(win.tabManager()->count(), 2, 3000);
+        // Tab 1 has BlankClip(length=240, 24fps) — different characteristics from ColorBarsHD!
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value(), 6000);
+        // Switch back to Tab 0 (frame 24), then to Tab 1 (different chars -> stays at 0)
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageDown, Qt::ControlModifier);
+        QTest::qWait(120);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+        QCOMPARE(win.tabManager()->activeTab()->current_frame, 0);
+
+        // Switch back to Tab 0 first while same_chars_only is still true (keeps Tab 0 at 24),
+        // then allow shared timeline across differing clips -> switching to Tab 1 carries 24 over!
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QCOMPARE(win.tabManager()->activeTab()->current_frame, 24);
+
+        s.video.shared_timeline = true;
+        s.video.shared_timeline_same_chars_only = false;
+        win.applySettings(s, /*persist=*/false);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageDown, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(win.tabManager()->activeTab()->current_frame, 24, 5000);
+
+        // Disable shared timeline -> seeking Tab 1 to 40 and switching to Tab 0 leaves Tab 0 at 24
+        s.video.shared_timeline = false;
+        win.applySettings(s, /*persist=*/false);
+        win.previewPane()->jumpToFrame(40);
+        QTRY_COMPARE_WITH_TIMEOUT(win.tabManager()->activeTab()->current_frame, 40, 5000);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::qWait(100);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QCOMPARE(win.tabManager()->activeTab()->current_frame, 24);
+
+        // Switch back to Tab 1 and close it
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageDown, Qt::ControlModifier);
+        QTest::qWait(80);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_W, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(win.tabManager()->count(), 1, 3000);
+
+        // 3. Focus preview upon refresh (F5)
+        s.video.focus_preview_on_refresh = true;
+        win.applySettings(s, /*persist=*/false);
+        win.editorPane()->focusEditor();
+        QTest::qWait(60);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(win.previewPane()->viewport()->hasPreviewFocus(), 5000);
+
+        // 4. Sliders + Toggle Checkboxes + Radio Buttons visual & interactive check
+        const QString slider_script = QStringLiteral(
+            "[<separator=\"Tone & Mode\">]\n"
+            "ColorBarsHD(width=1280, height=720)\n"
+            "Tweak(hue=[<\"Hue\", -180.0, 180.0, 15.0 % 1.0>])\n"
+            "[<Sharpen=1>]\nSharpen(0.2)\n[</Sharpen>]\n"
+            "[<Preset/Rec709=1>]\nConvertToYUV420(matrix=\"Rec709\")\n[</Preset>]\n"
+            "[<Preset/Rec601=0>]\nConvertToYUV420(matrix=\"Rec601\")\n[</Preset>]\n");
+        win.editorPane()->setText(slider_script);
+        win.sliderPanel()->syncFromScript(slider_script, true);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->last_frame != nullptr, 6000);
+        win.toolDrawer()->openPage(0);
+        captureShot(&win, QStringLiteral("drawer_sliders_toggles_radios.png"));
+
+        // 5. Quick Save PNG honoring settings.paths.quick_save_dir
+        const auto tmp_dir = std::filesystem::temp_directory_path() / "avsprism_quicksave_test";
+        std::filesystem::remove_all(tmp_dir);
+        s.paths.quick_save_dir = tmp_dir;
+        win.applySettings(s, /*persist=*/false);
+
+        auto ctx_menu = win.buildVideoContextMenu();
+        QAction* qsave_act = nullptr;
+        for (QAction* a : ctx_menu->actions()) {
+            if (a->text().contains(QStringLiteral("Quick Save PNG"))) {
+                qsave_act = a;
+                break;
+            }
+        }
+        QVERIFY(qsave_act != nullptr);
+        qsave_act->trigger();
+
+        std::filesystem::path saved_png;
+        QTRY_VERIFY_WITH_TIMEOUT(
+            ([&]() {
+                if (!std::filesystem::exists(tmp_dir)) return false;
+                for (const auto& entry : std::filesystem::directory_iterator(tmp_dir)) {
+                    if (entry.path().extension() == ".png" && entry.file_size() > 64) {
+                        saved_png = entry.path();
+                        return true;
+                    }
+                }
+                return false;
+            }()),
+            5000);
+        {
+            std::ifstream f(saved_png, std::ios::binary);
+            unsigned char sig[4]{};
+            f.read(reinterpret_cast<char*>(sig), 4);
+            QCOMPARE(sig[0], static_cast<unsigned char>(0x89));
+            QCOMPARE(sig[1], static_cast<unsigned char>('P'));
+            QCOMPARE(sig[2], static_cast<unsigned char>('N'));
+            QCOMPARE(sig[3], static_cast<unsigned char>('G'));
+        }
+        std::filesystem::remove_all(tmp_dir);
+
+        clearTopMost(&win);
+        win.close();
+    }
+};
+
+}  // namespace avsprism::ui
+
+QTEST_MAIN(avsprism::ui::UiSettingsTest)
+#include "ui_settings_test.moc"
