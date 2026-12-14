@@ -1038,6 +1038,287 @@ private slots:
         clearTopMost(&win);
         win.close();
     }
+
+    void resizeCalculatorWorkflowAndScreenshots() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        // Load a 1920x1080 YV12 script matching the AvsPmod screenshot scenario
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        const std::string src_1080 =
+            "ColorBarsHD(width=1920, height=1080)\n"
+            "ConvertToYUV420(matrix=\"Rec709\")\n";
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur.size(), src_1080);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1 &&
+                                     win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 1920 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 1080,
+                                 8000);
+
+        // Verify Tools -> Resize Calculator... exists in top menu & video context menu
+        QAction* menu_resize_act = nullptr;
+        for (QAction* top : win.menuBar()->actions()) {
+            if (top->menu() && top->text().remove(QLatin1Char('&')) == QStringLiteral("Tools")) {
+                for (QAction* sub : top->menu()->actions()) {
+                    if (sub->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Resize Calculator"))) {
+                        menu_resize_act = sub;
+                        break;
+                    }
+                }
+            }
+        }
+        QVERIFY2(menu_resize_act != nullptr, "Menu bar must expose Tools -> Resize Calculator...");
+
+        auto ctx = win.buildVideoContextMenu();
+        bool ctx_has_resize = false;
+        for (QAction* a : ctx->actions()) {
+            if (a->text().startsWith(QStringLiteral("Resize Calculator"))) {
+                ctx_has_resize = true;
+                break;
+            }
+        }
+        QVERIFY2(ctx_has_resize, "Video context menu must expose Resize Calculator...");
+
+        // Open Resize Calculator & verify default 1920x1088 (mod16) result & 0.74% AR error
+        menu_resize_act->trigger();
+        QTest::qWait(100);
+        auto* dlg = win.resizeCalculatorDialog();
+        QVERIFY(dlg != nullptr);
+        QVERIFY(dlg->isVisible());
+        QVERIFY(!dlg->isModal());
+        QCOMPARE(dlg->inputWidthSpin()->value(), 1920);
+        QCOMPARE(dlg->inputHeightSpin()->value(), 1080);
+        QCOMPARE(dlg->currentCandidate().width, 1920);
+        QCOMPARE(dlg->currentCandidate().height, 1088);
+        QVERIFY(dlg->arErrorLabel()->text().contains(QStringLiteral("0.74")));
+        QCOMPARE(dlg->formattedCommand(), QStringLiteral("LanczosResize(1920, 1088)"));
+
+        // Capture Dark & Light screenshots
+        QTest::qWait(120);
+        const QString cap_dir = qEnvironmentVariable("AVSPRISM_CAPTURE_DIR");
+        if (!cap_dir.isEmpty()) {
+            QDir().mkpath(cap_dir);
+            (void)dlg->grab().save(cap_dir + QStringLiteral("/resize_calc_dlg_dark.png"), "PNG");
+        }
+        captureShot(&win, QStringLiteral("resize_calc_dark.png"));
+        win.applyTheme(AppTheme::Light);
+        QTest::qWait(160);
+        captureShot(&win, QStringLiteral("resize_calc_light.png"));
+        win.applyTheme(AppTheme::Dark);
+        QTest::qWait(100);
+
+        // << and >> jump to resolutions within max search AR error (<= 0.3%)
+        dlg->prevButton()->click();
+        QVERIFY(dlg->currentCandidate().width < 1920);
+        QVERIFY(dlg->currentCandidate().ar_error_pct <= 0.3 + 1e-6);
+        const int low_w = dlg->currentCandidate().width;
+        dlg->nextButton()->click();
+        QVERIFY(dlg->currentCandidate().width > low_w);
+        QVERIFY(dlg->currentCandidate().ar_error_pct <= 0.3 + 1e-6);
+
+        // Switch to mod 2x2 + Spline36Resize and resize cleanly to 1280x720
+        auto cfg = dlg->config();
+        cfg.block_w = 2;
+        cfg.block_h = 2;
+        cfg.resize_template = "Spline36Resize(%width%, %height%)";
+        dlg->setConfig(cfg);
+
+        // Move slider to 1280x720 candidate
+        const int lo = dlg->resultSlider()->minimum();
+        const int hi = dlg->resultSlider()->maximum();
+        int idx_720 = -1;
+        for (int i = lo; i <= hi; ++i) {
+            dlg->resultSlider()->setValue(i);
+            if (dlg->currentCandidate().width == 1280 && dlg->currentCandidate().height == 720) {
+                idx_720 = i;
+                break;
+            }
+        }
+        QVERIFY(idx_720 >= 0);
+        QCOMPARE(dlg->formattedCommand(), QStringLiteral("Spline36Resize(1280, 720)"));
+
+        // Copy to clipboard leaves script untouched
+        dlg->setInsertMode(engine::CropInsertMode::CopyToClipboard);
+        dlg->applyButton()->click();
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("Spline36Resize(1280, 720)"));
+        QVERIFY(!win.editorPane()->text().contains(QStringLiteral("Spline36Resize")));
+
+        // Apply AtScriptEnd appends Spline36Resize(1280, 720) and recompiles to 1280x720
+        win.openResizeCalculator();
+        dlg->setConfig(cfg);
+        for (int i = dlg->resultSlider()->minimum(); i <= dlg->resultSlider()->maximum(); ++i) {
+            dlg->resultSlider()->setValue(i);
+            if (dlg->currentCandidate().width == 1280 && dlg->currentCandidate().height == 720) {
+                break;
+            }
+        }
+        dlg->setInsertMode(engine::CropInsertMode::AtScriptEnd);
+        dlg->applyButton()->click();
+        QVERIFY(win.editorPane()->text().contains(QStringLiteral("Spline36Resize(1280, 720)")));
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 1280 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 720,
+                                 8000);
+
+        // ReplaceExistingOrEnd replaces existing resize in place without duplicating
+        win.openResizeCalculator();
+        dlg->setConfig(cfg);
+        for (int i = dlg->resultSlider()->minimum(); i <= dlg->resultSlider()->maximum(); ++i) {
+            dlg->resultSlider()->setValue(i);
+            if (dlg->currentCandidate().width == 960 && dlg->currentCandidate().height == 540) {
+                break;
+            }
+        }
+        dlg->setInsertMode(engine::CropInsertMode::ReplaceExistingOrEnd);
+        dlg->applyButton()->click();
+        const QString after_rep = win.editorPane()->text();
+        QCOMPARE(after_rep.count(QStringLiteral("Resize(")), 1);
+        QVERIFY(after_rep.contains(QStringLiteral("Spline36Resize(960, 540)")));
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 960 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 540,
+                                 8000);
+
+        clearTopMost(&win);
+        win.close();
+    }
+
+    void audioTrimHelperWorkflowAndScreenshots() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        // Load a 24fps clip with real 48kHz stereo audio (Tone)
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        const std::string av_script =
+            "v = ColorBarsHD(width=640, height=360).AssumeFPS(24).Trim(0, 239)\n"
+            "a = Tone(length=10.0, frequency=440.0, samplerate=48000, channels=2, level=0.75)\n"
+            "AudioDub(v, a)\n";
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur.size(), av_script);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1 &&
+                                     win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->has_audio &&
+                                     win.tabManager()->activeTab()->clip_info->num_frames == 240,
+                                 8000);
+
+        // Verify Tools -> Audio Trim Helper... exists in top menu & video context menu
+        QAction* menu_audio_act = nullptr;
+        for (QAction* top : win.menuBar()->actions()) {
+            if (top->menu() && top->text().remove(QLatin1Char('&')) == QStringLiteral("Tools")) {
+                for (QAction* sub : top->menu()->actions()) {
+                    if (sub->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Audio Trim Helper"))) {
+                        menu_audio_act = sub;
+                        break;
+                    }
+                }
+            }
+        }
+        QVERIFY2(menu_audio_act != nullptr, "Menu bar must expose Tools -> Audio Trim Helper...");
+
+        auto ctx = win.buildVideoContextMenu();
+        bool ctx_has_audio_trim = false;
+        for (QAction* a : ctx->actions()) {
+            if (a->text().startsWith(QStringLiteral("Audio Trim Helper"))) {
+                ctx_has_audio_trim = true;
+                break;
+            }
+        }
+        QVERIFY2(ctx_has_audio_trim, "Video context menu must expose Audio Trim Helper...");
+
+        // Open Audio Trim Helper and jump to frame 48 -> waveform & cut marker follow live
+        menu_audio_act->trigger();
+        QTest::qWait(120);
+        auto* dlg = win.audioTrimDialog();
+        QVERIFY(dlg != nullptr);
+        QVERIFY(dlg->isVisible());
+        QVERIFY(!dlg->isModal());
+        QVERIFY(dlg->playLoopButton()->isEnabled());
+        QVERIFY(dlg->statusNoteLabel()->text().contains(QStringLiteral("48000 Hz")));
+
+        win.previewPane()->jumpToFrame(48);
+        QTRY_VERIFY_WITH_TIMEOUT(dlg->currentLoopWindow().anchor_frame == 48, 4000);
+        dlg->setLoopMode(engine::AudioLoopMode::AroundCurrentFrame);
+        QCOMPARE(dlg->currentLoopWindow().anchor_frame, 48);
+        QVERIFY(dlg->currentLoopWindow().start_frame < 48);
+        QVERIFY(dlg->currentLoopWindow().end_frame > 48);
+
+        // Set In at frame 48, jump to 120, Set Out -> Trim(48, 120) (73 frames)
+        dlg->setInButton()->click();
+        win.previewPane()->jumpToFrame(120);
+        QTRY_VERIFY_WITH_TIMEOUT(dlg->currentLoopWindow().anchor_frame == 120, 4000);
+        dlg->setOutButton()->click();
+        QCOMPARE(dlg->trimStartFrame(), 48);
+        QCOMPARE(dlg->trimEndFrame(), 120);
+        QVERIFY(dlg->readoutLabel()->text().contains(QStringLiteral("Trim(48, 120)")));
+        QVERIFY(dlg->readoutLabel()->text().contains(QStringLiteral("73 frames")));
+
+        // Capture Dark & Light screenshots showing live audio waveform strip
+        QTest::qWait(260);
+        const QString cap_dir = qEnvironmentVariable("AVSPRISM_CAPTURE_DIR");
+        if (!cap_dir.isEmpty()) {
+            QDir().mkpath(cap_dir);
+            (void)dlg->grab().save(cap_dir + QStringLiteral("/audio_trim_dlg_dark.png"), "PNG");
+        }
+        captureShot(&win, QStringLiteral("audio_trim_dark.png"));
+        win.applyTheme(AppTheme::Light);
+        QTest::qWait(180);
+        if (!cap_dir.isEmpty()) {
+            (void)dlg->grab().save(cap_dir + QStringLiteral("/audio_trim_dlg_light.png"), "PNG");
+        }
+        captureShot(&win, QStringLiteral("audio_trim_light.png"));
+        win.applyTheme(AppTheme::Dark);
+        QTest::qWait(100);
+
+        // Add to Trim List syncs with BookmarkManager
+        dlg->addRangeButton()->click();
+        QCOMPARE(win.cropTrimPanel()->bookmarkManager().trimRanges().size(), std::size_t{1});
+        QCOMPARE(win.cropTrimPanel()->bookmarkManager().trimRanges()[0].start_frame, 48);
+        QCOMPARE(win.cropTrimPanel()->bookmarkManager().trimRanges()[0].end_frame, 120);
+
+        // AudioTrim seconds format readout check
+        dlg->setTrimFormat(engine::AudioTrimFormat::AudioTrimSeconds);
+        QVERIFY(dlg->formattedTrimCommand().startsWith(QStringLiteral("AudioTrim(")));
+        dlg->setTrimFormat(engine::AudioTrimFormat::VideoTrim);
+
+        // Apply Trim(48, 120) at script end -> recompiles clip to 73 frames!
+        dlg->setInsertMode(engine::CropInsertMode::AtScriptEnd);
+        dlg->applyButton()->click();
+        QVERIFY(win.editorPane()->text().contains(QStringLiteral("Trim(48, 120)")));
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->num_frames == 73,
+                                 8000);
+
+        // Empty state automatically closes Audio Trim Helper
+        QTest::keyClick(&win, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(win.isEmptyState(), 4000);
+        QVERIFY(!dlg->isVisible());
+
+        clearTopMost(&win);
+        win.close();
+    }
 };
 
 }  // namespace avsprism::ui

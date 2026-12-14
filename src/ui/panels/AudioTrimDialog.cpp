@@ -24,7 +24,7 @@ AudioTrimDialog::AudioTrimDialog(AppTheme theme, QWidget* parent)
     setWindowTitle(QStringLiteral("Audio Trim Helper"));
     setWindowIcon(ThemeManager::makeAppIcon());
     setModal(false);
-    setMinimumWidth(460);
+    setMinimumWidth(488);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(14, 12, 14, 12);
@@ -68,8 +68,8 @@ AudioTrimDialog::AudioTrimDialog(AppTheme theme, QWidget* parent)
     pause_spin_->setSingleStep(50);
     pause_spin_->setValue(200);
     pause_spin_->setPrefix(QStringLiteral("Gap "));
-    pause_spin_->setSuffix(QStringLiteral("ms"));
-    pause_spin_->setFixedWidth(96);
+    pause_spin_->setSuffix(QStringLiteral(" ms"));
+    pause_spin_->setFixedWidth(118);
     pause_spin_->setToolTip(QStringLiteral("Silence gap between loop repeats"));
 
     mode_row->addWidget(mode_combo_, 1);

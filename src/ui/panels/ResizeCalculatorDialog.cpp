@@ -77,8 +77,10 @@ ResizeCalculatorDialog::ResizeCalculatorDialog(const engine::ResizeCalcConfig& c
     par_den_spin_->setFixedWidth(84);
 
     par_preset_btn_ = new QToolButton(input_card_);
-    par_preset_btn_->setText(QStringLiteral("..."));
-    par_preset_btn_->setFixedSize(28, 26);
+    par_preset_btn_->setText(QStringLiteral("\u2026"));
+    par_preset_btn_->setProperty("compact", true);
+    par_preset_btn_->setFixedSize(32, 26);
+    par_preset_btn_->setStyleSheet(QStringLiteral("QToolButton { padding: 0px; }"));
     par_preset_btn_->setToolTip(QStringLiteral("Select PAR preset, DAR, or compute from .d2v"));
 
     in_grid->addWidget(new QLabel(QStringLiteral("Video resolution:"), input_card_), 0, 0);

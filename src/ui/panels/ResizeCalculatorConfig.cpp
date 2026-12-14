@@ -92,8 +92,10 @@ void ResizeCalculatorDialog::openConfigureDialog() {
     tpar_d->setValue(config_.target_par_den);
     tpar_d->setFixedWidth(78);
     auto* tpar_btn = new QToolButton(&dlg);
-    tpar_btn->setText(QStringLiteral("..."));
-    tpar_btn->setFixedSize(28, 26);
+    tpar_btn->setText(QStringLiteral("\u2026"));
+    tpar_btn->setProperty("compact", true);
+    tpar_btn->setFixedSize(32, 26);
+    tpar_btn->setStyleSheet(QStringLiteral("QToolButton { padding: 0px; }"));
     connect(tpar_btn, &QToolButton::clicked, &dlg, [this, tpar_btn, tpar_n, tpar_d]() {
         showParPresetMenu(tpar_btn, tpar_n, tpar_d, /*allow_d2v=*/false);
     });
