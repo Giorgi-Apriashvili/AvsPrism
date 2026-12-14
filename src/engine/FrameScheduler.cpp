@@ -147,6 +147,46 @@ std::expected<std::string, avs::ScriptError> FrameScheduler::dumpFilterGraph(int
     return backend_->dumpFilterGraph(mode);
 }
 
+std::expected<std::shared_ptr<const avs::FrameBuffer>, avs::ScriptError>
+FrameScheduler::fetchFrameForAnalysis(int frame_number, std::uint64_t expected_revision) {
+    if (expected_revision == 0 ||
+        active_revision_.load(std::memory_order_acquire) != expected_revision) {
+        return std::unexpected(avs::ScriptError{.message = "Stale script revision"});
+    }
+    int clamped = std::max(0, frame_number);
+    {
+        std::scoped_lock lock(mutex_);
+        if (stopping_) {
+            return std::unexpected(avs::ScriptError{.message = "Scheduler shutting down"});
+        }
+        if (total_frames_ > 0) {
+            clamped = std::clamp(frame_number, 0, total_frames_ - 1);
+        }
+    }
+    if (auto hit = cache_->get(expected_revision, clamped)) {
+        return hit;
+    }
+
+    std::scoped_lock bio(backend_mutex_);
+    if (active_revision_.load(std::memory_order_acquire) != expected_revision) {
+        return std::unexpected(avs::ScriptError{.message = "Stale script revision"});
+    }
+    if (!backend_) {
+        return std::unexpected(avs::ScriptError{.message = "Session backend unavailable"});
+    }
+    auto decoded = backend_->decodeFrame(clamped, expected_revision);
+    if (!decoded.has_value()) {
+        return std::unexpected(std::move(decoded.error()));
+    }
+    if (!*decoded) {
+        return std::unexpected(avs::ScriptError{.message = "Null frame decoded"});
+    }
+    if (active_revision_.load(std::memory_order_acquire) == expected_revision) {
+        cache_->put(*decoded);
+    }
+    return std::shared_ptr<const avs::FrameBuffer>(std::move(*decoded));
+}
+
 void FrameScheduler::setAutoloadDirs(std::vector<std::filesystem::path> dirs) {
     // Store under fast metadata lock so UI never stalls waiting on an active compile/indexing job.
     std::scoped_lock lock(mutex_);

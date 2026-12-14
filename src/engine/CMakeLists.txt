@@ -8,6 +8,9 @@ add_library(avsprism_engine STATIC
     AvsLexer.cpp
     BookmarkManager.h
     BookmarkManager.cpp
+    CropAnalyzer.h
+    CropAnalyzer.cpp
+    CropScriptEdit.cpp
     FrameCache.h
     FrameCache.cpp
     FrameScheduler.h

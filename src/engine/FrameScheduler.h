@@ -96,6 +96,11 @@ public:
 
     [[nodiscard]] std::expected<std::string, avs::ScriptError> dumpFilterGraph(int mode = 0);
 
+    // Thread-safe synchronous frame fetch for background analysis (e.g. multi-frame Auto-crop).
+    // Returns cached frame if available; otherwise decodes under backend_mutex_ and populates cache.
+    [[nodiscard]] std::expected<std::shared_ptr<const avs::FrameBuffer>, avs::ScriptError>
+    fetchFrameForAnalysis(int frame_number, std::uint64_t expected_revision);
+
     void setAutoloadDirs(std::vector<std::filesystem::path> dirs);
     void setMemoryMaxMb(int megabytes);
     void clearCache();
