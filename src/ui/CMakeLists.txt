@@ -37,6 +37,8 @@ add_library(avsprism_ui STATIC
     panels/PluginManagerDialog.cpp
     panels/ScopePanel.h
     panels/ScopePanel.cpp
+    panels/SettingsDialog.h
+    panels/SettingsDialog.cpp
     panels/SliderPanel.h
     panels/SliderPanel.cpp
     preview/PreviewPane.h

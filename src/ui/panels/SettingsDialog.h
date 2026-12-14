@@ -1,0 +1,80 @@
+#pragma once
+
+#include "engine/AppSettings.h"
+#include "ui/ThemeManager.h"
+
+#include <QDialog>
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QListWidget;
+class QSpinBox;
+class QStackedWidget;
+
+namespace avsprism::ui {
+
+enum class SettingsPage : int {
+    Video = 0,
+    Editor,
+};
+
+class SettingsDialog final : public QDialog {
+    Q_OBJECT
+
+public:
+    SettingsDialog(const engine::AppSettings& initial, AppTheme theme,
+                   SettingsPage initial_page = SettingsPage::Video, QWidget* parent = nullptr);
+    ~SettingsDialog() override;
+
+    [[nodiscard]] engine::AppSettings currentSettings() const;
+    void selectPage(SettingsPage page);
+
+signals:
+    void settingsApplied(const avsprism::engine::AppSettings& settings);
+
+private:
+    QWidget* buildVideoPage();
+    QWidget* buildEditorPage();
+    void populateFromSettings(const engine::AppSettings& s);
+    void resetToDefaults();
+
+    AppTheme theme_ = AppTheme::Dark;
+    engine::AppSettings base_settings_;
+
+    QListWidget* nav_list_ = nullptr;
+    QStackedWidget* stack_ = nullptr;
+
+    // Video & Preview
+    QCheckBox* vid_drag_update_ = nullptr;
+    QCheckBox* vid_focus_refresh_ = nullptr;
+    QCheckBox* vid_auto_refresh_ = nullptr;
+    QSpinBox* vid_debounce_ms_ = nullptr;
+    QCheckBox* vid_shared_timeline_ = nullptr;
+    QCheckBox* vid_shared_same_chars_ = nullptr;
+    QComboBox* vid_wheel_fn_ = nullptr;
+    QComboBox* vid_startup_zoom_ = nullptr;
+    QComboBox* vid_matrix_ = nullptr;
+    QComboBox* vid_range_ = nullptr;
+    QComboBox* vid_hdr_out_ = nullptr;
+    QComboBox* vid_tonemap_ = nullptr;
+    QCheckBox* vid_pixel_grid_ = nullptr;
+    QCheckBox* vid_alpha_checker_ = nullptr;
+    QSpinBox* vid_cache_mb_ = nullptr;
+    QSpinBox* vid_prefetch_ahead_ = nullptr;
+    QSpinBox* vid_prefetch_behind_ = nullptr;
+
+    // Editor & Theme
+    QComboBox* ed_theme_ = nullptr;
+    QComboBox* ed_split_ = nullptr;
+    QComboBox* ed_font_family_ = nullptr;
+    QDoubleSpinBox* ed_font_size_ = nullptr;
+    QSpinBox* ed_tab_width_ = nullptr;
+    QCheckBox* ed_spaces_ = nullptr;
+    QCheckBox* ed_word_wrap_ = nullptr;
+    QCheckBox* ed_line_nums_ = nullptr;
+    QCheckBox* ed_caret_line_ = nullptr;
+    QCheckBox* ed_whitespace_ = nullptr;
+};
+
+}  // namespace avsprism::ui
