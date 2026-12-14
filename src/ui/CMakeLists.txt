@@ -39,6 +39,9 @@ add_library(avsprism_ui STATIC
     panels/MacroPanel.cpp
     panels/PluginManagerDialog.h
     panels/PluginManagerDialog.cpp
+    panels/ResizeCalculatorDialog.h
+    panels/ResizeCalculatorDialog.cpp
+    panels/ResizeCalculatorConfig.cpp
     panels/ScopePanel.h
     panels/ScopePanel.cpp
     panels/SettingsDialog.h
