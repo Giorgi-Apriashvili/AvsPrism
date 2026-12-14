@@ -13,6 +13,7 @@
 #include "ui/ThemeManager.h"
 #include "ui/ToolDrawer.h"
 #include "ui/editor/EditorPane.h"
+#include "ui/panels/CropEditorDialog.h"
 #include "ui/panels/CropTrimPanel.h"
 #include "ui/panels/DiagnosticsPanel.h"
 #include "ui/panels/InspectorPanel.h"
@@ -35,6 +36,7 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -75,6 +77,7 @@ public:
     [[nodiscard]] InspectorPanel* inspectorPanel() noexcept { return inspector_; }
     [[nodiscard]] ScopePanel* scopePanel() noexcept { return scope_panel_; }
     [[nodiscard]] CropTrimPanel* cropTrimPanel() noexcept { return crop_trim_; }
+    [[nodiscard]] CropEditorDialog* cropEditorDialog() noexcept { return crop_editor_; }
     [[nodiscard]] DiagnosticsPanel* diagnosticsPanel() noexcept { return diagnostics_; }
     [[nodiscard]] QProgressBar* activityProgressBar() noexcept { return status_progress_; }
     [[nodiscard]] QLabel* activityStatusLabel() noexcept { return status_activity_; }
@@ -86,6 +89,8 @@ public:
     }
     void triggerReload() { reloadActiveTab(); }
     void toggleFocus() { toggleFocusBetweenPanes(); }
+    void openCropEditor();
+    void closeCropEditor();
     void beginActivity(const std::string& key, const QString& label, int delay_ms = 0,
                        int progress_pct = -1);
     void endActivity(const std::string& key);
@@ -135,6 +140,10 @@ private:
     void copyFrameToClipboard();
     void showVideoContextMenu(const QPoint& global_pos);
     void runGpuAutocrop(int mod_align);
+    void startAsyncAutocrop(int mod_align, int sample_count);
+    void cancelAsyncAutocrop();
+    void applyCropFromEditor(const engine::CropMargins& margins, engine::CropInsertMode mode);
+    void syncCropEditorContext();
     void syncAudioPlayback(bool playing);
     void saveSessionSnapshot();
     bool restoreSessionSnapshot();
@@ -180,6 +189,11 @@ private:
     QToolButton* btn_settings_ = nullptr;
     QAction* act_isolate_tab_ = nullptr;
     QAction* act_respawn_worker_ = nullptr;
+    QAction* act_crop_editor_ = nullptr;
+
+    CropEditorDialog* crop_editor_ = nullptr;
+    std::shared_ptr<std::atomic<bool>> autocrop_cancel_;
+    std::uint64_t autocrop_generation_ = 0;
 
     QStackedWidget* workspace_stack_ = nullptr;
     EmptyStateWidget* empty_state_ = nullptr;

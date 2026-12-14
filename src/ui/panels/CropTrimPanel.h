@@ -32,6 +32,7 @@ signals:
     void insertSnippetRequested(const QString& snippet);
     void seekRequested(int frame);
     void gpuAutocropRequested(int mod_align);
+    void openCropEditorRequested();
     void timelineMarkersChanged(const std::vector<int>& bookmarks,
                                 const std::vector<avsprism::engine::TrimRange>& trims);
 

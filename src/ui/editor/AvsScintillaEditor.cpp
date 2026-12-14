@@ -170,6 +170,10 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
         emit appShortcutRequested(EditorAppShortcut::SaveSnapshot);
         return true;
     }
+    if (ctrl && alt && !shift && vk == 'C') {
+        emit appShortcutRequested(EditorAppShortcut::CropEditor);
+        return true;
+    }
     if (ctrl && alt && !shift && vk == '0') {
         resetZoom();
         return true;

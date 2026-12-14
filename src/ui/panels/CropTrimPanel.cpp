@@ -72,6 +72,10 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
     crop_result_->setProperty("role", "badge");
     root->addWidget(crop_result_);
 
+    auto* open_crop_dlg_btn = new QPushButton(QStringLiteral("Interactive Crop Editor..."), this);
+    open_crop_dlg_btn->setProperty("compact", true);
+    root->addWidget(open_crop_dlg_btn);
+
     // --- Section 2: Trim Selection Editor ---
     auto* trim_hdr = new QLabel(QStringLiteral("TRIM RANGES"), this);
     trim_hdr->setProperty("role", "section");
@@ -158,6 +162,7 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
                                  .arg(-crop_bottom_->value());
         emit insertSnippetRequested(stmt);
     });
+    connect(open_crop_dlg_btn, &QPushButton::clicked, this, &CropTrimPanel::openCropEditorRequested);
 
     connect(set_in_btn, &QPushButton::clicked, this, [this]() {
         pending_trim_start_ = current_frame_;

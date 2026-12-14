@@ -15,6 +15,7 @@
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QKeyEvent>
@@ -24,6 +25,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QScreen>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -148,6 +150,7 @@ void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
         case EditorAppShortcut::ToggleDrawer: drawer_->toggleCollapsed(); break;
         case EditorAppShortcut::GotoFrame: gotoFrameDialog(); break;
         case EditorAppShortcut::OpenSettings: openSettingsDialog(SettingsPage::Video); break;
+        case EditorAppShortcut::CropEditor: openCropEditor(); break;
     }
 }
 
@@ -466,7 +469,9 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
             crop_trim_, &CropTrimPanel::jumpPrevBookmark);
 
     menu->addSeparator();
-    connect(menu->addAction(QStringLiteral("Crop && Autocrop...")), &QAction::triggered, this,
+    connect(menu->addAction(QStringLiteral("Crop Editor...\tCtrl+Alt+C")), &QAction::triggered,
+            this, &MainWindow::openCropEditor);
+    connect(menu->addAction(QStringLiteral("Trim && Bookmarks...")), &QAction::triggered, this,
             [this]() { drawer_->openPage(page_crop_trim_); });
     connect(menu->addAction(QStringLiteral("GPU Scopes...")), &QAction::triggered, this,
             [this]() { drawer_->openPage(page_scopes_); });
@@ -770,6 +775,268 @@ void MainWindow::runGpuAutocrop(int mod_align) {
         flashStatusMessage(QStringLiteral("Autocrop: %1")
                                .arg(QString::fromStdString(crop->formatAvsCrop())));
     }
+}
+
+void MainWindow::openCropEditor() {
+    if (isEmptyState()) {
+        return;
+    }
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->clip_info.has_value()) {
+        flashStatusMessage(QStringLiteral("No active video clip for Crop Editor"));
+        return;
+    }
+
+    const bool created = (crop_editor_ == nullptr);
+    if (created) {
+        crop_editor_ = new CropEditorDialog(theme_, this);
+        connect(crop_editor_, &CropEditorDialog::marginsChanged, this,
+                [this](const engine::CropMargins& m) {
+                    auto ov = preview_->viewport()->cropOverlay();
+                    ov.enabled = true;
+                    ov.left = m.left;
+                    ov.top = m.top;
+                    ov.right = m.right;
+                    ov.bottom = m.bottom;
+                    preview_->viewport()->setCropOverlay(ov);
+                });
+        connect(crop_editor_, &CropEditorDialog::autocropRequested, this,
+                &MainWindow::startAsyncAutocrop);
+        connect(crop_editor_, &CropEditorDialog::autocropCancelRequested, this,
+                &MainWindow::cancelAsyncAutocrop);
+        connect(crop_editor_, &CropEditorDialog::applyRequested, this,
+                &MainWindow::applyCropFromEditor);
+        connect(crop_editor_, &CropEditorDialog::dialogClosed, this, [this]() {
+            cancelAsyncAutocrop();
+            preview_->viewport()->setCropInteractive(false);
+        });
+    }
+
+    const bool was_visible = crop_editor_->isVisible();
+    syncCropEditorContext();
+    if (!was_visible) {
+        crop_editor_->setMargins(engine::CropMargins{}, /*emit_signal=*/false);
+        crop_editor_->setAutocropBusy(false);
+        render::CropOverlayState ov;
+        ov.enabled = true;
+        preview_->viewport()->setCropInteractive(true);
+        preview_->viewport()->setCropOverlay(ov);
+
+        // Position floating dialog centered over the lower video preview area
+        crop_editor_->adjustSize();
+        const QPoint vp_tl = preview_->viewport()->mapToGlobal(QPoint(0, 0));
+        const QSize vp_sz = preview_->viewport()->size();
+        const QSize dlg_sz = crop_editor_->sizeHint();
+        int x = vp_tl.x() + (vp_sz.width() - dlg_sz.width()) / 2;
+        int y = vp_tl.y() + std::max(16, (vp_sz.height() - dlg_sz.height()) * 2 / 3);
+        if (QScreen* scr = QGuiApplication::screenAt(vp_tl)) {
+            const QRect avail = scr->availableGeometry();
+            x = std::clamp(x, avail.left() + 8,
+                           std::max(avail.left() + 8, avail.right() - dlg_sz.width() - 8));
+            y = std::clamp(y, avail.top() + 8,
+                           std::max(avail.top() + 8, avail.bottom() - dlg_sz.height() - 8));
+        }
+        crop_editor_->move(x, y);
+    }
+
+    crop_editor_->show();
+    crop_editor_->raise();
+    crop_editor_->activateWindow();
+}
+
+void MainWindow::closeCropEditor() {
+    cancelAsyncAutocrop();
+    preview_->viewport()->setCropInteractive(false);
+    if (crop_editor_ != nullptr && crop_editor_->isVisible()) {
+        crop_editor_->hide();
+    }
+}
+
+void MainWindow::syncCropEditorContext() {
+    if (crop_editor_ == nullptr) {
+        return;
+    }
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->clip_info.has_value()) {
+        if (crop_editor_->isVisible()) {
+            closeCropEditor();
+        }
+        return;
+    }
+    const auto& ci = *tab->clip_info;
+    crop_editor_->setClipContext(ci.width, ci.height, ci.num_frames, ci.format);
+    if (crop_editor_->isVisible()) {
+        const auto m = crop_editor_->margins();
+        auto ov = preview_->viewport()->cropOverlay();
+        ov.enabled = true;
+        ov.left = m.left;
+        ov.top = m.top;
+        ov.right = m.right;
+        ov.bottom = m.bottom;
+        preview_->viewport()->setCropOverlay(ov);
+    }
+}
+
+void MainWindow::cancelAsyncAutocrop() {
+    if (autocrop_cancel_) {
+        autocrop_cancel_->store(true, std::memory_order_release);
+        autocrop_cancel_.reset();
+    }
+    ++autocrop_generation_;
+    endActivity("autocrop");
+    if (crop_editor_ != nullptr && crop_editor_->isAutocropBusy()) {
+        crop_editor_->setAutocropBusy(false, QStringLiteral("Auto-crop cancelled"));
+    }
+}
+
+void MainWindow::startAsyncAutocrop(int mod_align, int sample_count) {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->scheduler || !tab->clip_info.has_value()) {
+        return;
+    }
+    cancelAsyncAutocrop();
+
+    auto cancel_flag = std::make_shared<std::atomic<bool>>(false);
+    autocrop_cancel_ = cancel_flag;
+    const std::uint64_t gen = ++autocrop_generation_;
+
+    auto sched = tab->scheduler;
+    const std::uint64_t rev = sched->activeRevision();
+    const avs::ClipInfo ci = *tab->clip_info;
+    const std::vector<int> frames =
+        engine::selectSampleFrames(ci.num_frames, sample_count, tab->current_frame);
+    if (frames.empty()) {
+        return;
+    }
+
+    const int total = static_cast<int>(frames.size());
+    if (crop_editor_ != nullptr) {
+        crop_editor_->setAutocropBusy(true, QStringLiteral("Analyzing 0 / %1 frames...").arg(total));
+    }
+    beginActivity("autocrop", QStringLiteral("Auto-cropping (0/%1)...").arg(total), /*delay_ms=*/0,
+                  /*progress_pct=*/0);
+
+    bg_pool_.submit(
+        engine::TaskPriority::Normal,
+        [this, sched = std::move(sched), cancel_flag = std::move(cancel_flag), frames, ci, rev,
+         mod_align, gen, total](std::stop_token stop) {
+            std::vector<engine::FrameCropSample> samples;
+            samples.reserve(frames.size());
+
+            for (int i = 0; i < total; ++i) {
+                if (stop.stop_requested() || cancel_flag->load(std::memory_order_acquire)) {
+                    return;
+                }
+                auto frame_res = sched->fetchFrameForAnalysis(frames[static_cast<std::size_t>(i)], rev);
+                if (stop.stop_requested() || cancel_flag->load(std::memory_order_acquire)) {
+                    return;
+                }
+                if (frame_res.has_value() && *frame_res) {
+                    samples.push_back(engine::analyzeFrameCrop(**frame_res));
+                }
+                const int done = i + 1;
+                const int pct = (done * 100) / std::max(1, total);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, cancel_flag, gen, done, total, pct]() {
+                        if (gen != autocrop_generation_ ||
+                            cancel_flag->load(std::memory_order_acquire)) {
+                            return;
+                        }
+                        beginActivity("autocrop",
+                                      QStringLiteral("Auto-cropping (%1/%2)...").arg(done).arg(total),
+                                      /*delay_ms=*/0, pct);
+                        if (crop_editor_ != nullptr) {
+                            crop_editor_->setAutocropBusy(
+                                true,
+                                QStringLiteral("Analyzing %1 / %2 frames...").arg(done).arg(total));
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
+
+            const auto summary = engine::combineAutocropSamples(samples, ci.width, ci.height,
+                                                                mod_align, ci.format);
+            QMetaObject::invokeMethod(
+                this,
+                [this, cancel_flag, gen, summary]() {
+                    if (gen != autocrop_generation_ ||
+                        cancel_flag->load(std::memory_order_acquire)) {
+                        return;
+                    }
+                    autocrop_cancel_.reset();
+                    endActivity("autocrop");
+                    if (crop_editor_ == nullptr) {
+                        return;
+                    }
+                    if (summary.valid) {
+                        crop_editor_->setMargins(summary.margins, /*emit_signal=*/true);
+                        const QString call =
+                            QString::fromStdString(engine::formatCropCall(summary.margins));
+                        crop_editor_->setAutocropBusy(
+                            false,
+                            QStringLiteral("Detected %1 (%2/%3 frames)")
+                                .arg(call)
+                                .arg(summary.content_frames)
+                                .arg(summary.analyzed_frames));
+                        render::AutocropRect rect;
+                        rect.left = summary.margins.left;
+                        rect.top = summary.margins.top;
+                        rect.right = summary.margins.right;
+                        rect.bottom = summary.margins.bottom;
+                        rect.frame_width = summary.frame_width;
+                        rect.frame_height = summary.frame_height;
+                        rect.valid = true;
+                        crop_trim_->applyAutocropRect(rect);
+                        flashStatusMessage(QStringLiteral("Auto-crop: %1").arg(call));
+                    } else {
+                        crop_editor_->setAutocropBusy(
+                            false, QStringLiteral("No active picture detected in sampled frames"));
+                        flashStatusMessage(QStringLiteral("Auto-crop: sampled frames were black"));
+                    }
+                },
+                Qt::QueuedConnection);
+        });
+}
+
+void MainWindow::applyCropFromEditor(const engine::CropMargins& margins,
+                                     engine::CropInsertMode mode) {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr) {
+        closeCropEditor();
+        return;
+    }
+
+    const std::string cur_script = editor_->utf8Text();
+    const std::size_t cursor_off = editor_->editor()->cursorByteOffset();
+    const auto edit = engine::applyCropCommandToScript(cur_script, cursor_off, margins, mode);
+    const QString stmt = QString::fromStdString(edit.crop_statement);
+
+    if (mode == engine::CropInsertMode::CopyToClipboard) {
+        if (auto* cb = QApplication::clipboard()) {
+            cb->setText(stmt);
+        }
+        closeCropEditor();
+        flashStatusMessage(QStringLiteral("Copied %1 to clipboard").arg(stmt));
+        return;
+    }
+
+    const QString updated = QString::fromUtf8(edit.updated_script);
+    syncing_editor_ = true;
+    editor_->setTextPreservingState(updated);
+    syncing_editor_ = false;
+    tab->script_text = updated;
+    tab->script_modified_since_compile = false;
+    if (!tab->dirty) {
+        tab->dirty = true;
+        refreshTabTitle(tabs_->activeIndex());
+    }
+    slider_panel_->syncFromScript(updated);
+
+    closeCropEditor();
+    reloadActiveTab();
+    flashStatusMessage(edit.replaced_existing ? QStringLiteral("Updated existing %1").arg(stmt)
+                                              : QStringLiteral("Applied %1").arg(stmt));
 }
 
 void MainWindow::openCommandPalette() {

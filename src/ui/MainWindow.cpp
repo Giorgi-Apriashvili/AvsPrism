@@ -181,6 +181,7 @@ MainWindow::~MainWindow() {
     if (auto* app = QApplication::instance()) {
         app->removeEventFilter(this);
     }
+    cancelAsyncAutocrop();
     audio_engine_.stop();
     bg_pool_.shutdown();
 }
@@ -288,7 +289,7 @@ void MainWindow::buildMenus() {
     connect(act_settings, &QAction::triggered, this,
             [this]() { openSettingsDialog(SettingsPage::Video); });
 
-    auto* play_menu = menuBar()->addMenu(QStringLiteral("&Playback"));
+    auto* play_menu = menuBar()->addMenu(QStringLiteral("&Video"));
     auto* act_play =
         play_menu->addAction(QStringLiteral("Play / Pause"), QKeySequence(Qt::CTRL | Qt::Key_P));
     auto* act_prev = play_menu->addAction(QStringLiteral("Previous Frame"),
@@ -302,6 +303,9 @@ void MainWindow::buildMenus() {
     auto* act_goto =
         play_menu->addAction(QStringLiteral("Go to Frame..."), QKeySequence(Qt::CTRL | Qt::Key_G));
     play_menu->addSeparator();
+    act_crop_editor_ = play_menu->addAction(QStringLiteral("&Crop Editor..."),
+                                            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
+    play_menu->addSeparator();
     auto* act_bm_tog = play_menu->addAction(QStringLiteral("Toggle Bookmark"),
                                             QKeySequence(Qt::CTRL | Qt::Key_B));
     auto* act_bm_next =
@@ -312,6 +316,7 @@ void MainWindow::buildMenus() {
         if (!isEmptyState()) preview_->togglePlayback();
     });
     connect(act_goto, &QAction::triggered, this, &MainWindow::gotoFrameDialog);
+    connect(act_crop_editor_, &QAction::triggered, this, &MainWindow::openCropEditor);
     connect(act_bm_tog, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) crop_trim_->toggleBookmarkAtCurrent();
     });
@@ -764,6 +769,13 @@ void MainWindow::connectSignals() {
     });
     connect(crop_trim_, &CropTrimPanel::seekRequested, preview_, &PreviewPane::jumpToFrame);
     connect(crop_trim_, &CropTrimPanel::gpuAutocropRequested, this, &MainWindow::runGpuAutocrop);
+    connect(crop_trim_, &CropTrimPanel::openCropEditorRequested, this, &MainWindow::openCropEditor);
+    connect(preview_->viewport(), &VideoViewport::cropMarginsChanged, this,
+            [this](int l, int t, int r, int b) {
+                if (crop_editor_ != nullptr && crop_editor_->isVisible()) {
+                    crop_editor_->setMargins({l, t, r, b}, /*emit_signal=*/false);
+                }
+            });
     connect(crop_trim_, &CropTrimPanel::timelineMarkersChanged, this,
             [this](const std::vector<int>& bookmarks, const std::vector<engine::TrimRange>& trims) {
                 preview_->timeline()->setBookmarks(bookmarks);
@@ -901,6 +913,7 @@ void MainWindow::connectSignals() {
                     preview_->configureClip(ci.num_frames, ci.fps_num, ci.fps_den);
                     inspector_->setClipInfo(outcome.clip_info);
                     crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
+                    syncCropEditorContext();
                     if (user_requested_reload_) {
                         user_requested_reload_ = false;
                         if (settings_.video.focus_preview_on_refresh) {
@@ -1083,6 +1096,7 @@ void MainWindow::onActiveTabChanged(int index) {
     const auto* prev_tab = tabs_->activeTab();
     const int prev_frame = (prev_tab != nullptr) ? prev_tab->current_frame : 0;
     const auto prev_clip = (prev_tab != nullptr) ? prev_tab->clip_info : std::nullopt;
+    cancelAsyncAutocrop();
     if (preview_->playback().state() == engine::PlaybackState::Playing) {
         preview_->stopPlayback();
     }
@@ -1178,6 +1192,7 @@ void MainWindow::onActiveTabChanged(int index) {
         target_frame = std::clamp(target_frame, 0, tab->clip_info->num_frames - 1);
     }
     tabs_->seekActive(target_frame);
+    syncCropEditorContext();
     updateStatusClipInfo();
     updateTelemetryDisplay();
 }
@@ -1206,6 +1221,10 @@ void MainWindow::onTabCloseRequested(int index) {
 
 void MainWindow::enterEmptyState() {
     debounce_timer_->stop();
+    closeCropEditor();
+    if (act_crop_editor_ != nullptr) {
+        act_crop_editor_->setEnabled(false);
+    }
     if (preview_->playback().state() == engine::PlaybackState::Playing) {
         preview_->stopPlayback();
     }
@@ -1252,6 +1271,9 @@ void MainWindow::enterEmptyState() {
 void MainWindow::exitEmptyState() {
     if (workspace_stack_->currentWidget() != splitter_) {
         workspace_stack_->setCurrentWidget(splitter_);
+    }
+    if (act_crop_editor_ != nullptr) {
+        act_crop_editor_->setEnabled(true);
     }
     btn_reload_->setEnabled(true);
     btn_split_->setEnabled(true);
@@ -1372,6 +1394,9 @@ void MainWindow::applyTheme(AppTheme theme) {
     empty_state_->applyTheme(theme_);
     drawer_->applyTheme(theme_);
     slider_panel_->applyTheme(theme_);
+    if (crop_editor_ != nullptr) {
+        crop_editor_->applyTheme(theme_);
+    }
     refreshChromeIcons();
     updateFocusBadge(preview_->viewport()->hasPreviewFocus());
     refreshActivityBar();
