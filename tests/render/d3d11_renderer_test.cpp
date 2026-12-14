@@ -154,7 +154,7 @@ TEST_CASE("D3D11 Split-Wipe, Difference Heatmap, and coordinate mapping work on 
     REQUIRE(!renderer.screenToImagePixel(32.0, 16.0, 64, 32).has_value());
 }
 
-TEST_CASE("D3D11 crop overlay tints black bars, keeps center untouched, and highlights active edge",
+TEST_CASE("D3D11 crop overlay tints cropped pixels cleanly with 1-screen-pixel hairline at 1x and 1600% zoom",
           "[render][d3d11][gpu][crop]") {
     auto dev = D3D11Device::create(/*prefer_warp=*/true);
     REQUIRE(dev.has_value());
@@ -166,7 +166,7 @@ TEST_CASE("D3D11 crop overlay tints black bars, keeps center untouched, and high
     auto env = AvsEnvironment::create(*lib);
     REQUIRE(env.has_value());
 
-    // 128x96 RGB32 frame: black outer frame with green center
+    // 128x96 RGB32 frame: black outer borders with green center ($20B040)
     auto clip = (*env)->evalClip(
         "BlankClip(length=1, width=88, height=56, pixel_type=\"RGB32\", color=$20B040)"
         ".AddBorders(20, 16, 20, 24, color=$000000)");
@@ -191,38 +191,88 @@ TEST_CASE("D3D11 crop overlay tints black bars, keeps center untouched, and high
     auto rgba = renderer.renderOffscreenRgba8(128, 96);
     REQUIRE(rgba.has_value());
 
-    // Cropped top black bar (y=4) must be inverted/tinted to bright cool icy-blue (NOT black!)
+    // Cropped top black bar (y=4) must be inverted/tinted to bright cool icy-blue (NOT black)
     const auto top_bar = sampleRgba(*rgba, 128, 64, 4);
     CHECK(top_bar[0] > 180);
     CHECK(top_bar[1] > 210);
     CHECK(top_bar[2] > 235);
 
-    // Active uncropped center (64, 44) must remain original green ($20B040)
-    const auto center = sampleRgba(*rgba, 128, 64, 44);
-    CHECK(std::abs(center[0] - 0x20) <= 3);
-    CHECK(std::abs(center[1] - 0xB0) <= 3);
-    CHECK(std::abs(center[2] - 0x40) <= 3);
+    // 1-screen-pixel cyan hairline sits on last cropped row (y=15); first active row (y=16) is untouched
+    const auto top_hairline = sampleRgba(*rgba, 128, 64, 15);
+    CHECK(top_hairline[0] < 90);
+    CHECK(top_hairline[1] > 175);
+    CHECK(top_hairline[2] > 230);
 
-    // Highlighted top border line (y=16) must render warm gold
-    const auto top_line = sampleRgba(*rgba, 128, 64, 16);
-    CHECK(top_line[0] > 230);
-    CHECK(top_line[1] > 170);
-    CHECK(top_line[2] < 80);
+    const auto first_active = sampleRgba(*rgba, 128, 64, 16);
+    CHECK(std::abs(first_active[0] - 0x20) <= 3);
+    CHECK(std::abs(first_active[1] - 0xB0) <= 3);
+    CHECK(std::abs(first_active[2] - 0x40) <= 3);
 
-    // Non-highlighted bottom border line (y=72) must render AvsPrism accent cyan
-    const auto bot_line = sampleRgba(*rgba, 128, 64, 72);
-    CHECK(bot_line[0] < 90);
-    CHECK(bot_line[1] > 175);
-    CHECK(bot_line[2] > 230);
+    // Bottom 1-screen-pixel cyan hairline sits on first cropped bottom row (y=72); y=71 is untouched
+    const auto last_active = sampleRgba(*rgba, 128, 64, 71);
+    CHECK(std::abs(last_active[0] - 0x20) <= 3);
+    CHECK(std::abs(last_active[1] - 0xB0) <= 3);
+    CHECK(std::abs(last_active[2] - 0x40) <= 3);
+
+    const auto bot_hairline = sampleRgba(*rgba, 128, 64, 72);
+    CHECK(bot_hairline[0] < 90);
+    CHECK(bot_hairline[1] > 175);
+    CHECK(bot_hairline[2] > 230);
+
+    // 1600% zoomed-in pixel inspection: 16x16 frame -> 256x256 viewport (16 screen px per source px)
+    auto small_clip = (*env)->evalClip(
+        "BlankClip(length=1, width=16, height=16, pixel_type=\"RGB32\", color=$B08050)");
+    REQUIRE(small_clip.has_value());
+    auto small_fb = (*small_clip)->getFrame(0);
+    REQUIRE(small_fb.has_value());
+    REQUIRE(renderer.uploadPrimaryFrame(**small_fb).has_value());
+
+    ViewportState zst;
+    zst.fit_to_window = false;
+    zst.zoom = 16.0f;
+    zst.show_pixel_grid = false;
+    zst.crop_overlay = CropOverlayState{
+        .enabled = true,
+        .left = 0,
+        .top = 4,
+        .right = 0,
+        .bottom = 0,
+        .highlight_edge = CropEdge::Top,
+    };
+    renderer.setViewportState(zst);
+
+    auto zoomed = renderer.renderOffscreenRgba8(256, 256);
+    REQUIRE(zoomed.has_value());
+
+    // Source row 3 spans screen y = 48..63. All interior screen pixels (e.g. y=56 and y=62) must
+    // show the cool tinted cropped pixel (NOT a giant yellow bar!).
+    const auto row3_mid = sampleRgba(*zoomed, 256, 128, 56);
+    const auto row3_near_seam = sampleRgba(*zoomed, 256, 128, 62);
+    CHECK(row3_mid[2] > row3_mid[0]);  // cool blue-tinted inversion of warm brown
+    CHECK(std::abs(row3_mid[0] - row3_near_seam[0]) <= 2);
+    CHECK(std::abs(row3_mid[1] - row3_near_seam[1]) <= 2);
+    CHECK(std::abs(row3_mid[2] - row3_near_seam[2]) <= 2);
+
+    // Only the single final screen pixel y=63 draws the 1px cyan seam hairline
+    const auto seam_px = sampleRgba(*zoomed, 256, 128, 63);
+    CHECK(seam_px[0] < 90);
+    CHECK(seam_px[1] > 175);
+    CHECK(seam_px[2] > 230);
+
+    // Source row 4 starts at screen y=64 and is 100% untouched original warm brown ($B08050)
+    const auto row4_first_screen_px = sampleRgba(*zoomed, 256, 128, 64);
+    CHECK(std::abs(row4_first_screen_px[0] - 0xB0) <= 3);
+    CHECK(std::abs(row4_first_screen_px[1] - 0x80) <= 3);
+    CHECK(std::abs(row4_first_screen_px[2] - 0x50) <= 3);
 
     // Clamped coordinate mapping clamps pointer coordinates beyond image edges
-    const auto outside_tl = renderer.screenToImageCoordClamped(-50.0, -30.0, 128, 96);
+    const auto outside_tl = renderer.screenToImageCoordClamped(-50.0, -30.0, 256, 256);
     REQUIRE(outside_tl.has_value());
     CHECK(outside_tl->first == 0.0);
     CHECK(outside_tl->second == 0.0);
 
-    const auto outside_br = renderer.screenToImageCoordClamped(500.0, 500.0, 128, 96);
+    const auto outside_br = renderer.screenToImageCoordClamped(500.0, 500.0, 256, 256);
     REQUIRE(outside_br.has_value());
-    CHECK(outside_br->first == 128.0);
-    CHECK(outside_br->second == 96.0);
+    CHECK(outside_br->first == 16.0);
+    CHECK(outside_br->second == 16.0);
 }

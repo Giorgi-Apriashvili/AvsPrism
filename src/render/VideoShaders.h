@@ -325,7 +325,7 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
         }
     }
 
-    // Interactive Crop Editor overlay (AvsPmod-style cool inverted tint + crisp edge guide lines)
+    // Interactive Crop Editor overlay (AvsPmod-style cool inverted tint + 1-screen-pixel boundary hairline)
     bool crop_enabled = (extra_flags & 16) != 0;
     if (crop_enabled) {
         float2 px = img_uv * a_frame_info.xy;
@@ -344,26 +344,22 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
             }
         }
 
-        int active_edge = (extra_flags >> 5) & 7;
-        float line_w = max(1.5 / max(a_extra_params.x, 0.05), 0.65);
-        bool in_y_span = (px.y >= a_crop_rect.y - line_w && px.y <= a_crop_rect.w + line_w);
-        bool in_x_span = (px.x >= a_crop_rect.x - line_w && px.x <= a_crop_rect.z + line_w);
+        // Strict 1-screen-pixel hairline on the cropped side of each active boundary so
+        // zoomed-in pixel inspection never obscures any source pixel.
+        float z = max(a_extra_params.x, 0.05);
+        float px_tol = 1.0 / z;
+        bool in_y_span = (px.y >= a_crop_rect.y - px_tol && px.y <= a_crop_rect.w + px_tol);
+        bool in_x_span = (px.x >= a_crop_rect.x - px_tol && px.x <= a_crop_rect.z + px_tol);
 
-        bool on_l = ((a_crop_rect.x > 0.5) || active_edge == 1) &&
-                    abs(px.x - a_crop_rect.x) <= line_w && in_y_span;
-        bool on_t = ((a_crop_rect.y > 0.5) || active_edge == 2) &&
-                    abs(px.y - a_crop_rect.y) <= line_w && in_x_span;
-        bool on_r = ((a_crop_rect.z < a_frame_info.x - 0.5) || active_edge == 3) &&
-                    abs(px.x - a_crop_rect.z) <= line_w && in_y_span;
-        bool on_b = ((a_crop_rect.w < a_frame_info.y - 0.5) || active_edge == 4) &&
-                    abs(px.y - a_crop_rect.w) <= line_w && in_x_span;
+        bool on_l = (a_crop_rect.x > 0.5) && out_l && ((a_crop_rect.x - px.x) * z <= 1.0) && in_y_span;
+        bool on_t = (a_crop_rect.y > 0.5) && out_t && ((a_crop_rect.y - px.y) * z <= 1.0) && in_x_span;
+        bool on_r = (a_crop_rect.z < a_frame_info.x - 0.5) && out_r &&
+                    ((px.x - a_crop_rect.z) * z <= 1.0) && in_y_span;
+        bool on_b = (a_crop_rect.w < a_frame_info.y - 0.5) && out_b &&
+                    ((px.y - a_crop_rect.w) * z <= 1.0) && in_x_span;
 
-        bool hit_active = (active_edge == 1 && on_l) || (active_edge == 2 && on_t) ||
-                          (active_edge == 3 && on_r) || (active_edge == 4 && on_b);
-        float hdr_scale = (a_view_params.y > 0.5) ? 0.58 : 1.0;
-        if (hit_active) {
-            final_col.rgb = float3(1.0, 0.78, 0.22) * hdr_scale;
-        } else if (on_l || on_t || on_r || on_b) {
+        if (on_l || on_t || on_r || on_b) {
+            float hdr_scale = (a_view_params.y > 0.5) ? 0.58 : 1.0;
             final_col.rgb = float3(0.24, 0.78, 1.0) * hdr_scale;
         }
     }

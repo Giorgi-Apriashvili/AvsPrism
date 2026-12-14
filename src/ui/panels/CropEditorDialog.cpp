@@ -84,7 +84,7 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
 
     root->addWidget(cross_card_);
 
-    // 2. Live Crop() preview & output dimensions card
+    // 2. Live Crop() preview & output dimensions card (fixed warning slot prevents layout shift)
     readout_card_ = new QFrame(this);
     readout_card_->setObjectName(QStringLiteral("CropReadoutCard"));
     auto* ro_lay = new QVBoxLayout(readout_card_);
@@ -98,8 +98,14 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
     ro_lay->addWidget(readout_label_);
 
     warning_label_ = new QLabel(readout_card_);
-    warning_label_->setWordWrap(true);
+    warning_label_->setWordWrap(false);
     warning_label_->setAlignment(Qt::AlignCenter);
+    warning_label_->setFixedHeight(warning_label_->fontMetrics().height() + 4);
+    {
+        QSizePolicy sp = warning_label_->sizePolicy();
+        sp.setRetainSizeWhenHidden(true);
+        warning_label_->setSizePolicy(sp);
+    }
     warning_label_->hide();
     ro_lay->addWidget(warning_label_);
 
@@ -139,6 +145,12 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
 
     autocrop_status_ = new QLabel(this);
     autocrop_status_->setProperty("role", "muted");
+    autocrop_status_->setFixedHeight(autocrop_status_->fontMetrics().height() + 2);
+    {
+        QSizePolicy sp = autocrop_status_->sizePolicy();
+        sp.setRetainSizeWhenHidden(true);
+        autocrop_status_->setSizePolicy(sp);
+    }
     autocrop_status_->hide();
     root->addWidget(autocrop_status_);
 
@@ -386,13 +398,14 @@ void CropEditorDialog::updateReadout() {
         if (format_.isValid() && !engine::satisfiesFormatAlignment(m, frame_w_, frame_h_, format_)) {
             const auto req = engine::requiredAlignmentForFormat(format_);
             warning_label_->setText(
-                QStringLiteral("%1 requires mod %2 horizontal and mod %3 vertical crop alignment.")
+                QStringLiteral("%1 requires mod %2\u00D7%3 crop alignment")
                     .arg(QString::fromUtf8(format_.name.data(),
                                            static_cast<qsizetype>(format_.name.size())))
                     .arg(req.x_mod)
                     .arg(req.y_mod));
             warning_label_->show();
         } else {
+            warning_label_->clear();
             warning_label_->hide();
         }
     } else {

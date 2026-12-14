@@ -926,11 +926,42 @@ private slots:
         win.applyTheme(AppTheme::Dark);
         QTest::qWait(120);
 
-        // 4. Verify YV12 chroma alignment warning appears on odd margin and clears on even margin
+        // 4. Verify YV12 alignment warning appears on odd margin WITHOUT shifting crop spinboxes or readout
+        QApplication::processEvents();
+        const int height_before = dlg->height();
+        const QPoint top_pos_before = dlg->topSpin()->mapTo(dlg, QPoint(0, 0));
+        const QPoint readout_pos_before = dlg->readoutLabel()->mapTo(dlg, QPoint(0, 0));
+
         dlg->leftSpin()->setValue(3);
+        QApplication::processEvents();
         QVERIFY(dlg->warningLabel()->isVisible());
+        QVERIFY2(dlg->warningLabel()->sizeHint().width() <= dlg->warningLabel()->width(),
+                 "Warning label must fit cleanly on a single line without clipping");
+        QCOMPARE(dlg->height(), height_before);
+        QCOMPARE(dlg->topSpin()->mapTo(dlg, QPoint(0, 0)), top_pos_before);
+        QCOMPARE(dlg->readoutLabel()->mapTo(dlg, QPoint(0, 0)), readout_pos_before);
+
         dlg->leftSpin()->setValue(0);
+        QApplication::processEvents();
         QVERIFY(!dlg->warningLabel()->isVisible());
+        QCOMPARE(dlg->height(), height_before);
+        QCOMPARE(dlg->topSpin()->mapTo(dlg, QPoint(0, 0)), top_pos_before);
+        QCOMPARE(dlg->readoutLabel()->mapTo(dlg, QPoint(0, 0)), readout_pos_before);
+
+        // Capture zoomed-in (1600%) pixel-grid crop overlay screenshot to verify crisp 1px seam
+        {
+            auto zst = win.previewPane()->viewport()->viewportState();
+            zst.fit_to_window = false;
+            zst.zoom = 16.0f;
+            zst.pan_x = 0.0f;
+            zst.pan_y = 0.5f - (80.0f / 720.0f);  // center around top=80 crop boundary
+            zst.show_pixel_grid = true;
+            win.previewPane()->viewport()->setViewportState(zst);
+            QTest::qWait(140);
+            captureShot(&win, QStringLiteral("crop_editor_zoomed_1600.png"));
+            win.previewPane()->viewport()->setFitToWindow();
+            QTest::qWait(80);
+        }
 
         // 5. Simulate left-button mouse drag on the video canvas near left edge -> updates dialog
         QWidget* canvas = win.previewPane()->viewport()->canvasWidget();
