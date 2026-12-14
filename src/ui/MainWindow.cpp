@@ -122,10 +122,16 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     if (options_.enable_session_persistence) {
         autosave_timer_->start();
     }
+    if (auto* app = QApplication::instance()) {
+        app->installEventFilter(this);
+    }
     applyTheme(theme_);
 }
 
 MainWindow::~MainWindow() {
+    if (auto* app = QApplication::instance()) {
+        app->removeEventFilter(this);
+    }
     audio_engine_.stop();
     bg_pool_.shutdown();
 }
@@ -152,7 +158,15 @@ void MainWindow::buildMenus() {
     auto* act_open = file_menu->addAction(QStringLiteral("&Open Script..."), QKeySequence::Open);
     auto* act_save = file_menu->addAction(QStringLiteral("&Save"), QKeySequence::Save);
     auto* act_save_as = file_menu->addAction(QStringLiteral("Save &As..."), QKeySequence::SaveAs);
-    auto* act_close = file_menu->addAction(QStringLiteral("&Close Tab"), QKeySequence::Close);
+    auto* act_close = file_menu->addAction(QStringLiteral("&Close Tab"));
+    act_close->setShortcuts({QKeySequence::Close, QKeySequence(Qt::CTRL | Qt::Key_F4)});
+    auto* act_next_tab = file_menu->addAction(QStringLiteral("Next Tab"));
+    act_next_tab->setShortcuts(
+        {QKeySequence(Qt::CTRL | Qt::Key_Tab), QKeySequence(Qt::CTRL | Qt::Key_PageDown)});
+    auto* act_prev_tab = file_menu->addAction(QStringLiteral("Previous Tab"));
+    act_prev_tab->setShortcuts({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
+                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab),
+                                QKeySequence(Qt::CTRL | Qt::Key_PageUp)});
     file_menu->addSeparator();
     auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."),
                                           QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
@@ -171,6 +185,8 @@ void MainWindow::buildMenus() {
     connect(act_save_as, &QAction::triggered, this, [this]() { saveActiveTab(true); });
     connect(act_close, &QAction::triggered, this,
             [this]() { onTabCloseRequested(tabs_->activeIndex()); });
+    connect(act_next_tab, &QAction::triggered, this, [this]() { cycleTab(1); });
+    connect(act_prev_tab, &QAction::triggered, this, [this]() { cycleTab(-1); });
     connect(act_snap, &QAction::triggered, this, &MainWindow::saveFrameSnapshotDialog);
     connect(act_copy_img, &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
     connect(act_reload, &QAction::triggered, this, &MainWindow::reloadActiveTab);

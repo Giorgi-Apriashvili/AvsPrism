@@ -43,8 +43,12 @@ std::optional<PreviewKeyAction> mapPreviewKey(const QKeyEvent* e) noexcept {
             return PreviewKeyAction::StepNextFrame;
         case Qt::Key_Home: return PreviewKeyAction::JumpFirstFrame;
         case Qt::Key_End: return PreviewKeyAction::JumpLastFrame;
-        case Qt::Key_PageUp: return PreviewKeyAction::StepPrev50;
-        case Qt::Key_PageDown: return PreviewKeyAction::StepNext50;
+        case Qt::Key_PageUp:
+            if (!ctrl) return PreviewKeyAction::StepPrev50;
+            break;
+        case Qt::Key_PageDown:
+            if (!ctrl) return PreviewKeyAction::StepNext50;
+            break;
         case Qt::Key_Plus:
         case Qt::Key_Equal:
             if (!ctrl) return PreviewKeyAction::ZoomIn;

@@ -327,6 +327,37 @@ private slots:
         QCOMPARE(win.activityProgressBar()->value(), 0);
         QCOMPARE(win.activityStatusLabel()->text(), QStringLiteral("Ready"));
 
+        // 8. Global tabbing shortcuts work regardless of focus (Video, Timeline, or Editor)
+        win.previewPane()->focusPreview();
+        QTest::qWait(80);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_N, Qt::ControlModifier);
+        QTest::qWait(120);
+        QCOMPARE(win.tabManager()->count(), 2);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+
+        // Ctrl+Tab and Ctrl+Shift+Tab from Video/Timeline focus cycle tabs cleanly
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_Tab, Qt::ControlModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_Backtab,
+                        Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+
+        // Ctrl+PageUp / Ctrl+PageDown from Video/Timeline focus cycle tabs cleanly
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageUp, Qt::ControlModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_PageDown, Qt::ControlModifier);
+        QTest::qWait(80);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+
+        // Ctrl+W closes active tab from Video/Timeline focus
+        QTest::keyClick(win.previewPane()->timeline(), Qt::Key_W, Qt::ControlModifier);
+        QTest::qWait(100);
+        QCOMPARE(win.tabManager()->count(), 1);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+
 #ifdef _WIN32
         if (auto* hwnd = reinterpret_cast<HWND>(win.winId())) {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);

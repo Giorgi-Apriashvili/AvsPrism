@@ -116,13 +116,21 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
             emit appShortcutRequested(EditorAppShortcut::OpenFile);
             return true;
         }
-        if (!shift && vk == 'W') {
+        if (!shift && (vk == 'W' || vk == VK_F4)) {
             emit appShortcutRequested(EditorAppShortcut::CloseTab);
             return true;
         }
         if (vk == VK_TAB) {
             emit appShortcutRequested(shift ? EditorAppShortcut::PrevTab
                                             : EditorAppShortcut::NextTab);
+            return true;
+        }
+        if (!shift && vk == VK_NEXT) {
+            emit appShortcutRequested(EditorAppShortcut::NextTab);
+            return true;
+        }
+        if (!shift && vk == VK_PRIOR) {
+            emit appShortcutRequested(EditorAppShortcut::PrevTab);
             return true;
         }
         if (!shift && vk == 'B') {

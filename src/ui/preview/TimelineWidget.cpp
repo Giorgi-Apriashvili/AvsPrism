@@ -209,8 +209,18 @@ void TimelineWidget::keyPressEvent(QKeyEvent* event) {
                 return;
             case Qt::Key_Home: emit keyActionRequested(PreviewKeyAction::JumpFirstFrame); return;
             case Qt::Key_End: emit keyActionRequested(PreviewKeyAction::JumpLastFrame); return;
-            case Qt::Key_PageUp: emit keyActionRequested(PreviewKeyAction::StepPrev50); return;
-            case Qt::Key_PageDown: emit keyActionRequested(PreviewKeyAction::StepNext50); return;
+            case Qt::Key_PageUp:
+                if (!ctrl) {
+                    emit keyActionRequested(PreviewKeyAction::StepPrev50);
+                    return;
+                }
+                break;
+            case Qt::Key_PageDown:
+                if (!ctrl) {
+                    emit keyActionRequested(PreviewKeyAction::StepNext50);
+                    return;
+                }
+                break;
             case Qt::Key_F6:
             case Qt::Key_Escape:
                 emit keyActionRequested(PreviewKeyAction::FocusEditor);

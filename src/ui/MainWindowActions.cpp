@@ -11,9 +11,11 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QImage>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QList>
 #include <QMenu>
@@ -37,6 +39,49 @@ void MainWindow::cycleTab(int delta) {
     }
     const int next = (tabs_->activeIndex() + delta + tabs_->count()) % tabs_->count();
     tab_bar_->setCurrentIndex(next);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    // Intercept tabbing shortcuts globally across every child widget (Video, Timeline,
+    // QTabWidget panels, ToolDrawer, Find bar) before Qt focus traversal or sub-tabs steal them.
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        if (w != nullptr && (w == this || isAncestorOf(w)) && w->window() == this) {
+            const auto* ke = static_cast<QKeyEvent*>(event);
+            const auto mods = ke->modifiers();
+            const bool ctrl = (mods & Qt::ControlModifier) != 0;
+            const bool alt = (mods & Qt::AltModifier) != 0;
+            const bool shift = (mods & Qt::ShiftModifier) != 0;
+            if (ctrl && !alt) {
+                const int key = ke->key();
+                const bool is_next_tab =
+                    (!shift && (key == Qt::Key_Tab || key == Qt::Key_PageDown));
+                const bool is_prev_tab =
+                    (key == Qt::Key_Backtab || (shift && key == Qt::Key_Tab) ||
+                     (!shift && key == Qt::Key_PageUp));
+                const bool is_close_tab = (!shift && (key == Qt::Key_W || key == Qt::Key_F4));
+                const bool is_new_tab = (!shift && key == Qt::Key_N);
+                if (is_next_tab || is_prev_tab || is_close_tab || is_new_tab) {
+                    if (event->type() == QEvent::ShortcutOverride) {
+                        event->accept();
+                        return true;
+                    }
+                    if (is_next_tab) {
+                        cycleTab(1);
+                    } else if (is_prev_tab) {
+                        cycleTab(-1);
+                    } else if (is_close_tab) {
+                        onTabCloseRequested(tabs_->activeIndex());
+                    } else if (is_new_tab) {
+                        newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
+                               QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::toggleFocusBetweenPanes() {
