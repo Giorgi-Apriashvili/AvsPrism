@@ -21,6 +21,7 @@ struct ScriptTab {
     std::filesystem::path file_path;
     QString script_text;
     bool dirty = false;
+    bool script_modified_since_compile = false;
     int current_frame = 0;
     engine::SchedulerActivity activity = engine::SchedulerActivity::Idle;
     int busy_frame = -1;

@@ -49,6 +49,7 @@ public:
     void setViewportState(const render::ViewportState& state);
     [[nodiscard]] const render::ViewportState& viewportState() const noexcept;
     [[nodiscard]] float effectiveZoom() const noexcept;
+    [[nodiscard]] bool canPan() const noexcept;
     [[nodiscard]] bool isHdrOutputActive() const noexcept;
     [[nodiscard]] render::D3D11VideoRenderer* renderer() noexcept;
 
@@ -75,6 +76,7 @@ signals:
     void pixelHoverLeft();
     void keyActionRequested(avsprism::ui::PreviewKeyAction action);
     void focusChanged(bool focused);
+    void previewClicked();
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
 

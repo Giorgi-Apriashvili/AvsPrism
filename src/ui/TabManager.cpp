@@ -186,6 +186,7 @@ void TabManager::compileTab(int index, const QString& script_text) {
         return;
     }
     tab->script_text = script_text;
+    tab->script_modified_since_compile = false;
     if (tab->scheduler) {
         tab->activity = engine::SchedulerActivity::Compiling;
         tab->busy_frame = -1;

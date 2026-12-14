@@ -603,6 +603,7 @@ void MainWindow::connectSignals() {
         }
         if (auto* tab = tabs_->activeTab()) {
             tab->script_text = editor_->text();
+            tab->script_modified_since_compile = true;
             if (!tab->dirty) {
                 tab->dirty = true;
                 refreshTabTitle(tabs_->activeIndex());
@@ -626,6 +627,15 @@ void MainWindow::connectSignals() {
             updateFocusBadge(true);
         }
     });
+    connect(preview_, &PreviewPane::previewClicked, this, [this]() {
+        if (!settings_.video.refresh_on_preview_click) {
+            return;
+        }
+        if (auto* tab = tabs_->activeTab(); tab != nullptr && tab->script_modified_since_compile) {
+            debounce_timer_->stop();
+            reloadActiveTab();
+        }
+    });
     connect(preview_, &PreviewPane::contextMenuRequested, this, &MainWindow::showVideoContextMenu);
     connect(preview_, &PreviewPane::errorBannerClicked, this, [this]() {
         if (auto* tab = tabs_->activeTab(); tab && tab->last_error.has_value()) {
@@ -644,6 +654,9 @@ void MainWindow::connectSignals() {
                 syncing_editor_ = false;
                 if (auto* tab = tabs_->activeTab()) {
                     tab->script_text = updated;
+                    if (!compile_now) {
+                        tab->script_modified_since_compile = true;
+                    }
                     if (!tab->dirty) {
                         tab->dirty = true;
                         refreshTabTitle(tabs_->activeIndex());

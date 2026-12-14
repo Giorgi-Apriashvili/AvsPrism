@@ -94,6 +94,7 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "[video]\n";
         out << "update_while_dragging=" << (s.video.update_while_dragging ? 1 : 0) << '\n';
         out << "focus_preview_on_refresh=" << (s.video.focus_preview_on_refresh ? 1 : 0) << '\n';
+        out << "refresh_on_preview_click=" << (s.video.refresh_on_preview_click ? 1 : 0) << '\n';
         out << "auto_refresh_on_edit=" << (s.video.auto_refresh_on_edit ? 1 : 0) << '\n';
         out << "auto_refresh_debounce_ms=" << s.video.auto_refresh_debounce_ms << '\n';
         out << "shared_timeline=" << (s.video.shared_timeline ? 1 : 0) << '\n';
@@ -202,6 +203,7 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
         if (section == "video") {
             if (key == "update_while_dragging") s.video.update_while_dragging = parseBool(val, true);
             else if (key == "focus_preview_on_refresh") s.video.focus_preview_on_refresh = parseBool(val, false);
+            else if (key == "refresh_on_preview_click") s.video.refresh_on_preview_click = parseBool(val, true);
             else if (key == "auto_refresh_on_edit") s.video.auto_refresh_on_edit = parseBool(val, false);
             else if (key == "auto_refresh_debounce_ms") s.video.auto_refresh_debounce_ms = parseInt(val, 350, 50, 5000);
             else if (key == "shared_timeline") s.video.shared_timeline = parseBool(val, true);

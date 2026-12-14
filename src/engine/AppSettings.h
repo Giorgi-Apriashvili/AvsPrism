@@ -23,6 +23,7 @@ enum class StartupZoom : std::uint8_t {
 struct VideoSettings {
     bool update_while_dragging = true;
     bool focus_preview_on_refresh = false;
+    bool refresh_on_preview_click = true;
     bool auto_refresh_on_edit = false;
     int auto_refresh_debounce_ms = 350;
     bool shared_timeline = true;

@@ -53,6 +53,7 @@ signals:
     void playbackStateChanged(bool playing);
     void focusEditorRequested();
     void previewFocusChanged(bool focused);
+    void previewClicked();
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
 

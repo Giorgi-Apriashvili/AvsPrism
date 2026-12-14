@@ -71,6 +71,7 @@ private:
     // Video & Preview
     QCheckBox* vid_drag_update_ = nullptr;
     QCheckBox* vid_focus_refresh_ = nullptr;
+    QCheckBox* vid_refresh_on_click_ = nullptr;
     QCheckBox* vid_auto_refresh_ = nullptr;
     QSpinBox* vid_debounce_ms_ = nullptr;
     QCheckBox* vid_shared_timeline_ = nullptr;

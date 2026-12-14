@@ -62,6 +62,7 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     connect(viewport_, &VideoViewport::keyActionRequested, this, handlePreviewKey);
     connect(timeline_, &TimelineWidget::keyActionRequested, this, handlePreviewKey);
     connect(viewport_, &VideoViewport::focusChanged, this, &PreviewPane::previewFocusChanged);
+    connect(viewport_, &VideoViewport::previewClicked, this, &PreviewPane::previewClicked);
     connect(viewport_, &VideoViewport::errorBannerClicked, this, &PreviewPane::errorBannerClicked);
     connect(viewport_, &VideoViewport::contextMenuRequested, this,
             &PreviewPane::contextMenuRequested);

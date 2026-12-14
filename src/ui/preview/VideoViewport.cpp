@@ -89,9 +89,14 @@ public:
 
     void setPrimaryFrame(std::shared_ptr<const avs::FrameBuffer> frame) {
         primary_frame_ = std::move(frame);
-        if (primary_frame_ && attached_) {
-            (void)renderer_.uploadPrimaryFrame(*primary_frame_);
-            presentNow();
+        if (primary_frame_) {
+            auto st = renderer_.viewportState();
+            clampPanForState(st);
+            renderer_.setViewportState(st);
+            if (attached_) {
+                (void)renderer_.uploadPrimaryFrame(*primary_frame_);
+                presentNow();
+            }
         }
     }
 
@@ -104,6 +109,9 @@ public:
 
     void setCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame) {
         compare_frame_ = std::move(frame);
+        auto st = renderer_.viewportState();
+        clampPanForState(st);
+        renderer_.setViewportState(st);
         if (compare_frame_ && attached_) {
             (void)renderer_.uploadCompareFrame(*compare_frame_);
             presentNow();
@@ -113,13 +121,18 @@ public:
     void clearCompareFrame() {
         compare_frame_.reset();
         renderer_.clearCompareFrame();
+        auto st = renderer_.viewportState();
+        clampPanForState(st);
+        renderer_.setViewportState(st);
         if (attached_) {
             presentNow();
         }
     }
 
     void setViewportState(const render::ViewportState& st) {
-        renderer_.setViewportState(st);
+        auto clamped = st;
+        clampPanForState(clamped);
+        renderer_.setViewportState(clamped);
         if (attached_) {
             if (primary_frame_) {
                 (void)renderer_.uploadPrimaryFrame(*primary_frame_);
@@ -138,6 +151,39 @@ public:
     [[nodiscard]] float effectiveZoom() const noexcept {
         const auto sz = physicalSize();
         return renderer_.effectiveZoom(sz.width(), sz.height());
+    }
+
+    [[nodiscard]] std::pair<float, float> maxPanBoundsFor(
+        const render::ViewportState& st) const noexcept {
+        if (!primary_frame_ || primary_frame_->width <= 0 || primary_frame_->height <= 0 ||
+            st.fit_to_window) {
+            return {0.0f, 0.0f};
+        }
+        const auto sz = physicalSize();
+        const float eff_w =
+            (st.compare_mode == render::CompareMode::SideBySide && compare_frame_ != nullptr)
+                ? (static_cast<float>(sz.width()) * 0.5f)
+                : static_cast<float>(sz.width());
+        const float eff_h = static_cast<float>(sz.height());
+        const float z = std::clamp(st.zoom, 0.05f, 32.0f);
+        const float disp_w = static_cast<float>(primary_frame_->width) * z;
+        const float disp_h = static_cast<float>(primary_frame_->height) * z;
+        const float mx =
+            (disp_w > eff_w + 0.5f) ? std::max(0.0f, 0.5f * (1.0f - eff_w / disp_w)) : 0.0f;
+        const float my =
+            (disp_h > eff_h + 0.5f) ? std::max(0.0f, 0.5f * (1.0f - eff_h / disp_h)) : 0.0f;
+        return {mx, my};
+    }
+
+    [[nodiscard]] bool canPan() const noexcept {
+        const auto [mx, my] = maxPanBoundsFor(renderer_.viewportState());
+        return mx > 1e-5f || my > 1e-5f;
+    }
+
+    void clampPanForState(render::ViewportState& st) const noexcept {
+        const auto [mx, my] = maxPanBoundsFor(st);
+        st.pan_x = (mx > 1e-5f) ? std::clamp(st.pan_x, -mx, mx) : 0.0f;
+        st.pan_y = (my > 1e-5f) ? std::clamp(st.pan_y, -my, my) : 0.0f;
     }
 
     [[nodiscard]] bool isHdrOutputActive() const noexcept {
@@ -162,6 +208,7 @@ public:
         const float cur_zoom = effectiveZoom();
         st.fit_to_window = false;
         st.zoom = std::clamp(static_cast<float>(cur_zoom * factor), 0.1f, 32.0f);
+        clampPanForState(st);
         renderer_.setViewportState(st);
         presentNow();
         emit owner_->zoomChanged(static_cast<double>(st.zoom) * 100.0, false);
@@ -188,6 +235,9 @@ protected:
         ensureAttached();
         if (attached_) {
             const auto sz = physicalSize();
+            auto st = renderer_.viewportState();
+            clampPanForState(st);
+            renderer_.setViewportState(st);
             (void)renderer_.resize(sz.width(), sz.height());
             presentNow();
         }
@@ -232,6 +282,9 @@ protected:
 
     void mousePressEvent(QMouseEvent* event) override {
         focusNative();
+        if (event->button() == Qt::LeftButton) {
+            emit owner_->previewClicked();
+        }
         const auto& st = renderer_.viewportState();
         if (event->button() == Qt::LeftButton &&
             st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
@@ -242,7 +295,8 @@ protected:
                 return;
             }
         }
-        if (event->button() == Qt::MiddleButton || event->button() == Qt::LeftButton) {
+        if ((event->button() == Qt::MiddleButton || event->button() == Qt::LeftButton) &&
+            canPan()) {
             panning_ = true;
             last_drag_pos_ = event->position();
             setCursor(Qt::ClosedHandCursor);
@@ -262,6 +316,11 @@ protected:
         }
 
         if (panning_) {
+            if (!canPan()) {
+                panning_ = false;
+                setCursor(Qt::ArrowCursor);
+                return;
+            }
             const QPointF delta = event->position() - last_drag_pos_;
             last_drag_pos_ = event->position();
             auto st = renderer_.viewportState();
@@ -272,6 +331,7 @@ protected:
                     static_cast<float>((delta.x() * dpr) / (primary_frame_->width * z));
                 st.pan_y +=
                     static_cast<float>((delta.y() * dpr) / (primary_frame_->height * z));
+                clampPanForState(st);
                 renderer_.setViewportState(st);
                 presentNow();
             }
@@ -435,6 +495,7 @@ const render::ViewportState& VideoViewport::viewportState() const noexcept {
     return canvas_->viewportState();
 }
 float VideoViewport::effectiveZoom() const noexcept { return canvas_->effectiveZoom(); }
+bool VideoViewport::canPan() const noexcept { return canvas_->canPan(); }
 bool VideoViewport::isHdrOutputActive() const noexcept { return canvas_->isHdrOutputActive(); }
 render::D3D11VideoRenderer* VideoViewport::renderer() noexcept { return canvas_->renderer(); }
 

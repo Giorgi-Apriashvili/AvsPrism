@@ -82,7 +82,7 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
                                SettingsPage initial_page, QWidget* parent)
     : QDialog(parent), theme_(theme), base_settings_(initial) {
     setWindowTitle(QStringLiteral("AvsPrism Settings"));
-    resize(880, 690);
+    resize(880, 718);
     setMinimumSize(740, 520);
 
     auto* root = new QVBoxLayout(this);
@@ -201,13 +201,16 @@ QWidget* SettingsDialog::buildVideoPage() {
         new QCheckBox(QStringLiteral("Constantly update video while dragging timeline"), page);
     vid_focus_refresh_ =
         new QCheckBox(QStringLiteral("Focus the video preview upon refresh (F5)"), page);
+    vid_refresh_on_click_ = new QCheckBox(
+        QStringLiteral("Refresh preview when clicking video after script edits"), page);
     vid_auto_refresh_ =
-        new QCheckBox(QStringLiteral("Refresh preview automatically while editing"), page);
+        new QCheckBox(QStringLiteral("Refresh preview automatically while typing"), page);
     vid_shared_timeline_ = new QCheckBox(QStringLiteral("Shared timeline across tabs"), page);
     vid_shared_same_chars_ = new QCheckBox(
         QStringLiteral("Only on tabs with the same characteristics (frame count && fps)"), page);
     lay->addWidget(vid_drag_update_);
     lay->addWidget(vid_focus_refresh_);
+    lay->addWidget(vid_refresh_on_click_);
     lay->addWidget(vid_auto_refresh_);
     lay->addWidget(vid_shared_timeline_);
     auto* sub_row = new QHBoxLayout();
@@ -355,6 +358,7 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     base_settings_ = s;
     vid_drag_update_->setChecked(s.video.update_while_dragging);
     vid_focus_refresh_->setChecked(s.video.focus_preview_on_refresh);
+    vid_refresh_on_click_->setChecked(s.video.refresh_on_preview_click);
     vid_auto_refresh_->setChecked(s.video.auto_refresh_on_edit);
     vid_debounce_ms_->setValue(s.video.auto_refresh_debounce_ms);
     vid_shared_timeline_->setChecked(s.video.shared_timeline);
@@ -417,6 +421,7 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     engine::AppSettings s = base_settings_;
     s.video.update_while_dragging = vid_drag_update_->isChecked();
     s.video.focus_preview_on_refresh = vid_focus_refresh_->isChecked();
+    s.video.refresh_on_preview_click = vid_refresh_on_click_->isChecked();
     s.video.auto_refresh_on_edit = vid_auto_refresh_->isChecked();
     s.video.auto_refresh_debounce_ms = vid_debounce_ms_->value();
     s.video.shared_timeline = vid_shared_timeline_->isChecked();
