@@ -215,7 +215,10 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
 void MainWindow::openSettingsDialog(SettingsPage page, bool auto_check_updates) {
     SettingsDialog dlg(settings_, theme_, page, this);
     connect(&dlg, &SettingsDialog::settingsApplied, this,
-            [this](const engine::AppSettings& updated) { applySettings(updated, /*persist=*/true); });
+            [this, &dlg](const engine::AppSettings& updated) {
+                applySettings(updated, /*persist=*/true);
+                dlg.applyTheme(theme_);
+            });
     connect(&dlg, &SettingsDialog::restartForUpdateRequested, this, [this]() {
         if (options_.enable_session_persistence) {
             saveSessionSnapshot();

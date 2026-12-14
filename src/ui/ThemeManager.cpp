@@ -306,14 +306,32 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
             margin: -5px 0; border-radius: 7px;
         }
         QSlider::handle:horizontal:hover { background: %9; }
-        QCheckBox, QRadioButton { spacing: 7px; padding: 2px 0; }
+        QCheckBox, QRadioButton { spacing: 8px; padding: 2px 0; color: %6; }
+        QCheckBox:disabled, QRadioButton:disabled { color: %8; }
         QCheckBox::indicator, QRadioButton::indicator {
-            width: 15px; height: 15px; border: 1px solid %8; background: %3;
+            width: 16px; height: 16px; border: 1px solid %8; background: %3;
         }
         QCheckBox::indicator { border-radius: 4px; }
         QRadioButton::indicator { border-radius: 8px; }
-        QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+        QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: %9; }
+        QCheckBox::indicator:checked {
             background: %9; border-color: %9;
+            image: url(:/icons/check_%13.svg);
+        }
+        QRadioButton::indicator:checked {
+            background: %9; border-color: %9;
+            image: url(:/icons/radio_%13.svg);
+        }
+        QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
+            background: %11; border-color: %5;
+        }
+        QCheckBox::indicator:checked:disabled {
+            background: %5; border-color: %5;
+            image: url(:/icons/check_%13.svg);
+        }
+        QRadioButton::indicator:checked:disabled {
+            background: %5; border-color: %5;
+            image: url(:/icons/radio_%13.svg);
         }
         QTreeWidget, QListWidget {
             background: %2; alternate-background-color: %11; color: %6;
@@ -345,6 +363,21 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
             selection-background-color: %9; selection-color: %10;
         }
         QScrollArea { background: transparent; border: none; }
+        QListWidget#SettingsNav {
+            background: %11; border: none; border-radius: 0px;
+            padding: 10px 8px; outline: none;
+        }
+        QListWidget#SettingsNav::item {
+            padding: 8px 10px; border-radius: 6px; color: %7;
+        }
+        QListWidget#SettingsNav::item:hover { background: %4; color: %6; }
+        QListWidget#SettingsNav::item:selected {
+            background: %3; color: %9; font-weight: 600;
+        }
+        QFrame#SettingsDivider { background: %5; border: none; }
+        QFrame#SettingsCard {
+            background: %2; border: 1px solid %5; border-radius: 8px;
+        }
         QFrame#TabStrip { background: %11; border-bottom: 1px solid %5; }
         QFrame#FindReplaceBar { background: %11; border-bottom: 1px solid %5; }
         QFrame#ToolRail { background: %11; border-left: 1px solid %5; }
@@ -370,14 +403,14 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
         QSplitter::handle:vertical { height: 5px; }
         QSplitter::handle:horizontal { width: 5px; }
         QSplitter::handle:hover { background: %9; }
-        QScrollBar:vertical { background: transparent; width: 9px; margin: 2px 1px; }
-        QScrollBar::handle:vertical { background: %5; border-radius: 4px; min-height: 28px; }
-        QScrollBar::handle:vertical:hover { background: %8; }
+        QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 1px; }
+        QScrollBar::handle:vertical { background: %8; border-radius: 4px; min-height: 28px; }
+        QScrollBar::handle:vertical:hover { background: %7; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
-        QScrollBar:horizontal { background: transparent; height: 9px; margin: 1px 2px; }
-        QScrollBar::handle:horizontal { background: %5; border-radius: 4px; min-width: 28px; }
-        QScrollBar::handle:horizontal:hover { background: %8; }
+        QScrollBar:horizontal { background: transparent; height: 10px; margin: 1px 2px; }
+        QScrollBar::handle:horizontal { background: %8; border-radius: 4px; min-width: 28px; }
+        QScrollBar::handle:horizontal:hover { background: %7; }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: none; }
     )")

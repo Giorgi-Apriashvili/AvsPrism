@@ -21,10 +21,11 @@ QWidget* wrapScrollPage(QWidget* parent, QVBoxLayout*& out_layout) {
     auto* scroll = new QScrollArea(parent);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* inner = new QWidget(scroll);
     out_layout = new QVBoxLayout(inner);
-    out_layout->setContentsMargins(22, 18, 22, 18);
-    out_layout->setSpacing(10);
+    out_layout->setContentsMargins(24, 14, 24, 16);
+    out_layout->setSpacing(6);
     scroll->setWidget(inner);
     return scroll;
 }
@@ -38,11 +39,19 @@ void addSection(QVBoxLayout* lay, const QString& title, QWidget* parent) {
 
 QFormLayout* addForm(QVBoxLayout* lay) {
     auto* form = new QFormLayout();
-    form->setHorizontalSpacing(16);
-    form->setVerticalSpacing(8);
+    form->setHorizontalSpacing(14);
+    form->setVerticalSpacing(6);
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     lay->addLayout(form);
     return form;
+}
+
+void addAlignedRow(QFormLayout* form, const QString& label_text, QWidget* field, QWidget* parent) {
+    auto* lbl = new QLabel(label_text, parent);
+    lbl->setMinimumWidth(198);
+    field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    form->addRow(lbl, field);
 }
 
 }  // namespace
@@ -59,7 +68,7 @@ QWidget* SettingsDialog::buildAutocompletePage() {
     auto* form = addForm(lay);
     ac_min_chars_ = new QSpinBox(page);
     ac_min_chars_->setRange(1, 6);
-    form->addRow(QStringLiteral("Minimum prefix length:"), ac_min_chars_);
+    addAlignedRow(form, QStringLiteral("Minimum prefix length:"), ac_min_chars_, page);
 
     ac_calltips_ = new QCheckBox(QStringLiteral("Show parameter signature calltips"), page);
     ac_insert_parens_ =
@@ -89,7 +98,7 @@ QWidget* SettingsDialog::buildSlidersPage() {
     sl_debounce_ms_->setRange(0, 1000);
     sl_debounce_ms_->setSingleStep(10);
     sl_debounce_ms_->setSuffix(QStringLiteral(" ms"));
-    form->addRow(QStringLiteral("Compile debounce delay:"), sl_debounce_ms_);
+    addAlignedRow(form, QStringLiteral("Compile debounce delay:"), sl_debounce_ms_, page);
 
     sl_auto_open_ = new QCheckBox(
         QStringLiteral("Automatically open Sliders drawer when a script contains slider tags"),
@@ -128,12 +137,14 @@ QWidget* SettingsDialog::buildPathsPage() {
     };
 
     auto* pform = addForm(lay);
-    pform->addRow(QStringLiteral("AviSynth.dll path *:"),
+    addAlignedRow(pform, QStringLiteral("AviSynth.dll path *:"),
                   makeBrowseRow(path_avs_dll_, QStringLiteral("Auto-detect system AviSynth.dll"),
-                                false, QStringLiteral("DLL Files (*.dll);;All Files (*)")));
-    pform->addRow(QStringLiteral("AvsPmod FilterDB:"),
+                                false, QStringLiteral("DLL Files (*.dll);;All Files (*)")),
+                  page);
+    addAlignedRow(pform, QStringLiteral("AvsPmod FilterDB:"),
                   makeBrowseRow(path_filter_db_, QStringLiteral("Optional filterdb.dat / .txt"),
-                                false, QStringLiteral("FilterDB (*.dat *.txt);;All Files (*)")));
+                                false, QStringLiteral("FilterDB (*.dat *.txt);;All Files (*)")),
+                  page);
 
     auto* note =
         new QLabel(QStringLiteral("* Changing AviSynth.dll requires restarting AvsPrism."), page);
@@ -165,10 +176,11 @@ QWidget* SettingsDialog::buildPathsPage() {
 
     addSection(lay, QStringLiteral("Export & Session"), page);
     auto* sform = addForm(lay);
-    sform->addRow(
-        QStringLiteral("Quick Save folder:"),
+    addAlignedRow(
+        sform, QStringLiteral("Quick Save folder:"),
         makeBrowseRow(path_quick_save_, QStringLiteral("Same folder as script (or Pictures)"), true,
-                      {}));
+                      {}),
+        page);
     path_restore_session_ =
         new QCheckBox(QStringLiteral("Restore open tabs and session on startup"), page);
     lay->addWidget(path_restore_session_);
@@ -177,7 +189,7 @@ QWidget* SettingsDialog::buildPathsPage() {
     path_autosave_sec_->setRange(5, 600);
     path_autosave_sec_->setSingleStep(5);
     path_autosave_sec_->setSuffix(QStringLiteral(" sec"));
-    aform->addRow(QStringLiteral("Session autosave interval:"), path_autosave_sec_);
+    addAlignedRow(aform, QStringLiteral("Session autosave interval:"), path_autosave_sec_, page);
     lay->addStretch(1);
     return page;
 }

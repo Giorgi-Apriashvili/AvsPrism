@@ -32,11 +32,8 @@ QWidget* SettingsDialog::buildUpdatesPage() {
     install_mode_ = engine::Updater::detectInstallMode();
 
     // Header card with app icon, title, version, and install mode
-    const auto colors = ThemeManager::colors(theme_);
     auto* card = new QFrame(page);
-    card->setStyleSheet(
-        QStringLiteral("QFrame { background: %1; border: 1px solid %2; border-radius: 8px; }")
-            .arg(colors.panel_bg.name(), colors.border.name()));
+    card->setObjectName(QStringLiteral("SettingsCard"));
     auto* card_lay = new QHBoxLayout(card);
     card_lay->setContentsMargins(16, 14, 16, 14);
     card_lay->setSpacing(14);

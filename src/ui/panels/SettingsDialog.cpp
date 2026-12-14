@@ -43,10 +43,11 @@ QWidget* wrapScrollPage(QWidget* parent, QVBoxLayout*& out_layout) {
     auto* scroll = new QScrollArea(parent);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto* inner = new QWidget(scroll);
     out_layout = new QVBoxLayout(inner);
-    out_layout->setContentsMargins(22, 18, 22, 18);
-    out_layout->setSpacing(10);
+    out_layout->setContentsMargins(24, 14, 24, 16);
+    out_layout->setSpacing(6);
     scroll->setWidget(inner);
     return scroll;
 }
@@ -60,11 +61,19 @@ void addSection(QVBoxLayout* lay, const QString& title, QWidget* parent) {
 
 QFormLayout* addForm(QVBoxLayout* lay) {
     auto* form = new QFormLayout();
-    form->setHorizontalSpacing(16);
-    form->setVerticalSpacing(8);
+    form->setHorizontalSpacing(14);
+    form->setVerticalSpacing(6);
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
     lay->addLayout(form);
     return form;
+}
+
+void addAlignedRow(QFormLayout* form, const QString& label_text, QWidget* field, QWidget* parent) {
+    auto* lbl = new QLabel(label_text, parent);
+    lbl->setMinimumWidth(198);
+    field->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    form->addRow(lbl, field);
 }
 
 }  // namespace
@@ -73,8 +82,8 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
                                SettingsPage initial_page, QWidget* parent)
     : QDialog(parent), theme_(theme), base_settings_(initial) {
     setWindowTitle(QStringLiteral("AvsPrism Settings"));
-    resize(840, 620);
-    setMinimumSize(720, 480);
+    resize(880, 690);
+    setMinimumSize(740, 520);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -84,36 +93,24 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     body->setContentsMargins(0, 0, 0, 0);
     body->setSpacing(0);
 
-    const auto colors = ThemeManager::colors(theme_);
     nav_list_ = new QListWidget(this);
-    nav_list_->setFixedWidth(186);
+    nav_list_->setObjectName(QStringLiteral("SettingsNav"));
+    nav_list_->setFixedWidth(192);
     nav_list_->setFrameShape(QFrame::NoFrame);
     nav_list_->setIconSize(QSize(16, 16));
     nav_list_->setSpacing(2);
-    nav_list_->setStyleSheet(
-        QStringLiteral("QListWidget { background: %1; border: none; border-radius: 0px; "
-                       "padding: 10px 8px; outline: none; }"
-                       "QListWidget::item { padding: 8px 10px; border-radius: 6px; color: %2; }"
-                       "QListWidget::item:hover { background: %3; }"
-                       "QListWidget::item:selected { background: %4; color: %5; font-weight: 600; }")
-            .arg(colors.rail_bg.name(), colors.text_secondary.name(), colors.control_hover.name(),
-                 colors.control_bg.name(), colors.accent.name()));
-
-    const auto addNav = [&](const QString& label, std::string_view svg) {
-        nav_list_->addItem(new QListWidgetItem(
-            ThemeManager::makeSvgIcon(svg, colors.text_secondary, 16), label, nav_list_));
-    };
-    addNav(QStringLiteral("Video & Preview"), kIconVideo);
-    addNav(QStringLiteral("Editor & Theme"), kIconEditor);
-    addNav(QStringLiteral("Autocomplete"), kIconAuto);
-    addNav(QStringLiteral("User Sliders"), kIconSliders);
-    addNav(QStringLiteral("Paths & Session"), kIconPaths);
-    addNav(QStringLiteral("Updates & About"), kIconUpdates);
+    nav_list_->addItem(QStringLiteral("Video & Preview"));
+    nav_list_->addItem(QStringLiteral("Editor & Theme"));
+    nav_list_->addItem(QStringLiteral("Autocomplete"));
+    nav_list_->addItem(QStringLiteral("User Sliders"));
+    nav_list_->addItem(QStringLiteral("Paths & Session"));
+    nav_list_->addItem(QStringLiteral("Updates & About"));
+    refreshNavIcons();
     body->addWidget(nav_list_);
 
     auto* vsep = new QFrame(this);
+    vsep->setObjectName(QStringLiteral("SettingsDivider"));
     vsep->setFixedWidth(1);
-    vsep->setStyleSheet(QStringLiteral("background: %1;").arg(colors.border.name()));
     body->addWidget(vsep);
 
     stack_ = new QStackedWidget(this);
@@ -127,8 +124,8 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     root->addLayout(body, 1);
 
     auto* hsep = new QFrame(this);
+    hsep->setObjectName(QStringLiteral("SettingsDivider"));
     hsep->setFixedHeight(1);
-    hsep->setStyleSheet(QStringLiteral("background: %1;").arg(colors.border.name()));
     root->addWidget(hsep);
 
     auto* footer = new QHBoxLayout();
@@ -147,7 +144,10 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     footer->addWidget(cancel_btn);
     root->addLayout(footer);
 
-    connect(nav_list_, &QListWidget::currentRowChanged, stack_, &QStackedWidget::setCurrentIndex);
+    connect(nav_list_, &QListWidget::currentRowChanged, this, [this](int idx) {
+        stack_->setCurrentIndex(idx);
+        refreshNavIcons();
+    });
     connect(defaults_btn, &QPushButton::clicked, this, &SettingsDialog::resetToDefaults);
     connect(apply_btn, &QPushButton::clicked, this,
             [this]() { emit settingsApplied(currentSettings()); });
@@ -171,6 +171,25 @@ void SettingsDialog::selectPage(SettingsPage page) {
     const int idx = std::clamp(static_cast<int>(page), 0, stack_->count() - 1);
     nav_list_->setCurrentRow(idx);
     stack_->setCurrentIndex(idx);
+    refreshNavIcons();
+}
+
+void SettingsDialog::applyTheme(AppTheme theme) {
+    theme_ = theme;
+    refreshNavIcons();
+    applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
+}
+
+void SettingsDialog::refreshNavIcons() {
+    static constexpr std::string_view kIcons[] = {
+        kIconVideo, kIconEditor, kIconAuto, kIconSliders, kIconPaths, kIconUpdates,
+    };
+    const auto colors = ThemeManager::colors(theme_);
+    const int cur = nav_list_->currentRow();
+    for (int i = 0; i < nav_list_->count() && i < 6; ++i) {
+        const QColor col = (i == cur) ? colors.accent : colors.text_secondary;
+        nav_list_->item(i)->setIcon(ThemeManager::makeSvgIcon(kIcons[i], col, 16));
+    }
 }
 
 QWidget* SettingsDialog::buildVideoPage() {
@@ -202,7 +221,7 @@ QWidget* SettingsDialog::buildVideoPage() {
     vid_debounce_ms_->setRange(50, 3000);
     vid_debounce_ms_->setSingleStep(50);
     vid_debounce_ms_->setSuffix(QStringLiteral(" ms"));
-    nav_form->addRow(QStringLiteral("Auto-refresh debounce:"), vid_debounce_ms_);
+    addAlignedRow(nav_form, QStringLiteral("Auto-refresh debounce:"), vid_debounce_ms_, page);
 
     vid_wheel_fn_ = new QComboBox(page);
     vid_wheel_fn_->addItem(QStringLiteral("Zoom viewport"),
@@ -211,7 +230,7 @@ QWidget* SettingsDialog::buildVideoPage() {
                            static_cast<int>(engine::WheelFunction::FrameStep));
     vid_wheel_fn_->addItem(QStringLiteral("Frame step (Ctrl + Wheel zooms)"),
                            static_cast<int>(engine::WheelFunction::FrameStepCtrlZoom));
-    nav_form->addRow(QStringLiteral("Mouse wheel function:"), vid_wheel_fn_);
+    addAlignedRow(nav_form, QStringLiteral("Mouse wheel function:"), vid_wheel_fn_, page);
 
     vid_startup_zoom_ = new QComboBox(page);
     vid_startup_zoom_->addItem(QStringLiteral("Fit to window"),
@@ -220,7 +239,7 @@ QWidget* SettingsDialog::buildVideoPage() {
                                static_cast<int>(engine::StartupZoom::Percent100));
     vid_startup_zoom_->addItem(QStringLiteral("Startup with last zoom settings"),
                                static_cast<int>(engine::StartupZoom::RememberLast));
-    nav_form->addRow(QStringLiteral("Startup zoom:"), vid_startup_zoom_);
+    addAlignedRow(nav_form, QStringLiteral("Startup zoom:"), vid_startup_zoom_, page);
 
     addSection(lay, QStringLiteral("Colorimetry & Display Defaults"), page);
     auto* col_form = addForm(lay);
@@ -230,26 +249,26 @@ QWidget* SettingsDialog::buildVideoPage() {
                            QStringLiteral("BT.2020 NCL (UHD)"), QStringLiteral("SMPTE 240M"),
                            QStringLiteral("FCC"), QStringLiteral("YCgCo"),
                            QStringLiteral("Identity")});
-    col_form->addRow(QStringLiteral("Default YUV -> RGB matrix:"), vid_matrix_);
+    addAlignedRow(col_form, QStringLiteral("Default YUV \u2192 RGB matrix:"), vid_matrix_, page);
 
     vid_range_ = new QComboBox(page);
     vid_range_->addItems({QStringLiteral("Auto (TV limited for YUV)"),
                           QStringLiteral("Limited (TV 16-235)"), QStringLiteral("Full (PC 0-255)")});
-    col_form->addRow(QStringLiteral("Default color range:"), vid_range_);
+    addAlignedRow(col_form, QStringLiteral("Default color range:"), vid_range_, page);
 
     vid_hdr_out_ = new QComboBox(page);
     vid_hdr_out_->addItems({QStringLiteral("Auto (SDR for SDR, HDR10 for PQ/HLG)"),
                             QStringLiteral("Force SDR (Rec.709)"),
                             QStringLiteral("Force HDR10 (PQ)")});
-    col_form->addRow(QStringLiteral("Default HDR output:"), vid_hdr_out_);
+    addAlignedRow(col_form, QStringLiteral("Default HDR output:"), vid_hdr_out_, page);
 
     vid_tonemap_ = new QComboBox(page);
     vid_tonemap_->addItems({QStringLiteral("Off (Clip)"), QStringLiteral("ITU-R BT.2390"),
                             QStringLiteral("Hable (Uncharted 2)"), QStringLiteral("Reinhard")});
-    col_form->addRow(QStringLiteral("Default HDR tone mapping:"), vid_tonemap_);
+    addAlignedRow(col_form, QStringLiteral("Default HDR tone mapping:"), vid_tonemap_, page);
 
     vid_pixel_grid_ =
-        new QCheckBox(QStringLiteral("Show pixel grid overlay when zoomed >= 800%"), page);
+        new QCheckBox(QStringLiteral("Show pixel grid overlay when zoomed \u2265 800%"), page);
     vid_alpha_checker_ = new QCheckBox(QStringLiteral("Show alpha transparency checkerboard"), page);
     lay->addWidget(vid_pixel_grid_);
     lay->addWidget(vid_alpha_checker_);
@@ -260,15 +279,21 @@ QWidget* SettingsDialog::buildVideoPage() {
     vid_cache_mb_->setRange(64, 8192);
     vid_cache_mb_->setSingleStep(64);
     vid_cache_mb_->setSuffix(QStringLiteral(" MB"));
-    cache_form->addRow(QStringLiteral("Frame cache budget per tab:"), vid_cache_mb_);
+    addAlignedRow(cache_form, QStringLiteral("Frame cache budget per tab:"), vid_cache_mb_, page);
 
-    vid_prefetch_ahead_ = new QSpinBox(page);
+    auto* pf_row_w = new QWidget(page);
+    auto* pf_row = new QHBoxLayout(pf_row_w);
+    pf_row->setContentsMargins(0, 0, 0, 0);
+    pf_row->setSpacing(10);
+    vid_prefetch_ahead_ = new QSpinBox(pf_row_w);
     vid_prefetch_ahead_->setRange(0, 64);
-    cache_form->addRow(QStringLiteral("Prefetch frames ahead:"), vid_prefetch_ahead_);
-
-    vid_prefetch_behind_ = new QSpinBox(page);
+    vid_prefetch_ahead_->setSuffix(QStringLiteral(" ahead"));
+    vid_prefetch_behind_ = new QSpinBox(pf_row_w);
     vid_prefetch_behind_->setRange(0, 16);
-    cache_form->addRow(QStringLiteral("Prefetch frames behind:"), vid_prefetch_behind_);
+    vid_prefetch_behind_->setSuffix(QStringLiteral(" behind"));
+    pf_row->addWidget(vid_prefetch_ahead_, 1);
+    pf_row->addWidget(vid_prefetch_behind_, 1);
+    addAlignedRow(cache_form, QStringLiteral("Prefetch frames:"), pf_row_w, page);
 
     lay->addStretch(1);
     return page;
@@ -283,12 +308,12 @@ QWidget* SettingsDialog::buildEditorPage() {
     ed_theme_ = new QComboBox(page);
     ed_theme_->addItem(QStringLiteral("Prism Obsidian (Dark)"), true);
     ed_theme_->addItem(QStringLiteral("Prism Daylight (Light)"), false);
-    app_form->addRow(QStringLiteral("Application theme:"), ed_theme_);
+    addAlignedRow(app_form, QStringLiteral("Application theme:"), ed_theme_, page);
 
     ed_split_ = new QComboBox(page);
     ed_split_->addItem(QStringLiteral("Editor Above, Video Below (Vertical)"), true);
     ed_split_->addItem(QStringLiteral("Editor Left, Video Right (Horizontal)"), false);
-    app_form->addRow(QStringLiteral("Workspace layout:"), ed_split_);
+    addAlignedRow(app_form, QStringLiteral("Workspace layout:"), ed_split_, page);
 
     addSection(lay, QStringLiteral("Code Editor"), page);
     auto* ed_form = addForm(lay);
@@ -299,18 +324,18 @@ QWidget* SettingsDialog::buildEditorPage() {
             ed_font_family_->addItem(fam, fam);
         }
     }
-    ed_form->addRow(QStringLiteral("Monospace font:"), ed_font_family_);
+    addAlignedRow(ed_form, QStringLiteral("Monospace font:"), ed_font_family_, page);
 
     ed_font_size_ = new QDoubleSpinBox(page);
     ed_font_size_->setRange(7.0, 28.0);
     ed_font_size_->setSingleStep(0.5);
     ed_font_size_->setDecimals(1);
     ed_font_size_->setSuffix(QStringLiteral(" pt"));
-    ed_form->addRow(QStringLiteral("Font size:"), ed_font_size_);
+    addAlignedRow(ed_form, QStringLiteral("Font size:"), ed_font_size_, page);
 
     ed_tab_width_ = new QSpinBox(page);
     ed_tab_width_->setRange(1, 16);
-    ed_form->addRow(QStringLiteral("Tab width:"), ed_tab_width_);
+    addAlignedRow(ed_form, QStringLiteral("Tab width:"), ed_tab_width_, page);
 
     ed_spaces_ = new QCheckBox(QStringLiteral("Indent using spaces instead of tab characters"), page);
     ed_word_wrap_ = new QCheckBox(QStringLiteral("Word wrap long lines"), page);

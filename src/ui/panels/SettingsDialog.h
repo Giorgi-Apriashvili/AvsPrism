@@ -42,7 +42,9 @@ public:
 
     [[nodiscard]] engine::AppSettings currentSettings() const;
     void selectPage(SettingsPage page);
+    void applyTheme(AppTheme theme);
     void startUpdateCheck();
+    void resetToDefaults();
 
 signals:
     void settingsApplied(const avsprism::engine::AppSettings& settings);
@@ -56,7 +58,7 @@ private:
     QWidget* buildPathsPage();
     QWidget* buildUpdatesPage();
     void populateFromSettings(const engine::AppSettings& s);
-    void resetToDefaults();
+    void refreshNavIcons();
     void startUpdateDownload();
     void cancelUpdateWorker();
 

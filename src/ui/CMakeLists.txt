@@ -60,6 +60,10 @@ qt_add_resources(avsprism_ui "prism_ui_icons"
     BASE "icons"
     FILES
         icons/avsprism.png
+        icons/check_dark.svg
+        icons/check_light.svg
+        icons/radio_dark.svg
+        icons/radio_light.svg
         icons/chevron_down_dark.svg
         icons/chevron_up_dark.svg
         icons/chevron_down_light.svg
