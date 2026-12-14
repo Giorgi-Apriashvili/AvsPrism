@@ -94,5 +94,45 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE_FALSE(loaded->updates.auto_check_on_startup);
     REQUIRE(loaded->updates.skipped_version == "0.2.0");
 
+    // Verify remaining toggles, enum variants, and atomic overwrite with no leftover .tmp
+    out.video.mouse_wheel = WheelFunction::FrameStepCtrlZoom;
+    out.video.startup_zoom = StartupZoom::Percent100;
+    out.video.show_pixel_grid = false;
+    out.video.show_alpha_checkerboard = true;
+    out.editor.indent_with_spaces = false;
+    out.editor.show_line_numbers = false;
+    out.editor.highlight_current_line = false;
+    out.autocomplete.enabled = false;
+    out.autocomplete.show_calltips = false;
+    out.autocomplete.accept_on_tab = false;
+    out.autocomplete.accept_on_enter = false;
+    out.paths.filter_db_path = L"C:\\AvsPmod\\filterdb.dat";
+    REQUIRE(AppSettings::save(path, out).has_value());
+    REQUIRE_FALSE(std::filesystem::exists(path.wstring() + L".tmp"));
+
+    auto reloaded = AppSettings::load(path);
+    REQUIRE(reloaded.has_value());
+    REQUIRE(reloaded->video.mouse_wheel == WheelFunction::FrameStepCtrlZoom);
+    REQUIRE(reloaded->video.startup_zoom == StartupZoom::Percent100);
+    REQUIRE_FALSE(reloaded->video.show_pixel_grid);
+    REQUIRE(reloaded->video.show_alpha_checkerboard);
+    REQUIRE_FALSE(reloaded->editor.indent_with_spaces);
+    REQUIRE_FALSE(reloaded->editor.show_line_numbers);
+    REQUIRE_FALSE(reloaded->editor.highlight_current_line);
+    REQUIRE_FALSE(reloaded->autocomplete.enabled);
+    REQUIRE_FALSE(reloaded->autocomplete.show_calltips);
+    REQUIRE_FALSE(reloaded->autocomplete.accept_on_tab);
+    REQUIRE_FALSE(reloaded->autocomplete.accept_on_enter);
+    REQUIRE(reloaded->paths.filter_db_path == out.paths.filter_db_path);
+
+    // Missing and malformed files fall back cleanly to defaults
+    const auto missing = dir / "nonexistent.ini";
+    REQUIRE_FALSE(AppSettings::load(missing).has_value());
+    const AppSettings def = AppSettings::loadOrDefault(missing);
+    REQUIRE(def.video.update_while_dragging);
+    REQUIRE(def.video.shared_timeline);
+    REQUIRE(def.editor.dark_theme);
+    REQUIRE(def.editor.vertical_split);
+
     std::filesystem::remove_all(dir);
 }

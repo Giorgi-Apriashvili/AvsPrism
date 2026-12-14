@@ -2,6 +2,7 @@ add_subdirectory(plugins)
 
 add_executable(avsprism_tests
     smoke_test.cpp
+    release_integrity_test.cpp
     avs/environment_test.cpp
     avs/frame_buffer_test.cpp
     avs/library_test.cpp
@@ -38,6 +39,7 @@ add_dependencies(avsprism_tests
 
 target_compile_definitions(avsprism_tests
     PRIVATE
+        AVSPRISM_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
         AVSPRISM_TEST_CPP_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_cpp_plugin>"
         AVSPRISM_TEST_C_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_c_plugin>"
 )
@@ -55,6 +57,7 @@ target_link_libraries(avsprism_tests
         AvsPrism::Render
         AvsPrism::Scripting
         Catch2::Catch2WithMain
+        $<$<PLATFORM_ID:Windows>:ws2_32>
 )
 
 catch_discover_tests(avsprism_tests)
