@@ -19,6 +19,7 @@ add_executable(avsprism_tests
     engine/lexer_test.cpp
     engine/out_of_process_session_test.cpp
     engine/playback_test.cpp
+    engine/resize_calculator_test.cpp
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp
     engine/session_store_test.cpp

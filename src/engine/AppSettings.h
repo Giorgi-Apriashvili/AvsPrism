@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/ResizeCalculator.h"
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -98,6 +100,7 @@ struct AppSettings {
     SliderSettings sliders;
     PathsSettings paths;
     UpdateSettings updates;
+    ResizeCalcConfig resize_calc;
 
     [[nodiscard]] static std::filesystem::path defaultSettingsPath();
     [[nodiscard]] static AppSettings loadOrDefault(const std::filesystem::path& path);

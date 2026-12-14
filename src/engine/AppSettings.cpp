@@ -160,6 +160,17 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "auto_check_on_startup=" << (s.updates.auto_check_on_startup ? 1 : 0) << '\n';
         out << "skipped_version=" << s.updates.skipped_version << '\n';
 
+        out << "\n[resize_calc]\n";
+        out << "target_par_num=" << s.resize_calc.target_par_num << '\n';
+        out << "target_par_den=" << s.resize_calc.target_par_den << '\n';
+        out << "block_w=" << s.resize_calc.block_w << '\n';
+        out << "block_h=" << s.resize_calc.block_h << '\n';
+        out << "min_percent=" << s.resize_calc.min_percent << '\n';
+        out << "max_percent=" << s.resize_calc.max_percent << '\n';
+        out << std::fixed << std::setprecision(2)
+            << "max_ar_error_pct=" << s.resize_calc.max_ar_error_pct << '\n';
+        out << "resize_template=" << s.resize_calc.resize_template << '\n';
+
         out.flush();
         if (!out) {
             return std::unexpected("Failed while flushing settings file");
@@ -263,6 +274,15 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
         } else if (section == "updates") {
             if (key == "auto_check_on_startup") s.updates.auto_check_on_startup = parseBool(val, true);
             else if (key == "skipped_version") s.updates.skipped_version = val;
+        } else if (section == "resize_calc") {
+            if (key == "target_par_num") s.resize_calc.target_par_num = parseInt(val, 1, 1, 10000);
+            else if (key == "target_par_den") s.resize_calc.target_par_den = parseInt(val, 1, 1, 10000);
+            else if (key == "block_w") s.resize_calc.block_w = parseInt(val, 16, 1, 256);
+            else if (key == "block_h") s.resize_calc.block_h = parseInt(val, 16, 1, 256);
+            else if (key == "min_percent") s.resize_calc.min_percent = parseInt(val, 25, 1, 1000);
+            else if (key == "max_percent") s.resize_calc.max_percent = parseInt(val, 200, 1, 1000);
+            else if (key == "max_ar_error_pct") s.resize_calc.max_ar_error_pct = parseDouble(val, 0.3, 0.0, 50.0);
+            else if (key == "resize_template" && !val.empty()) s.resize_calc.resize_template = val;
         }
     }
     return s;
