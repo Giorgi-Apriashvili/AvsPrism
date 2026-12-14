@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCursor>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -163,8 +164,28 @@ private slots:
         click_refresh_cb->setChecked(false);
         QCOMPARE(dlg.currentSettings().video.refresh_on_preview_click, false);
 
+        dlg.selectPage(SettingsPage::Paths);
+        QCOMPARE(dlg.currentSettings().paths.plugin_isolation,
+                 engine::PluginIsolationMode::InProcess);
+        QCOMPARE(dlg.currentSettings().paths.auto_respawn_worker, true);
+        for (auto* cb : dlg.findChildren<QComboBox*>()) {
+            if (cb->isVisible()) {
+                const int oop_idx =
+                    cb->findData(static_cast<int>(engine::PluginIsolationMode::OutOfProcess));
+                if (oop_idx >= 0) {
+                    cb->setCurrentIndex(oop_idx);
+                    break;
+                }
+            }
+        }
+        QCOMPARE(dlg.currentSettings().paths.plugin_isolation,
+                 engine::PluginIsolationMode::OutOfProcess);
+
         dlg.resetToDefaults();
         QVERIFY(dlg.currentSettings().paths.autoload_dirs.empty());
+        QCOMPARE(dlg.currentSettings().paths.plugin_isolation,
+                 engine::PluginIsolationMode::InProcess);
+        QCOMPARE(dlg.currentSettings().paths.auto_respawn_worker, true);
         QCOMPARE(dlg.currentSettings().video.refresh_on_preview_click, true);
         QVERIFY(click_refresh_cb->isChecked());
         QCOMPARE(dlg.currentSettings().video.frame_cache_mb, 512);
@@ -700,6 +721,104 @@ private slots:
         std::error_code ec;
         std::filesystem::current_path(orig_cwd, ec);
         std::filesystem::remove_all(tmp_dir, ec);
+    }
+
+    void outOfProcessIsolationAndCrashRecoveryUi() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        // Wait for Tab 0 (healthy In-Process Demo.avs)
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        // Open Tab 1 and switch it live to Out-of-Process Isolated Worker (AvsPrismWorker.exe)
+        QTest::keyClick(&win, Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->count() == 2 &&
+                                     win.tabManager()->activeIndex() == 1,
+                                 4000);
+        win.tabManager()->setTabIsolationMode(1, engine::PluginIsolationMode::OutOfProcess);
+        QCOMPARE(win.tabManager()->activeTab()->isolation_mode,
+                 engine::PluginIsolationMode::OutOfProcess);
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->last_frame != nullptr &&
+                                     win.tabManager()->activeTab()->clip_info.has_value(),
+                                 10000);
+
+        // Verify right-click context menu reflects checked per-tab isolation & Restart action
+        auto ctx = win.buildVideoContextMenu();
+        bool found_iso = false;
+        bool found_restart = false;
+        for (QAction* a : ctx->actions()) {
+            if (a->text().contains(QStringLiteral("Isolate Tab"))) {
+                found_iso = true;
+                QVERIFY(a->isChecked());
+            }
+            if (a->text().contains(QStringLiteral("Restart Isolated Worker"))) {
+                found_restart = true;
+            }
+        }
+        QVERIFY(found_iso);
+        QVERIFY(found_restart);
+
+        // Load fatal-crashing plugin in Tab 1 (frame 0..14 ok beyond prefetch, frame 15 crashes 0xC0000409)
+        QSignalSpy crash_spy(win.tabManager(), &TabManager::tabWorkerCrashed);
+        std::string plugin_path(AVSPRISM_TEST_CPP_PLUGIN_PATH);
+        std::replace(plugin_path.begin(), plugin_path.end(), '\\', '/');
+        const std::string crash_script =
+            "LoadPlugin(\"" + plugin_path +
+            "\")\nBlankClip(length=30, width=640, height=360, pixel_type=\"YV12\")\n"
+            "PrismCppHardCrash(crash_frame=15)\n";
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur.size(), crash_script);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 640 &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 10000);
+
+        // Trigger the fatal worker crash on frame 15 -> Host UI survives & displays Recovery Banner!
+        win.previewPane()->jumpToFrame(15);
+        QTRY_VERIFY_WITH_TIMEOUT(crash_spy.count() >= 1, 10000);
+        QVERIFY(win.tabManager()->activeTab()->worker_crashed);
+        QVERIFY(win.tabManager()->activeTab()->worker_auto_respawned);
+        QVERIFY(win.previewPane()->viewport()->isErrorBannerVisible());
+        QCOMPARE(win.previewPane()->viewport()->errorBannerButtonText(),
+                 QStringLiteral("Reload Tab"));
+        QTest::qWait(80);
+        captureShot(&win, QStringLiteral("worker_crash_recovery.png"));
+
+        // Switch to Tab 0 -> completely unaffected, clean banner, healthy frame
+        auto* tab_bar = win.findChild<QTabBar*>();
+        QVERIFY(tab_bar != nullptr);
+        tab_bar->setCurrentIndex(0);
+        QTest::qWait(80);
+        QVERIFY(!win.previewPane()->viewport()->isErrorBannerVisible());
+        QVERIFY(win.tabManager()->activeTab()->last_frame != nullptr);
+
+        // Switch back to Tab 1 -> recovery banner restored; fix script & reload on respawned worker!
+        tab_bar->setCurrentIndex(1);
+        QTest::qWait(80);
+        QVERIFY(win.previewPane()->viewport()->isErrorBannerVisible());
+        QCOMPARE(win.previewPane()->viewport()->errorBannerButtonText(),
+                 QStringLiteral("Reload Tab"));
+
+        const std::string bad_text = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, bad_text.size(), "BlankClip(length=30, width=480, height=270, pixel_type=\"YV12\")\n");
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(!win.tabManager()->activeTab()->worker_crashed &&
+                                     !win.previewPane()->viewport()->isErrorBannerVisible() &&
+                                     win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 480,
+                                 10000);
+
+        clearTopMost(&win);
+        win.close();
     }
 };
 

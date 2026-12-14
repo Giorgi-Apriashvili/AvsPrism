@@ -52,6 +52,8 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     out.paths.quick_save_dir = L"D:\\Snapshots";
     out.paths.restore_session_on_startup = false;
     out.paths.autosave_interval_sec = 45;
+    out.paths.plugin_isolation = PluginIsolationMode::OutOfProcess;
+    out.paths.auto_respawn_worker = false;
 
     out.updates.auto_check_on_startup = false;
     out.updates.skipped_version = "0.2.0";
@@ -93,6 +95,8 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(loaded->paths.quick_save_dir == out.paths.quick_save_dir);
     REQUIRE_FALSE(loaded->paths.restore_session_on_startup);
     REQUIRE(loaded->paths.autosave_interval_sec == 45);
+    REQUIRE(loaded->paths.plugin_isolation == PluginIsolationMode::OutOfProcess);
+    REQUIRE_FALSE(loaded->paths.auto_respawn_worker);
     REQUIRE_FALSE(loaded->updates.auto_check_on_startup);
     REQUIRE(loaded->updates.skipped_version == "0.2.0");
 
@@ -136,6 +140,8 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(def.video.shared_timeline);
     REQUIRE(def.editor.dark_theme);
     REQUIRE(def.editor.vertical_split);
+    REQUIRE(def.paths.plugin_isolation == PluginIsolationMode::InProcess);
+    REQUIRE(def.paths.auto_respawn_worker);
 
     std::filesystem::remove_all(dir);
 }

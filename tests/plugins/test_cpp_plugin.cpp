@@ -4,6 +4,13 @@
 #include <cstdint>
 #include <cstring>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 const AVS_Linkage* AVS_linkage = nullptr;
 
 namespace {
@@ -133,6 +140,31 @@ public:
     }
 };
 
+class PrismCppHardCrashFilter final : public GenericVideoFilter {
+public:
+    PrismCppHardCrashFilter(PClip child, int crash_frame)
+        : GenericVideoFilter(child), crash_frame_(crash_frame) {}
+
+    PVideoFrame __stdcall GetFrame(int n, IScriptEnvironment* env) override {
+        if (n >= crash_frame_) {
+#ifdef _WIN32
+            // Simulates an uncatchable fatal plugin crash (STATUS_STACK_BUFFER_OVERRUN)
+            // that in-process SEH cannot intercept, proving true worker process isolation.
+            TerminateProcess(GetCurrentProcess(), 0xC0000409u);
+#endif
+        }
+        return child->GetFrame(n, env);
+    }
+
+    int __stdcall SetCacheHints(int cachehints, int frame_range) override {
+        (void)frame_range;
+        return (cachehints == CACHE_GET_MTMODE) ? MT_SERIALIZED : 0;
+    }
+
+private:
+    int crash_frame_ = 2;
+};
+
 AVSValue __cdecl createGain(AVSValue args, void* user_data, IScriptEnvironment* env) {
     (void)user_data;
     return new PrismCppGainFilter(args[0].AsClip(), args[1].AsInt(10), args[2].AsBool(true), env);
@@ -148,6 +180,12 @@ AVSValue __cdecl createFault(AVSValue args, void* user_data, IScriptEnvironment*
     (void)user_data;
     (void)env;
     return new PrismCppFaultFilter(args[0].AsClip());
+}
+
+AVSValue __cdecl createHardCrash(AVSValue args, void* user_data, IScriptEnvironment* env) {
+    (void)user_data;
+    (void)env;
+    return new PrismCppHardCrashFilter(args[0].AsClip(), args[1].AsInt(2));
 }
 
 AVSValue __cdecl sum64(AVSValue args, void* user_data, IScriptEnvironment* env) {
@@ -170,6 +208,7 @@ extern "C" __declspec(dllexport) const char* __stdcall AvisynthPluginInit3(
     env->AddFunction("PrismCppGain", "c[delta]i[write_props]b", createGain, nullptr);
     env->AddFunction("PrismCppSerialized", "c[offset]i", createSerialized, nullptr);
     env->AddFunction("PrismCppFault", "c", createFault, nullptr);
+    env->AddFunction("PrismCppHardCrash", "c[crash_frame]i", createHardCrash, nullptr);
     env->AddFunction("PrismCppSum64", "ii", sum64, nullptr);
     env->AddFunction("PrismCppScale64", "f[factor]f", scale64, nullptr);
     return "AvsPrism C++ Compatibility Test Plugin";

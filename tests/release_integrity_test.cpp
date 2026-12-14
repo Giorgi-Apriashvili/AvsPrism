@@ -103,4 +103,8 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
                              "chevron_up_light.svg"}) {
         REQUIRE(std::filesystem::exists(root / "src/ui/icons" / icon));
     }
+
+    // 6. Release packager deploys AvsPrismWorker.exe alongside AvsPrism.exe
+    const std::string pkg_script = readTextFile(root / "scripts/package_release.ps1");
+    REQUIRE(pkg_script.find("AvsPrismWorker.exe") != std::string::npos);
 }

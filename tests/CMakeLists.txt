@@ -16,6 +16,7 @@ add_executable(avsprism_tests
     engine/frame_cache_test.cpp
     engine/function_docs_test.cpp
     engine/lexer_test.cpp
+    engine/out_of_process_session_test.cpp
     engine/playback_test.cpp
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp
@@ -33,6 +34,7 @@ add_executable(avsprism_tests
 )
 
 add_dependencies(avsprism_tests
+    AvsPrismWorker
     avsprism_test_cpp_plugin
     avsprism_test_c_plugin
 )
@@ -40,6 +42,7 @@ add_dependencies(avsprism_tests
 target_compile_definitions(avsprism_tests
     PRIVATE
         AVSPRISM_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+        AVSPRISM_WORKER_EXE_PATH="$<TARGET_FILE:AvsPrismWorker>"
         AVSPRISM_TEST_CPP_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_cpp_plugin>"
         AVSPRISM_TEST_C_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_c_plugin>"
 )
@@ -84,6 +87,14 @@ if(AVSPRISM_ENABLE_QT AND TARGET Qt6::Test)
 
     add_executable(avsprism_settings_ui_tests
         ui/ui_settings_test.cpp
+    )
+    add_dependencies(avsprism_settings_ui_tests
+        AvsPrismWorker
+        avsprism_test_cpp_plugin
+    )
+    target_compile_definitions(avsprism_settings_ui_tests
+        PRIVATE
+            AVSPRISM_TEST_CPP_PLUGIN_PATH="$<TARGET_FILE:avsprism_test_cpp_plugin>"
     )
     set_target_properties(avsprism_settings_ui_tests PROPERTIES
         AUTOMOC ON
