@@ -151,6 +151,8 @@ void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
         case EditorAppShortcut::GotoFrame: gotoFrameDialog(); break;
         case EditorAppShortcut::OpenSettings: openSettingsDialog(SettingsPage::Video); break;
         case EditorAppShortcut::CropEditor: openCropEditor(); break;
+        case EditorAppShortcut::ResizeCalculator: openResizeCalculator(); break;
+        case EditorAppShortcut::AudioTrimHelper: openAudioTrimHelper(); break;
     }
 }
 
@@ -471,6 +473,10 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
     menu->addSeparator();
     connect(menu->addAction(QStringLiteral("Crop Editor...\tCtrl+Alt+C")), &QAction::triggered,
             this, &MainWindow::openCropEditor);
+    connect(menu->addAction(QStringLiteral("Resize Calculator...\tCtrl+Alt+R")), &QAction::triggered,
+            this, &MainWindow::openResizeCalculator);
+    connect(menu->addAction(QStringLiteral("Audio Trim Helper...\tCtrl+Alt+T")), &QAction::triggered,
+            this, &MainWindow::openAudioTrimHelper);
     connect(menu->addAction(QStringLiteral("Trim && Bookmarks...")), &QAction::triggered, this,
             [this]() { drawer_->openPage(page_crop_trim_); });
     connect(menu->addAction(QStringLiteral("GPU Scopes...")), &QAction::triggered, this,
@@ -1051,8 +1057,13 @@ void MainWindow::openCommandPalette() {
 }
 
 void MainWindow::syncAudioPlayback(bool playing) {
+    if (playing) {
+        stopAudioTrimLoop();
+    }
     if (!playing) {
-        audio_engine_.stop();
+        if (!audio_loop_active_) {
+            audio_engine_.stop();
+        }
         preview_->playback().setClockSource(nullptr);
         return;
     }

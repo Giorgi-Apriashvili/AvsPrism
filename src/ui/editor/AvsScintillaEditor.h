@@ -48,6 +48,8 @@ enum class EditorAppShortcut : std::uint8_t {
     GotoFrame,
     OpenSettings,
     CropEditor,
+    ResizeCalculator,
+    AudioTrimHelper,
 };
 
 class AvsScintillaEditor final : public QWidget {

@@ -13,11 +13,13 @@
 #include "ui/ThemeManager.h"
 #include "ui/ToolDrawer.h"
 #include "ui/editor/EditorPane.h"
+#include "ui/panels/AudioTrimDialog.h"
 #include "ui/panels/CropEditorDialog.h"
 #include "ui/panels/CropTrimPanel.h"
 #include "ui/panels/DiagnosticsPanel.h"
 #include "ui/panels/InspectorPanel.h"
 #include "ui/panels/MacroPanel.h"
+#include "ui/panels/ResizeCalculatorDialog.h"
 #include "ui/panels/ScopePanel.h"
 #include "ui/panels/SettingsDialog.h"
 #include "ui/panels/SliderPanel.h"
@@ -78,6 +80,8 @@ public:
     [[nodiscard]] ScopePanel* scopePanel() noexcept { return scope_panel_; }
     [[nodiscard]] CropTrimPanel* cropTrimPanel() noexcept { return crop_trim_; }
     [[nodiscard]] CropEditorDialog* cropEditorDialog() noexcept { return crop_editor_; }
+    [[nodiscard]] ResizeCalculatorDialog* resizeCalculatorDialog() noexcept { return resize_calc_; }
+    [[nodiscard]] AudioTrimDialog* audioTrimDialog() noexcept { return audio_trim_; }
     [[nodiscard]] DiagnosticsPanel* diagnosticsPanel() noexcept { return diagnostics_; }
     [[nodiscard]] QProgressBar* activityProgressBar() noexcept { return status_progress_; }
     [[nodiscard]] QLabel* activityStatusLabel() noexcept { return status_activity_; }
@@ -91,6 +95,9 @@ public:
     void toggleFocus() { toggleFocusBetweenPanes(); }
     void openCropEditor();
     void closeCropEditor();
+    void openResizeCalculator();
+    void openAudioTrimHelper();
+    void closeAudioTrimHelper();
     void beginActivity(const std::string& key, const QString& label, int delay_ms = 0,
                        int progress_pct = -1);
     void endActivity(const std::string& key);
@@ -144,6 +151,13 @@ private:
     void cancelAsyncAutocrop();
     void applyCropFromEditor(const engine::CropMargins& margins, engine::CropInsertMode mode);
     void syncCropEditorContext();
+    void syncResizeCalculatorContext();
+    void applyResizeFromCalculator(const QString& resize_command, engine::CropInsertMode mode);
+    void syncAudioTrimContext();
+    void startAudioTrimLoop();
+    void stopAudioTrimLoop();
+    void refreshAudioTrimWaveformAsync(const engine::AudioLoopWindow& window);
+    void applyTrimFromAudioHelper(const QString& trim_command, engine::CropInsertMode mode);
     void syncAudioPlayback(bool playing);
     void saveSessionSnapshot();
     bool restoreSessionSnapshot();
@@ -190,8 +204,15 @@ private:
     QAction* act_isolate_tab_ = nullptr;
     QAction* act_respawn_worker_ = nullptr;
     QAction* act_crop_editor_ = nullptr;
+    QAction* act_resize_calc_ = nullptr;
+    QAction* act_audio_trim_ = nullptr;
 
     CropEditorDialog* crop_editor_ = nullptr;
+    ResizeCalculatorDialog* resize_calc_ = nullptr;
+    AudioTrimDialog* audio_trim_ = nullptr;
+    QTimer* audio_playhead_timer_ = nullptr;
+    bool audio_loop_active_ = false;
+    std::uint64_t audio_waveform_gen_ = 0;
     std::shared_ptr<std::atomic<bool>> autocrop_cancel_;
     std::uint64_t autocrop_generation_ = 0;
 

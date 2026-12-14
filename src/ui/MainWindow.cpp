@@ -140,6 +140,8 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     activity_timer_->setInterval(120);
     flash_timer_ = new QTimer(this);
     flash_timer_->setSingleShot(true);
+    audio_playhead_timer_ = new QTimer(this);
+    audio_playhead_timer_->setInterval(30);
 
     buildLayout();
     buildMenus();
@@ -181,6 +183,7 @@ MainWindow::~MainWindow() {
     if (auto* app = QApplication::instance()) {
         app->removeEventFilter(this);
     }
+    stopAudioTrimLoop();
     cancelAsyncAutocrop();
     audio_engine_.stop();
     bg_pool_.shutdown();
@@ -413,6 +416,11 @@ void MainWindow::buildMenus() {
     auto* act_palette = tools_menu->addAction(QStringLiteral("&Command Palette..."),
                                               QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     tools_menu->addSeparator();
+    act_resize_calc_ = tools_menu->addAction(QStringLiteral("Resize &Calculator..."),
+                                             QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R));
+    act_audio_trim_ = tools_menu->addAction(QStringLiteral("&Audio Trim Helper..."),
+                                            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
+    tools_menu->addSeparator();
     auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
     auto* act_graph = tools_menu->addAction(QStringLiteral("Dump &Filter Graph"));
@@ -425,6 +433,8 @@ void MainWindow::buildMenus() {
     tools_menu->addSeparator();
     auto* act_updates = tools_menu->addAction(QStringLiteral("Check for &Updates..."));
     connect(act_palette, &QAction::triggered, this, &MainWindow::openCommandPalette);
+    connect(act_resize_calc_, &QAction::triggered, this, &MainWindow::openResizeCalculator);
+    connect(act_audio_trim_, &QAction::triggered, this, &MainWindow::openAudioTrimHelper);
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
     connect(act_graph, &QAction::triggered, this, [this]() {
@@ -770,6 +780,23 @@ void MainWindow::connectSignals() {
     connect(crop_trim_, &CropTrimPanel::seekRequested, preview_, &PreviewPane::jumpToFrame);
     connect(crop_trim_, &CropTrimPanel::gpuAutocropRequested, this, &MainWindow::runGpuAutocrop);
     connect(crop_trim_, &CropTrimPanel::openCropEditorRequested, this, &MainWindow::openCropEditor);
+    connect(crop_trim_, &CropTrimPanel::openAudioTrimRequested, this,
+            &MainWindow::openAudioTrimHelper);
+    connect(audio_playhead_timer_, &QTimer::timeout, this, [this]() {
+        if (!audio_loop_active_ || audio_trim_ == nullptr) {
+            return;
+        }
+        const auto win = audio_trim_->currentLoopWindow();
+        const double clk = audio_engine_.playbackClockSeconds();
+        if (win.isValid() && clk >= 0.0) {
+            const double span = std::max(1e-6, win.end_seconds - win.start_seconds);
+            const double pause_s = static_cast<double>(audio_trim_->loopPauseMs()) / 1000.0;
+            const double cycle = span + pause_s;
+            const double pos_in_cycle = std::fmod(std::max(0.0, clk - win.start_seconds), cycle);
+            audio_trim_->setPlayheadSeconds(pos_in_cycle <= span ? (win.start_seconds + pos_in_cycle)
+                                                                 : -1.0);
+        }
+    });
     connect(preview_->viewport(), &VideoViewport::cropMarginsChanged, this,
             [this](int l, int t, int r, int b) {
                 if (crop_editor_ != nullptr && crop_editor_->isVisible()) {
@@ -914,6 +941,8 @@ void MainWindow::connectSignals() {
                     inspector_->setClipInfo(outcome.clip_info);
                     crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
                     syncCropEditorContext();
+                    syncResizeCalculatorContext();
+                    syncAudioTrimContext();
                     if (user_requested_reload_) {
                         user_requested_reload_ = false;
                         if (settings_.video.focus_preview_on_refresh) {
@@ -969,6 +998,9 @@ void MainWindow::connectSignals() {
                     scope_panel_->updateFrame(d.frame,
                                               preview_->viewport()->viewportState().colorimetry);
                     crop_trim_->setCurrentFrame(d.frame_number);
+                    if (audio_trim_ != nullptr && audio_trim_->isVisible()) {
+                        audio_trim_->setCurrentFrame(d.frame_number);
+                    }
                     updateTelemetryDisplay();
                 }
                 if (auto* cmp = tabs_->compareTab(); cmp && cmp->id == tab_id) {
@@ -1096,6 +1128,7 @@ void MainWindow::onActiveTabChanged(int index) {
     const auto* prev_tab = tabs_->activeTab();
     const int prev_frame = (prev_tab != nullptr) ? prev_tab->current_frame : 0;
     const auto prev_clip = (prev_tab != nullptr) ? prev_tab->clip_info : std::nullopt;
+    stopAudioTrimLoop();
     cancelAsyncAutocrop();
     if (preview_->playback().state() == engine::PlaybackState::Playing) {
         preview_->stopPlayback();
@@ -1193,6 +1226,8 @@ void MainWindow::onActiveTabChanged(int index) {
     }
     tabs_->seekActive(target_frame);
     syncCropEditorContext();
+    syncResizeCalculatorContext();
+    syncAudioTrimContext();
     updateStatusClipInfo();
     updateTelemetryDisplay();
 }
@@ -1222,8 +1257,12 @@ void MainWindow::onTabCloseRequested(int index) {
 void MainWindow::enterEmptyState() {
     debounce_timer_->stop();
     closeCropEditor();
+    closeAudioTrimHelper();
     if (act_crop_editor_ != nullptr) {
         act_crop_editor_->setEnabled(false);
+    }
+    if (act_audio_trim_ != nullptr) {
+        act_audio_trim_->setEnabled(false);
     }
     if (preview_->playback().state() == engine::PlaybackState::Playing) {
         preview_->stopPlayback();
@@ -1274,6 +1313,9 @@ void MainWindow::exitEmptyState() {
     }
     if (act_crop_editor_ != nullptr) {
         act_crop_editor_->setEnabled(true);
+    }
+    if (act_audio_trim_ != nullptr) {
+        act_audio_trim_->setEnabled(true);
     }
     btn_reload_->setEnabled(true);
     btn_split_->setEnabled(true);
@@ -1396,6 +1438,12 @@ void MainWindow::applyTheme(AppTheme theme) {
     slider_panel_->applyTheme(theme_);
     if (crop_editor_ != nullptr) {
         crop_editor_->applyTheme(theme_);
+    }
+    if (resize_calc_ != nullptr) {
+        resize_calc_->applyTheme(theme_);
+    }
+    if (audio_trim_ != nullptr) {
+        audio_trim_->applyTheme(theme_);
     }
     refreshChromeIcons();
     updateFocusBadge(preview_->viewport()->hasPreviewFocus());

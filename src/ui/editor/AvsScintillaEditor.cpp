@@ -174,6 +174,14 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
         emit appShortcutRequested(EditorAppShortcut::CropEditor);
         return true;
     }
+    if (ctrl && alt && !shift && vk == 'R') {
+        emit appShortcutRequested(EditorAppShortcut::ResizeCalculator);
+        return true;
+    }
+    if (ctrl && alt && !shift && vk == 'T') {
+        emit appShortcutRequested(EditorAppShortcut::AudioTrimHelper);
+        return true;
+    }
     if (ctrl && alt && !shift && vk == '0') {
         resetZoom();
         return true;

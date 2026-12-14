@@ -108,6 +108,10 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
     trim_clear_btn->setProperty("compact", true);
     root->addWidget(trim_clear_btn);
 
+    auto* audio_trim_btn = new QPushButton(QStringLiteral("Audio Trim Helper..."), this);
+    audio_trim_btn->setProperty("compact", true);
+    root->addWidget(audio_trim_btn);
+
     // --- Section 3: Named Bookmarks ---
     auto* bm_hdr = new QLabel(QStringLiteral("BOOKMARKS (CTRL+B)"), this);
     bm_hdr->setProperty("role", "section");
@@ -186,6 +190,7 @@ CropTrimPanel::CropTrimPanel(QWidget* parent) : QWidget(parent) {
         mgr_.clearTrimRanges();
         refreshListsAndEmit();
     });
+    connect(audio_trim_btn, &QPushButton::clicked, this, &CropTrimPanel::openAudioTrimRequested);
     connect(trim_list_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (item != nullptr) {
             emit seekRequested(item->data(Qt::UserRole).toInt());
@@ -243,6 +248,11 @@ void CropTrimPanel::jumpPrevBookmark() {
     if (const auto f = mgr_.prevBookmark(current_frame_); f.has_value()) {
         emit seekRequested(*f);
     }
+}
+
+void CropTrimPanel::addTrimRangeAndRefresh(int start_frame, int end_frame) {
+    mgr_.addTrimRange(start_frame, end_frame);
+    refreshListsAndEmit();
 }
 
 void CropTrimPanel::updateCropReadout() {

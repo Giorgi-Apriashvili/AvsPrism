@@ -25,6 +25,7 @@ public:
     void toggleBookmarkAtCurrent();
     void jumpNextBookmark();
     void jumpPrevBookmark();
+    void addTrimRangeAndRefresh(int start_frame, int end_frame);
 
     [[nodiscard]] engine::BookmarkManager& bookmarkManager() noexcept { return mgr_; }
 
@@ -33,6 +34,7 @@ signals:
     void seekRequested(int frame);
     void gpuAutocropRequested(int mod_align);
     void openCropEditorRequested();
+    void openAudioTrimRequested();
     void timelineMarkersChanged(const std::vector<int>& bookmarks,
                                 const std::vector<avsprism::engine::TrimRange>& trims);
 

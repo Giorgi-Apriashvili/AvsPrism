@@ -4,6 +4,7 @@ add_library(avsprism_ui STATIC
     MainWindow.h
     MainWindow.cpp
     MainWindowActions.cpp
+    MainWindowTools.cpp
     TabManager.h
     TabManager.cpp
     ThemeManager.h
