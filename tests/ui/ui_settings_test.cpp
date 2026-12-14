@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCursor>
 #include <QDir>
@@ -11,7 +12,9 @@
 #include <QDropEvent>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScreen>
@@ -19,6 +22,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTabBar>
 #include <QTest>
 #include <QToolButton>
@@ -816,6 +820,189 @@ private slots:
                                      win.tabManager()->activeTab()->clip_info.has_value() &&
                                      win.tabManager()->activeTab()->clip_info->width == 480,
                                  10000);
+
+        clearTopMost(&win);
+        win.close();
+    }
+
+    void cropEditorFullWorkflowAndScreenshots() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        // Wait for initial clip
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        // Load a 1280x720 YV12 clip with exact 80px top and 100px bottom black letterbox bars
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        QSignalSpy frame_spy(win.tabManager(), &TabManager::tabFrameReady);
+        const std::string letterbox_script =
+            "ColorBarsHD(width=1280, height=540)\n"
+            "ConvertToYUV420(matrix=\"Rec709\")\n"
+            "AddBorders(0, 80, 0, 100, color=$000000)\n";
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur.size(), letterbox_script);
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1 && frame_spy.count() >= 1 &&
+                                     win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 1280 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 720,
+                                 8000);
+
+        // 1. Verify Video -> Crop Editor... exists in top menu bar & in video context menu
+        QAction* menu_crop_act = nullptr;
+        for (QAction* top : win.menuBar()->actions()) {
+            if (top->menu() && top->text().remove(QLatin1Char('&')) == QStringLiteral("Video")) {
+                for (QAction* sub : top->menu()->actions()) {
+                    if (sub->text().remove(QLatin1Char('&')).startsWith(QStringLiteral("Crop Editor"))) {
+                        menu_crop_act = sub;
+                        break;
+                    }
+                }
+            }
+        }
+        QVERIFY2(menu_crop_act != nullptr, "Menu bar must expose Video -> Crop Editor...");
+
+        auto ctx = win.buildVideoContextMenu();
+        bool ctx_has_crop = false;
+        for (QAction* a : ctx->actions()) {
+            if (a->text().startsWith(QStringLiteral("Crop Editor"))) {
+                ctx_has_crop = true;
+                break;
+            }
+        }
+        QVERIFY2(ctx_has_crop, "Video right-click menu must expose Crop Editor...");
+
+        // 2. Open floating Crop Editor via Video -> Crop Editor...
+        menu_crop_act->trigger();
+        QTest::qWait(100);
+        auto* dlg = win.cropEditorDialog();
+        QVERIFY(dlg != nullptr);
+        QVERIFY(dlg->isVisible());
+        QVERIFY(!dlg->isModal());
+        QVERIFY(win.previewPane()->viewport()->isCropInteractive());
+        QVERIFY(win.previewPane()->viewport()->cropOverlay().enabled);
+
+        // 3. Run async multi-frame Auto-crop (mod 4, 6 samples) and verify exact detection
+        dlg->setModAlign(4);
+        dlg->setSampleCount(6);
+        dlg->autocropButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!dlg->isAutocropBusy() && dlg->margins().top == 80 &&
+                                     dlg->margins().bottom == 100,
+                                 10000);
+        QCOMPARE(dlg->margins().left, 0);
+        QCOMPARE(dlg->margins().top, 80);
+        QCOMPARE(dlg->margins().right, 0);
+        QCOMPARE(dlg->margins().bottom, 100);
+        QCOMPARE(dlg->modAlign(), 4);
+        QVERIFY(dlg->readoutLabel()->text().contains(QStringLiteral("Crop(0, 80, 0, -100)")));
+        QVERIFY(dlg->readoutLabel()->text().contains(QStringLiteral("1280\u00D7540")));
+        QVERIFY(dlg->readoutLabel()->text().contains(QStringLiteral("mod 16\u00D74")));
+        QVERIFY2(dlg->readoutLabel()->sizeHint().width() <= dlg->readoutLabel()->width(),
+                 "Crop readout label must never clip horizontally");
+
+        // Verify D3D11 overlay mirrors detected margins live
+        const auto ov = win.previewPane()->viewport()->cropOverlay();
+        QCOMPARE(ov.left, 0);
+        QCOMPARE(ov.top, 80);
+        QCOMPARE(ov.right, 0);
+        QCOMPARE(ov.bottom, 100);
+
+        // Capture live Dark & Light theme screenshots of Crop Editor over letterboxed video
+        QTest::qWait(160);
+        captureShot(&win, QStringLiteral("crop_editor_dark.png"));
+
+        win.applyTheme(AppTheme::Light);
+        QTest::qWait(180);
+        captureShot(&win, QStringLiteral("crop_editor_light.png"));
+
+        win.applyTheme(AppTheme::Dark);
+        QTest::qWait(120);
+
+        // 4. Verify YV12 chroma alignment warning appears on odd margin and clears on even margin
+        dlg->leftSpin()->setValue(3);
+        QVERIFY(dlg->warningLabel()->isVisible());
+        dlg->leftSpin()->setValue(0);
+        QVERIFY(!dlg->warningLabel()->isVisible());
+
+        // 5. Simulate left-button mouse drag on the video canvas near left edge -> updates dialog
+        QWidget* canvas = win.previewPane()->viewport()->canvasWidget();
+        QVERIFY(canvas != nullptr);
+        const QPointF p_start(static_cast<double>(canvas->width()) * 0.20,
+                              static_cast<double>(canvas->height()) * 0.50);
+        const QPointF p_drag(static_cast<double>(canvas->width()) * 0.30,
+                             static_cast<double>(canvas->height()) * 0.50);
+        {
+            QMouseEvent press(QEvent::MouseButtonPress, p_start, canvas->mapToGlobal(p_start),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(canvas, &press);
+            QMouseEvent move(QEvent::MouseMove, p_drag, canvas->mapToGlobal(p_drag), Qt::NoButton,
+                             Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(canvas, &move);
+            QMouseEvent release(QEvent::MouseButtonRelease, p_drag, canvas->mapToGlobal(p_drag),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(canvas, &release);
+        }
+        QVERIFY(dlg->margins().left > 0);
+        QCOMPARE(win.previewPane()->viewport()->cropOverlay().left, dlg->margins().left);
+
+        // 6. Reset button zeroes all 4 margins + overlay
+        dlg->resetButton()->click();
+        QCOMPARE(dlg->margins(), (engine::CropMargins{0, 0, 0, 0}));
+        QCOMPARE(win.previewPane()->viewport()->cropOverlay().left, 0);
+        QCOMPARE(win.previewPane()->viewport()->cropOverlay().top, 0);
+
+        // 7. Copy to clipboard mode leaves script unchanged and closes overlay
+        dlg->setMargins({0, 80, 0, 100}, /*emit_signal=*/true);
+        dlg->setInsertMode(engine::CropInsertMode::CopyToClipboard);
+        dlg->applyButton()->click();
+        QVERIFY(!dlg->isVisible());
+        QVERIFY(!win.previewPane()->viewport()->isCropInteractive());
+        QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("Crop(0, 80, 0, -100)"));
+        QVERIFY(!win.editorPane()->text().contains(QStringLiteral("Crop(")));
+
+        // 8. AtScriptEnd appends Crop(0, 80, 0, -100) and recompiles clip to 1280x540
+        win.openCropEditor();
+        QVERIFY(dlg->isVisible());
+        QCOMPARE(dlg->margins(), (engine::CropMargins{0, 0, 0, 0}));  // fresh open starts at 0
+        dlg->setMargins({0, 80, 0, 100}, /*emit_signal=*/true);
+        dlg->setInsertMode(engine::CropInsertMode::AtScriptEnd);
+        dlg->applyButton()->click();
+        QVERIFY(!dlg->isVisible());
+        QVERIFY(!win.previewPane()->viewport()->isCropInteractive());
+        QVERIFY(win.editorPane()->text().contains(QStringLiteral("Crop(0, 80, 0, -100)")));
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 1280 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 540,
+                                 8000);
+
+        // 9. ReplaceExistingOrEnd replaces existing Crop(...) in place without duplicating
+        win.openCropEditor();
+        dlg->setMargins({16, 40, 16, 40}, /*emit_signal=*/true);
+        dlg->setInsertMode(engine::CropInsertMode::ReplaceExistingOrEnd);
+        dlg->applyButton()->click();
+        const QString after_replace = win.editorPane()->text();
+        QCOMPARE(after_replace.count(QStringLiteral("Crop(")), 1);
+        QVERIFY(after_replace.contains(QStringLiteral("Crop(16, 40, -16, -40)")));
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 1248 &&
+                                     win.tabManager()->activeTab()->clip_info->height == 640,
+                                 8000);
+
+        // 10. Closing the last tab into empty state automatically dismisses an open Crop Editor
+        win.openCropEditor();
+        QVERIFY(dlg->isVisible());
+        QTest::keyClick(&win, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(win.isEmptyState(), 4000);
+        QVERIFY(!dlg->isVisible());
+        QVERIFY(!win.previewPane()->viewport()->isCropInteractive());
 
         clearTopMost(&win);
         win.close();

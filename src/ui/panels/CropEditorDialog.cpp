@@ -22,7 +22,7 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
     setWindowTitle(QStringLiteral("Crop Editor"));
     setWindowIcon(ThemeManager::makeAppIcon());
     setModal(false);
-    setMinimumWidth(388);
+    setMinimumWidth(428);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(14, 12, 14, 12);
@@ -60,6 +60,7 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
     top_row->addStretch(1);
     top_row->addWidget(makeEdgeLabel(QStringLiteral("Top")));
     top_row->addWidget(top_spin_);
+    top_row->addSpacing(26);
     top_row->addStretch(1);
     cross_lay->addLayout(top_row);
 
@@ -77,6 +78,7 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
     bot_row->addStretch(1);
     bot_row->addWidget(makeEdgeLabel(QStringLiteral("-Bottom")));
     bot_row->addWidget(bottom_spin_);
+    bot_row->addSpacing(26);
     bot_row->addStretch(1);
     cross_lay->addLayout(bot_row);
 
@@ -217,7 +219,11 @@ void CropEditorDialog::setClipContext(int frame_width, int frame_height, int tot
     if (!mod_user_selected_) {
         const auto req = engine::requiredAlignmentForFormat(format_);
         const int def_mod = std::max(req.x_mod, req.y_mod);
-        setModAlign(def_mod);
+        const int idx = mod_combo_->findData(def_mod);
+        if (idx >= 0) {
+            const QSignalBlocker b(mod_combo_);
+            mod_combo_->setCurrentIndex(idx);
+        }
     }
 
     if (total_frames_ > 0) {
@@ -269,6 +275,7 @@ void CropEditorDialog::setModAlign(int mod) {
     if (idx >= 0) {
         const QSignalBlocker b(mod_combo_);
         mod_combo_->setCurrentIndex(idx);
+        mod_user_selected_ = true;
     }
 }
 
@@ -370,7 +377,7 @@ void CropEditorDialog::updateReadout() {
         const int mw = engine::dimensionModulus(cw);
         const int mh = engine::dimensionModulus(ch);
         readout_label_->setText(
-            QStringLiteral("%1   \u2022   %2 \u00D7 %3 (mod %4 \u00D7 mod %5)")
+            QStringLiteral("%1  \u2022  %2\u00D7%3 (mod %4\u00D7%5)")
                 .arg(call)
                 .arg(cw)
                 .arg(ch)
