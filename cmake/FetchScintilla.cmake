@@ -10,18 +10,33 @@ if(AVSPRISM_SCINTILLA_DIR STREQUAL "")
     if(NOT EXISTS "${_sci_root}/include/Scintilla.h")
         file(MAKE_DIRECTORY "${_sci_cache_dir}")
         if(NOT EXISTS "${_sci_archive}")
-            set(_sci_url "https://www.scintilla.org/scintilla${AVSPRISM_SCINTILLA_TAG}.tgz")
-            message(STATUS "Downloading Scintilla ${_sci_url}")
-            file(
-                DOWNLOAD "${_sci_url}" "${_sci_archive}"
-                STATUS _sci_dl_status
-                SHOW_PROGRESS
+            set(_sci_urls
+                "https://www.scintilla.org/scintilla${AVSPRISM_SCINTILLA_TAG}.tgz"
+                "https://downloads.sourceforge.net/project/scintilla/scintilla/5.7.0/scintilla${AVSPRISM_SCINTILLA_TAG}.tgz"
+                "https://www.scintilla.org/scintilla${AVSPRISM_SCINTILLA_TAG}.tgz"
             )
-            list(GET _sci_dl_status 0 _sci_dl_code)
-            if(NOT _sci_dl_code EQUAL 0)
+            set(_sci_ok FALSE)
+            set(_sci_last_msg "unknown error")
+            foreach(_sci_url IN LISTS _sci_urls)
+                message(STATUS "Downloading Scintilla ${_sci_url}")
+                file(
+                    DOWNLOAD "${_sci_url}" "${_sci_archive}"
+                    STATUS _sci_dl_status
+                    INACTIVITY_TIMEOUT 30
+                    TIMEOUT 90
+                    SHOW_PROGRESS
+                )
+                list(GET _sci_dl_status 0 _sci_dl_code)
+                if(_sci_dl_code EQUAL 0)
+                    set(_sci_ok TRUE)
+                    break()
+                endif()
                 file(REMOVE "${_sci_archive}")
-                list(GET _sci_dl_status 1 _sci_dl_msg)
-                message(FATAL_ERROR "Failed to download Scintilla: ${_sci_dl_msg}")
+                list(GET _sci_dl_status 1 _sci_last_msg)
+                message(WARNING "Scintilla download failed (${_sci_url}): ${_sci_last_msg}")
+            endforeach()
+            if(NOT _sci_ok)
+                message(FATAL_ERROR "Failed to download Scintilla from all mirrors: ${_sci_last_msg}")
             endif()
         endif()
 
