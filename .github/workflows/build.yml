@@ -73,7 +73,7 @@ jobs:
 
       - name: Configure & Build (win11-msvc-release)
         run: |
-          cmake --preset win11-msvc-release -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          cmake --preset win11-msvc-release -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build --preset win11-msvc-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -83,11 +83,19 @@ jobs:
           ctest --preset win11-msvc-release --output-on-failure -E avsprism_ui_tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Ensure Inno Setup 6 is available
+        run: |
+          if (-not (Get-Command ISCC.exe -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and
+              -not (Test-Path "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
       - name: Package Portable ZIP, Inno Setup Installer & SHA256SUMS.txt
         run: |
           .\scripts\package_release.ps1 `
             -Preset win11-msvc-release `
-            -QtBinDir (Join-Path $env:Qt6_DIR "bin") `
+            -QtBinDir (Join-Path $env:QT_ROOT_DIR "bin") `
             -SkipBuild `
             -RequireInstaller
 
