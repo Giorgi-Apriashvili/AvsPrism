@@ -25,6 +25,10 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    panels/AudioTrimDialog.h
+    panels/AudioTrimDialog.cpp
+    panels/AudioWaveformStrip.h
+    panels/AudioWaveformStrip.cpp
     panels/CommandPalette.h
     panels/CommandPalette.cpp
     panels/CropEditorDialog.h
