@@ -1,0 +1,65 @@
+; AvsPrism Windows 11 x64 Inno Setup 6 Installer Script
+; Configured by CMake from installer/AvsPrism.iss.in into build/<preset>/AvsPrism.iss
+
+#ifndef StagingDir
+  #define StagingDir "@CMAKE_BINARY_DIR@\dist\portable"
+#endif
+#ifndef OutputDir
+  #define OutputDir "@CMAKE_BINARY_DIR@\dist"
+#endif
+
+[Setup]
+; Fixed GUID matching kInstallerUninstallKey in src/engine/Updater.h
+AppId={{8D4A6F1B-9C3E-4A2D-B7E5-3F1C9E2A6D44}
+AppName=AvsPrism
+AppVersion=@PROJECT_VERSION@
+AppVerName=AvsPrism @PROJECT_VERSION@
+AppPublisher=Giorgi Apriashvili
+AppPublisherURL=https://github.com/Giorgi-Apriashvili/AvsPrism
+AppSupportURL=https://github.com/Giorgi-Apriashvili/AvsPrism/issues
+AppUpdatesURL=https://github.com/Giorgi-Apriashvili/AvsPrism/releases
+DefaultDirName={localappdata}\Programs\AvsPrism
+DefaultGroupName=AvsPrism
+AllowNoIcons=yes
+LicenseFile=@CMAKE_SOURCE_DIR@\LICENSE
+OutputDir={#OutputDir}
+OutputBaseFilename=AvsPrism-@PROJECT_VERSION@-windows-x64-setup
+SetupIconFile=@CMAKE_SOURCE_DIR@\src\ui\icons\avsprism.ico
+UninstallDisplayIcon={app}\AvsPrism.exe
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+WizardStyle=modern
+Compression=lzma2/ultra64
+SolidCompression=yes
+CloseApplications=force
+RestartApplications=yes
+ChangesAssociations=yes
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "assocavs"; Description: "Associate .avs and .avsi scripts with AvsPrism"; GroupDescription: "File Associations:"
+
+[Files]
+Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\AvsPrism"; Filename: "{app}\AvsPrism.exe"
+Name: "{group}\Uninstall AvsPrism"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\AvsPrism"; Filename: "{app}\AvsPrism.exe"; Tasks: desktopicon
+
+[Registry]
+; Optional per-user .avs / .avsi file associations (HKCU — no admin required)
+Root: HKCU; Subkey: "Software\Classes\.avs"; ValueType: string; ValueName: ""; ValueData: "AvsPrism.Script"; Flags: uninsdeletevalue; Tasks: assocavs
+Root: HKCU; Subkey: "Software\Classes\.avsi"; ValueType: string; ValueName: ""; ValueData: "AvsPrism.Script"; Flags: uninsdeletevalue; Tasks: assocavs
+Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script"; ValueType: string; ValueName: ""; ValueData: "AviSynth+ Script"; Flags: uninsdeletekey; Tasks: assocavs
+Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\AvsPrism.exe,0"; Tasks: assocavs
+Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AvsPrism.exe"" ""%1"""; Tasks: assocavs
+
+[Run]
+Filename: "{app}\AvsPrism.exe"; Description: "{cm:LaunchProgram,AvsPrism}"; Flags: nowait postinstall skipifsilent
+
+; Note: User settings & sessions live in %LOCALAPPDATA%\AvsPrism and are intentionally preserved across upgrades and uninstalls.

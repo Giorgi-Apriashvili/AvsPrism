@@ -413,6 +413,15 @@ QIcon ThemeManager::makeSvgIcon(std::string_view svg_body, const QColor& stroke_
 }
 
 QIcon ThemeManager::makeAppIcon() {
+    const QPixmap master(QStringLiteral(":/icons/avsprism.png"));
+    if (!master.isNull()) {
+        QIcon icon;
+        for (int sz : {16, 24, 32, 48, 64, 128, 256}) {
+            icon.addPixmap(
+                master.scaled(sz, sz, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+        return icon;
+    }
     static constexpr const char* kPrismSvg = R"(
         <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>
           <defs>
