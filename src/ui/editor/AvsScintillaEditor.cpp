@@ -91,7 +91,7 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
             emit findRequested(true);
             return true;
         }
-        if (!shift && (vk == VK_OEM_2 || vk == VK_DIVIDE)) {
+        if (!shift && (vk == 'Q' || vk == VK_OEM_2 || vk == VK_DIVIDE)) {
             toggleCommentSelection();
             return true;
         }
@@ -457,7 +457,12 @@ void AvsScintillaEditor::toggleCommentSelection() {
     const auto ss = static_cast<std::uintptr_t>(send(SCI_GETSELECTIONSTART));
     const auto se = static_cast<std::uintptr_t>(send(SCI_GETSELECTIONEND));
     const int first = static_cast<int>(send(SCI_LINEFROMPOSITION, ss));
-    const int last = static_cast<int>(send(SCI_LINEFROMPOSITION, se));
+    int last = static_cast<int>(send(SCI_LINEFROMPOSITION, se));
+    if (last > first &&
+        se == static_cast<std::uintptr_t>(
+                  send(SCI_POSITIONFROMLINE, static_cast<std::uintptr_t>(last)))) {
+        --last;
+    }
 
     send(SCI_BEGINUNDOACTION);
     for (int line = first; line <= last; ++line) {

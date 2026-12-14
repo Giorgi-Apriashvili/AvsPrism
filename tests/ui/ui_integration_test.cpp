@@ -358,6 +358,13 @@ private slots:
         QCOMPARE(win.tabManager()->count(), 1);
         QCOMPARE(win.tabManager()->activeIndex(), 0);
 
+        // 9. Ctrl+Q toggles line comment (AvsPmod shortcut)
+        win.editorPane()->gotoLineColumn(3, 1);
+        win.editorPane()->toggleComment();
+        QVERIFY(win.editorPane()->text().contains(QStringLiteral("# ColorBarsHD")));
+        win.editorPane()->toggleComment();
+        QVERIFY(!win.editorPane()->text().contains(QStringLiteral("# ColorBarsHD")));
+
 #ifdef _WIN32
         if (auto* hwnd = reinterpret_cast<HWND>(win.winId())) {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);

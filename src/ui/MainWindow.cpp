@@ -174,7 +174,8 @@ void MainWindow::buildMenus() {
                                               QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
     file_menu->addSeparator();
     auto* act_reload = file_menu->addAction(QStringLiteral("&Reload Preview"), QKeySequence(Qt::Key_F5));
-    auto* act_quit = file_menu->addAction(QStringLiteral("E&xit"), QKeySequence::Quit);
+    auto* act_quit = file_menu->addAction(QStringLiteral("E&xit"),
+                                          QKeySequence(Qt::ALT | Qt::Key_F4));
 
     connect(act_new, &QAction::triggered, this, [this]() {
         newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
@@ -195,8 +196,9 @@ void MainWindow::buildMenus() {
     auto* edit_menu = menuBar()->addMenu(QStringLiteral("&Edit"));
     auto* act_find = edit_menu->addAction(QStringLiteral("&Find..."), QKeySequence::Find);
     auto* act_replace = edit_menu->addAction(QStringLiteral("&Replace..."), QKeySequence::Replace);
-    auto* act_comment = edit_menu->addAction(QStringLiteral("Toggle Line &Comment"),
-                                             QKeySequence(Qt::CTRL | Qt::Key_Slash));
+    auto* act_comment = edit_menu->addAction(QStringLiteral("Toggle Line &Comment"));
+    act_comment->setShortcuts(
+        {QKeySequence(Qt::CTRL | Qt::Key_Q), QKeySequence(Qt::CTRL | Qt::Key_Slash)});
     auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
                                               QKeySequence(Qt::CTRL | Qt::Key_Space));
     edit_menu->addSeparator();
