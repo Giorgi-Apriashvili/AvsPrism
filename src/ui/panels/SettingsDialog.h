@@ -8,6 +8,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QLineEdit;
 class QListWidget;
 class QSpinBox;
 class QStackedWidget;
@@ -17,6 +18,9 @@ namespace avsprism::ui {
 enum class SettingsPage : int {
     Video = 0,
     Editor,
+    Autocomplete,
+    Sliders,
+    Paths,
 };
 
 class SettingsDialog final : public QDialog {
@@ -36,6 +40,9 @@ signals:
 private:
     QWidget* buildVideoPage();
     QWidget* buildEditorPage();
+    QWidget* buildAutocompletePage();
+    QWidget* buildSlidersPage();
+    QWidget* buildPathsPage();
     void populateFromSettings(const engine::AppSettings& s);
     void resetToDefaults();
 
@@ -75,6 +82,27 @@ private:
     QCheckBox* ed_line_nums_ = nullptr;
     QCheckBox* ed_caret_line_ = nullptr;
     QCheckBox* ed_whitespace_ = nullptr;
+
+    // Autocomplete
+    QCheckBox* ac_enabled_ = nullptr;
+    QSpinBox* ac_min_chars_ = nullptr;
+    QCheckBox* ac_calltips_ = nullptr;
+    QCheckBox* ac_insert_parens_ = nullptr;
+    QCheckBox* ac_accept_tab_ = nullptr;
+    QCheckBox* ac_accept_enter_ = nullptr;
+
+    // User Sliders
+    QCheckBox* sl_drag_update_ = nullptr;
+    QSpinBox* sl_debounce_ms_ = nullptr;
+    QCheckBox* sl_auto_open_ = nullptr;
+
+    // Paths & Session
+    QLineEdit* path_avs_dll_ = nullptr;
+    QListWidget* path_autoload_list_ = nullptr;
+    QLineEdit* path_filter_db_ = nullptr;
+    QLineEdit* path_quick_save_ = nullptr;
+    QCheckBox* path_restore_session_ = nullptr;
+    QSpinBox* path_autosave_sec_ = nullptr;
 };
 
 }  // namespace avsprism::ui

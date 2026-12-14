@@ -9,6 +9,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -27,6 +28,13 @@ constexpr std::string_view kIconVideo =
 constexpr std::string_view kIconEditor =
     "<polyline points='8 6 2 12 8 18'/><polyline points='16 6 22 12 16 18'/>"
     "<line x1='13' y1='4' x2='11' y2='20'/>";
+constexpr std::string_view kIconAuto =
+    "<path d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z'/>";
+constexpr std::string_view kIconSliders =
+    "<line x1='4' y1='7' x2='20' y2='7'/><circle cx='9' cy='7' r='2'/>"
+    "<line x1='4' y1='17' x2='20' y2='17'/><circle cx='15' cy='17' r='2'/>";
+constexpr std::string_view kIconPaths =
+    "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>";
 
 QWidget* wrapScrollPage(QWidget* parent, QVBoxLayout*& out_layout) {
     auto* scroll = new QScrollArea(parent);
@@ -93,6 +101,9 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     };
     addNav(QStringLiteral("Video & Preview"), kIconVideo);
     addNav(QStringLiteral("Editor & Theme"), kIconEditor);
+    addNav(QStringLiteral("Autocomplete"), kIconAuto);
+    addNav(QStringLiteral("User Sliders"), kIconSliders);
+    addNav(QStringLiteral("Paths & Session"), kIconPaths);
     body->addWidget(nav_list_);
 
     auto* vsep = new QFrame(this);
@@ -103,6 +114,9 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     stack_ = new QStackedWidget(this);
     stack_->addWidget(buildVideoPage());
     stack_->addWidget(buildEditorPage());
+    stack_->addWidget(buildAutocompletePage());
+    stack_->addWidget(buildSlidersPage());
+    stack_->addWidget(buildPathsPage());
     body->addWidget(stack_, 1);
     root->addLayout(body, 1);
 
@@ -342,6 +356,27 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     ed_line_nums_->setChecked(s.editor.show_line_numbers);
     ed_caret_line_->setChecked(s.editor.highlight_current_line);
     ed_whitespace_->setChecked(s.editor.show_whitespace);
+
+    ac_enabled_->setChecked(s.autocomplete.enabled);
+    ac_min_chars_->setValue(s.autocomplete.min_prefix_chars);
+    ac_calltips_->setChecked(s.autocomplete.show_calltips);
+    ac_insert_parens_->setChecked(s.autocomplete.insert_parens);
+    ac_accept_tab_->setChecked(s.autocomplete.accept_on_tab);
+    ac_accept_enter_->setChecked(s.autocomplete.accept_on_enter);
+
+    sl_drag_update_->setChecked(s.sliders.update_while_dragging);
+    sl_debounce_ms_->setValue(s.sliders.compile_debounce_ms);
+    sl_auto_open_->setChecked(s.sliders.auto_open_drawer);
+
+    path_avs_dll_->setText(QString::fromStdWString(s.paths.avisynth_dll_path.wstring()));
+    path_filter_db_->setText(QString::fromStdWString(s.paths.filter_db_path.wstring()));
+    path_quick_save_->setText(QString::fromStdWString(s.paths.quick_save_dir.wstring()));
+    path_autoload_list_->clear();
+    for (const auto& d : s.paths.autoload_dirs) {
+        path_autoload_list_->addItem(QString::fromStdWString(d.wstring()));
+    }
+    path_restore_session_->setChecked(s.paths.restore_session_on_startup);
+    path_autosave_sec_->setValue(s.paths.autosave_interval_sec);
 }
 
 engine::AppSettings SettingsDialog::currentSettings() const {
@@ -374,6 +409,31 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     s.editor.show_line_numbers = ed_line_nums_->isChecked();
     s.editor.highlight_current_line = ed_caret_line_->isChecked();
     s.editor.show_whitespace = ed_whitespace_->isChecked();
+
+    s.autocomplete.enabled = ac_enabled_->isChecked();
+    s.autocomplete.min_prefix_chars = ac_min_chars_->value();
+    s.autocomplete.show_calltips = ac_calltips_->isChecked();
+    s.autocomplete.insert_parens = ac_insert_parens_->isChecked();
+    s.autocomplete.accept_on_tab = ac_accept_tab_->isChecked();
+    s.autocomplete.accept_on_enter = ac_accept_enter_->isChecked();
+
+    s.sliders.update_while_dragging = sl_drag_update_->isChecked();
+    s.sliders.compile_debounce_ms = sl_debounce_ms_->value();
+    s.sliders.auto_open_drawer = sl_auto_open_->isChecked();
+
+    s.paths.avisynth_dll_path =
+        std::filesystem::path(path_avs_dll_->text().trimmed().toStdWString());
+    s.paths.filter_db_path =
+        std::filesystem::path(path_filter_db_->text().trimmed().toStdWString());
+    s.paths.quick_save_dir =
+        std::filesystem::path(path_quick_save_->text().trimmed().toStdWString());
+    s.paths.autoload_dirs.clear();
+    for (int i = 0; i < path_autoload_list_->count(); ++i) {
+        const QString d = path_autoload_list_->item(i)->text().trimmed();
+        if (!d.isEmpty()) s.paths.autoload_dirs.emplace_back(d.toStdWString());
+    }
+    s.paths.restore_session_on_startup = path_restore_session_->isChecked();
+    s.paths.autosave_interval_sec = path_autosave_sec_->value();
     return s;
 }
 
