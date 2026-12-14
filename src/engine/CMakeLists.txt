@@ -26,6 +26,8 @@ add_library(avsprism_engine STATIC
     OutOfProcessSessionOps.cpp
     PlaybackController.h
     PlaybackController.cpp
+    ResizeCalculator.h
+    ResizeCalculator.cpp
     ScriptAnalyzer.h
     ScriptAnalyzer.cpp
     SessionStore.h
