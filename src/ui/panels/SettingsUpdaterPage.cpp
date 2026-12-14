@@ -234,8 +234,8 @@ void SettingsDialog::startUpdateDownload() {
                         QStringLiteral("Launch failed: %1").arg(QString::fromStdString(launched.error())));
                     return;
                 }
-                upd_status_label_->setText(
-                    QStringLiteral("Verified SHA-256! Launching updater and closing AvsPrism..."));
+                upd_status_label_->setText(QStringLiteral(
+                    "Verified SHA-256! Installing update \u2014 AvsPrism will restart automatically..."));
                 emit restartForUpdateRequested();
                 accept();
             },

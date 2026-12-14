@@ -85,6 +85,9 @@ public:
         std::stop_token stop = {});
     [[nodiscard]] static std::expected<void, std::string> launchVerifiedUpdate(
         const VerifiedUpdate& update);
+    [[nodiscard]] static std::wstring buildInstallerCommandLine(
+        const std::filesystem::path& installer_path, const std::filesystem::path& log_path);
+    [[nodiscard]] static std::string buildPortableUpdateScript();
 };
 
 }  // namespace avsprism::engine

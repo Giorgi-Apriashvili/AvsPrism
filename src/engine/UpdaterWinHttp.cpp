@@ -222,6 +222,52 @@ std::expected<VerifiedUpdate, std::string> Updater::downloadAndVerify(
 #endif
 }
 
+std::wstring Updater::buildInstallerCommandLine(const std::filesystem::path& installer_path,
+                                                const std::filesystem::path& log_path) {
+    return std::format(
+        L"\"{}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
+        L"/RELAUNCH=1 /LOG=\"{}\"",
+        installer_path.wstring(), log_path.wstring());
+}
+
+std::string Updater::buildPortableUpdateScript() {
+    return
+        "param([int]$PidToWait, [string]$ZipPath, [string]$DestDir, [string]$ExePath)\n"
+        "$ErrorActionPreference = 'Stop'\n"
+        "try { Wait-Process -Id $PidToWait -Timeout 30 -ErrorAction SilentlyContinue } catch {}\n"
+        "Start-Sleep -Milliseconds 350\n"
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
+        "$destRoot = [System.IO.Path]::GetFullPath($DestDir)\n"
+        "if (-not $destRoot.EndsWith([System.IO.Path]::DirectorySeparatorChar)) { $destRoot += [System.IO.Path]::DirectorySeparatorChar }\n"
+        "$extracted = $false\n"
+        "for ($attempt = 0; $attempt -lt 10 -and -not $extracted; $attempt++) {\n"
+        "    try {\n"
+        "        $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)\n"
+        "        try {\n"
+        "            foreach ($entry in $zip.Entries) {\n"
+        "                if ([string]::IsNullOrEmpty($entry.Name)) { continue }\n"
+        "                $target = [System.IO.Path]::GetFullPath((Join-Path $destRoot $entry.FullName))\n"
+        "                if (-not $target.StartsWith($destRoot, [System.StringComparison]::OrdinalIgnoreCase)) { continue }\n"
+        "                $parent = Split-Path -Parent $target\n"
+        "                if ($parent -and -not (Test-Path -LiteralPath $parent)) {\n"
+        "                    New-Item -ItemType Directory -Force -Path $parent | Out-Null\n"
+        "                }\n"
+        "                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)\n"
+        "            }\n"
+        "        } finally {\n"
+        "            $zip.Dispose()\n"
+        "        }\n"
+        "        $extracted = $true\n"
+        "    } catch {\n"
+        "        Start-Sleep -Milliseconds 400\n"
+        "    }\n"
+        "}\n"
+        "if ($extracted) { Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue }\n"
+        "if (Test-Path -LiteralPath $ExePath) {\n"
+        "    Start-Process -FilePath $ExePath -WorkingDirectory $DestDir\n"
+        "}\n";
+}
+
 std::expected<void, std::string> Updater::launchVerifiedUpdate(const VerifiedUpdate& update) {
 #ifdef _WIN32
     std::error_code ec;
@@ -229,10 +275,7 @@ std::expected<void, std::string> Updater::launchVerifiedUpdate(const VerifiedUpd
                           std::format("AvsPrism-setup-{}.log", formatVersion(update.release.version));
     std::wstring cmdline;
     if (update.mode == InstallMode::Installer) {
-        cmdline = std::format(
-            L"\"{}\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS "
-            L"/RESTARTAPPLICATIONS /LOG=\"{}\"",
-            update.payload_path.wstring(), log_path.wstring());
+        cmdline = buildInstallerCommandLine(update.payload_path, log_path);
     } else {
         wchar_t exe_buf[MAX_PATH]{};
         if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) == 0) {
@@ -243,11 +286,7 @@ std::expected<void, std::string> Updater::launchVerifiedUpdate(const VerifiedUpd
         const auto ps_script = update.payload_path.parent_path() / "apply_portable_update.ps1";
         {
             std::ofstream ps(ps_script, std::ios::binary | std::ios::trunc);
-            ps << "param([int]$PidToWait, [string]$ZipPath, [string]$DestDir, [string]$ExePath)\n"
-               << "try { Wait-Process -Id $PidToWait -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n"
-               << "Start-Sleep -Milliseconds 350\n"
-               << "Expand-Archive -Path $ZipPath -DestinationPath $DestDir -Force\n"
-               << "Start-Process -FilePath $ExePath -WorkingDirectory $DestDir\n";
+            ps << buildPortableUpdateScript();
         }
         cmdline = std::format(
             L"powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{}\" "

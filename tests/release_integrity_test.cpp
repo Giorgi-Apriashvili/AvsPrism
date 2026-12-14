@@ -55,6 +55,9 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
             std::string::npos);
     REQUIRE(iss.find("SetupIconFile=@CMAKE_SOURCE_DIR@\\src\\ui\\icons\\avsprism.ico") !=
             std::string::npos);
+    REQUIRE(iss.find("Check: ShouldRelaunchAfterUpdate") != std::string::npos);
+    REQUIRE(iss.find("{param:RELAUNCH|0}") != std::string::npos);
+    REQUIRE(iss.find("/RESTARTAPPLICATIONS") != std::string::npos);
 
     // 3. Installer LICENSE.rtf is valid, balanced RTF containing complete GPLv3 sections
     const std::string rtf = readTextFile(root / "installer/LICENSE.rtf");

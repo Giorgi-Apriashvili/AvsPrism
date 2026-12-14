@@ -3,9 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -234,5 +236,99 @@ TEST_CASE("Updater WinHTTP fetches releases, verifies valid SHA-256, and rejects
     cancel.request_stop();
     const auto cancelled = Updater::fetchLatestRelease(srv.url("/latest"), cancel.get_token());
     REQUIRE_FALSE(cancelled.has_value());
+}
+
+TEST_CASE("Updater installer command line and portable swap script relaunch AvsPrism post-update",
+          "[engine][updater][relaunch]") {
+    // 1. Installer mode passes /RELAUNCH=1 under /VERYSILENT (avoiding Restart Manager double-launch)
+    const std::wstring cmd = Updater::buildInstallerCommandLine(
+        L"C:\\Temp\\AvsPrism-0.2.0-windows-x64-setup.exe", L"C:\\Temp\\setup.log");
+    REQUIRE(cmd.find(L"/VERYSILENT") != std::wstring::npos);
+    REQUIRE(cmd.find(L"/SUPPRESSMSGBOXES") != std::wstring::npos);
+    REQUIRE(cmd.find(L"/NORESTART") != std::wstring::npos);
+    REQUIRE(cmd.find(L"/CLOSEAPPLICATIONS") != std::wstring::npos);
+    REQUIRE(cmd.find(L"/RELAUNCH=1") != std::wstring::npos);
+    REQUIRE(cmd.find(L"/RESTARTAPPLICATIONS") == std::wstring::npos);
+    REQUIRE(cmd.find(L"/LOG=\"C:\\Temp\\setup.log\"") != std::wstring::npos);
+
+    // 2. Live execution of Portable swap script: replaces files from ZIP and relaunches target
+    std::error_code ec;
+    const auto root = std::filesystem::temp_directory_path() / "avsprism_relaunch_test";
+    std::filesystem::remove_all(root, ec);
+    const auto payload_src = root / "src_payload";
+    const auto dest_dir = root / "dest_app";
+    std::filesystem::create_directories(payload_src);
+    std::filesystem::create_directories(dest_dir);
+
+    {
+        std::ofstream f(dest_dir / "version.txt", std::ios::binary);
+        f << "old_0.1.2";
+    }
+    {
+        std::ofstream f(payload_src / "version.txt", std::ios::binary);
+        f << "new_0.2.0";
+    }
+    const auto probe_cmd = payload_src / "relaunch_probe.cmd";
+    {
+        std::ofstream f(probe_cmd, std::ios::binary);
+        f << "@echo RELAUNCHED_OK> \"%~dp0sentinel.txt\"\r\n";
+    }
+
+    const auto zip_path = root / "update.zip";
+    const auto mk_zip_ps = root / "make_zip.ps1";
+    {
+        std::ofstream f(mk_zip_ps, std::ios::binary);
+        f << "param([string]$Src, [string]$Zip)\n"
+          << "Add-Type -AssemblyName System.IO.Compression.FileSystem\n"
+          << "[System.IO.Compression.ZipFile]::CreateFromDirectory($Src, $Zip)\n";
+    }
+    auto runHiddenPs = [](std::wstring args) -> bool {
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, args.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                            nullptr, nullptr, &si, &pi)) {
+            return false;
+        }
+        const DWORD w = WaitForSingleObject(pi.hProcess, 15000);
+        DWORD code = 1;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return w == WAIT_OBJECT_0 && code == 0;
+    };
+
+    REQUIRE(runHiddenPs(std::format(
+        L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Src \"{}\" -Zip \"{}\"",
+        mk_zip_ps.wstring(), payload_src.wstring(), zip_path.wstring())));
+    REQUIRE(std::filesystem::exists(zip_path));
+
+    const auto swap_ps = root / "apply_portable_update.ps1";
+    {
+        std::ofstream f(swap_ps, std::ios::binary);
+        f << Updater::buildPortableUpdateScript();
+    }
+    const auto target_exe = dest_dir / "relaunch_probe.cmd";
+    // Use an already-exited dummy PID (999999) so Wait-Process returns immediately
+    REQUIRE(runHiddenPs(std::format(
+        L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{}\" "
+        L"-PidToWait 999999 -ZipPath \"{}\" -DestDir \"{}\" -ExePath \"{}\"",
+        swap_ps.wstring(), zip_path.wstring(), dest_dir.wstring(), target_exe.wstring())));
+
+    // Wait briefly for the relaunched probe to flush sentinel.txt
+    const auto sentinel = dest_dir / "sentinel.txt";
+    for (int i = 0; i < 60 && !std::filesystem::exists(sentinel); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    REQUIRE(std::filesystem::exists(sentinel));
+    {
+        std::ifstream in(dest_dir / "version.txt", std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        REQUIRE(ss.str() == "new_0.2.0");
+    }
+    REQUIRE_FALSE(std::filesystem::exists(zip_path));
+
+    std::filesystem::remove_all(root, ec);
 }
 #endif

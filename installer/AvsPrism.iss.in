@@ -63,5 +63,27 @@ Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\shell\open\comma
 
 [Run]
 Filename: "{app}\AvsPrism.exe"; Description: "{cm:LaunchProgram,AvsPrism}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AvsPrism.exe"; Flags: nowait; Check: ShouldRelaunchAfterUpdate
+
+[Code]
+function ShouldRelaunchAfterUpdate: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if not WizardSilent then
+    Exit;
+  if ExpandConstant('{param:RELAUNCH|0}') = '1' then
+  begin
+    Result := True;
+    Exit;
+  end;
+  for i := 1 to ParamCount do
+    if CompareText(ParamStr(i), '/RESTARTAPPLICATIONS') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
 
 ; Note: User settings & sessions live in %LOCALAPPDATA%\AvsPrism and are intentionally preserved across upgrades and uninstalls.
