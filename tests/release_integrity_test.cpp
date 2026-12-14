@@ -58,6 +58,10 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
     REQUIRE(iss.find("Check: ShouldRelaunchAfterUpdate") != std::string::npos);
     REQUIRE(iss.find("{param:RELAUNCH|0}") != std::string::npos);
     REQUIRE(iss.find("/RESTARTAPPLICATIONS") != std::string::npos);
+    // Ensure [Code] section contains no INI ';' comment lines (Pascal requires '//')
+    const auto code_pos = iss.find("[Code]");
+    REQUIRE(code_pos != std::string::npos);
+    REQUIRE(iss.find("\n;", code_pos) == std::string::npos);
 
     // 3. Installer LICENSE.rtf is valid, balanced RTF containing complete GPLv3 sections
     const std::string rtf = readTextFile(root / "installer/LICENSE.rtf");

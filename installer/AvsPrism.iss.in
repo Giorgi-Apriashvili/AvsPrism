@@ -86,4 +86,4 @@ begin
     end;
 end;
 
-; Note: User settings & sessions live in %LOCALAPPDATA%\AvsPrism and are intentionally preserved across upgrades and uninstalls.
+// Note: User settings & sessions live in %LOCALAPPDATA%\AvsPrism and are intentionally preserved across upgrades and uninstalls.
