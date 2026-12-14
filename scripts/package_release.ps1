@@ -69,6 +69,8 @@ try {
 
     $exePath = Join-Path $buildDir "AvsPrism.exe"
     if (-not (Test-Path $exePath)) { throw "Executable not found: $exePath" }
+    $workerPath = Join-Path $buildDir "AvsPrismWorker.exe"
+    if (-not (Test-Path $workerPath)) { throw "Worker executable not found: $workerPath" }
 
     $distRoot = if ($OutputDir) { $OutputDir } else { Join-Path $RepoRoot "dist" }
     $stagingDir = Join-Path $distRoot "portable"
@@ -76,6 +78,7 @@ try {
     New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
 
     Copy-Item $exePath -Destination $stagingDir
+    Copy-Item $workerPath -Destination $stagingDir
     Copy-Item (Join-Path $RepoRoot "LICENSE") -Destination $stagingDir
     Copy-Item (Join-Path $RepoRoot "README.md") -Destination $stagingDir
 

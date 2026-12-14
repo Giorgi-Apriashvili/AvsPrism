@@ -2,6 +2,7 @@ add_subdirectory(avs)
 add_subdirectory(engine)
 add_subdirectory(render)
 add_subdirectory(scripting)
+add_subdirectory(worker)
 
 if(AVSPRISM_ENABLE_QT)
     add_subdirectory(ui)
@@ -28,6 +29,7 @@ if(AVSPRISM_ENABLE_QT)
     endif()
 
     qt_add_executable(AvsPrism ${AVSPRISM_APP_SOURCES})
+    add_dependencies(AvsPrism AvsPrismWorker)
 
     target_include_directories(AvsPrism PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(AvsPrism

@@ -18,6 +18,9 @@ add_library(avsprism_engine STATIC
     ISessionBackend.h
     InProcessSession.h
     InProcessSession.cpp
+    OutOfProcessSession.h
+    OutOfProcessSession.cpp
+    OutOfProcessSessionOps.cpp
     PlaybackController.h
     PlaybackController.cpp
     ScriptAnalyzer.h
@@ -33,6 +36,9 @@ add_library(avsprism_engine STATIC
     UpdaterWinHttp.cpp
     WasapiAudioEngine.h
     WasapiAudioEngine.cpp
+    WorkerIpc.h
+    WorkerIpc.cpp
+    WorkerIpcTransport.cpp
 )
 
 add_library(AvsPrism::Engine ALIAS avsprism_engine)
