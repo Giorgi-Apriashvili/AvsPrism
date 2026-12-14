@@ -44,6 +44,7 @@ public:
 
     [[nodiscard]] std::expected<void, std::string> uploadPrimaryFrame(
         const avs::FrameBuffer& frame);
+    void clearPrimaryFrame();
     [[nodiscard]] std::expected<void, std::string> uploadCompareFrame(
         const avs::FrameBuffer& frame);
     void clearCompareFrame();

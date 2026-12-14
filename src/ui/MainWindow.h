@@ -8,6 +8,7 @@
 #include "engine/ThreadPool.h"
 #include "engine/WasapiAudioEngine.h"
 #include "render/D3D11Device.h"
+#include "ui/EmptyStateWidget.h"
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
 #include "ui/ToolDrawer.h"
@@ -21,12 +22,15 @@
 #include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
 
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMenu>
 #include <QProgressBar>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTabBar>
 #include <QTimer>
 #include <QToolButton>
@@ -60,6 +64,10 @@ public:
 
     [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
     [[nodiscard]] PreviewPane* previewPane() noexcept { return preview_; }
+    [[nodiscard]] EmptyStateWidget* emptyStateWidget() noexcept { return empty_state_; }
+    [[nodiscard]] bool isEmptyState() const noexcept {
+        return tabs_ == nullptr || tabs_->count() == 0;
+    }
     [[nodiscard]] ToolDrawer* toolDrawer() noexcept { return drawer_; }
     [[nodiscard]] QSplitter* workspaceSplitter() noexcept { return splitter_; }
     [[nodiscard]] TabManager* tabManager() noexcept { return tabs_; }
@@ -90,6 +98,8 @@ signals:
 protected:
     void showEvent(QShowEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -103,6 +113,8 @@ private:
     void refreshTabTitle(int index);
     void onActiveTabChanged(int index);
     void onTabCloseRequested(int index);
+    void enterEmptyState();
+    void exitEmptyState();
     void cycleTab(int delta);
     void openFileDialog();
     void saveActiveTab(bool save_as);
@@ -167,6 +179,8 @@ private:
     QToolButton* btn_palette_ = nullptr;
     QToolButton* btn_settings_ = nullptr;
 
+    QStackedWidget* workspace_stack_ = nullptr;
+    EmptyStateWidget* empty_state_ = nullptr;
     QSplitter* splitter_ = nullptr;
     EditorPane* editor_ = nullptr;
     PreviewPane* preview_ = nullptr;

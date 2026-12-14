@@ -15,8 +15,10 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QSignalBlocker>
 #include <QStatusBar>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -93,6 +95,7 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     : QMainWindow(parent), options_(options), theme_(options.initial_theme) {
     setWindowTitle(QStringLiteral("AvsPrism %1").arg(QString::fromUtf8(kVersionString.data())));
     setWindowIcon(ThemeManager::makeAppIcon());
+    setAcceptDrops(true);
     resize(1520, 940);
 
     if (options_.enable_session_persistence) {
@@ -187,9 +190,11 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
         settings_.editor.vertical_split = (splitter_->orientation() == Qt::Vertical);
         settings_.video.auto_refresh_on_edit = auto_reload_;
-        settings_.video.last_zoom_percent =
-            std::clamp(static_cast<double>(preview_->viewport()->effectiveZoom()) * 100.0, 10.0,
-                       3200.0);
+        if (!isEmptyState()) {
+            settings_.video.last_zoom_percent =
+                std::clamp(static_cast<double>(preview_->viewport()->effectiveZoom()) * 100.0, 10.0,
+                           3200.0);
+        }
         (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
         saveSessionSnapshot();
     }
@@ -262,12 +267,24 @@ void MainWindow::buildMenus() {
     edit_menu->addSeparator();
     auto* act_settings =
         edit_menu->addAction(QStringLiteral("&Settings..."), QKeySequence(Qt::CTRL | Qt::Key_Comma));
-    connect(act_find, &QAction::triggered, this, [this]() { editor_->openFindBar(false); });
-    connect(act_replace, &QAction::triggered, this, [this]() { editor_->openFindBar(true); });
-    connect(act_comment, &QAction::triggered, this, [this]() { editor_->toggleComment(); });
-    connect(act_complete, &QAction::triggered, this, [this]() { editor_->triggerCompletion(); });
-    connect(act_zin, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(1); });
-    connect(act_zout, &QAction::triggered, this, [this]() { editor_->editor()->adjustZoom(-1); });
+    connect(act_find, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->openFindBar(false);
+    });
+    connect(act_replace, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->openFindBar(true);
+    });
+    connect(act_comment, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->toggleComment();
+    });
+    connect(act_complete, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->triggerCompletion();
+    });
+    connect(act_zin, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->editor()->adjustZoom(1);
+    });
+    connect(act_zout, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->editor()->adjustZoom(-1);
+    });
     connect(act_settings, &QAction::triggered, this,
             [this]() { openSettingsDialog(SettingsPage::Video); });
 
@@ -291,18 +308,34 @@ void MainWindow::buildMenus() {
         play_menu->addAction(QStringLiteral("Next Bookmark"), QKeySequence(Qt::Key_F2));
     auto* act_bm_prev = play_menu->addAction(QStringLiteral("Previous Bookmark"),
                                              QKeySequence(Qt::SHIFT | Qt::Key_F2));
-    connect(act_play, &QAction::triggered, this, [this]() { preview_->togglePlayback(); });
+    connect(act_play, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) preview_->togglePlayback();
+    });
     connect(act_goto, &QAction::triggered, this, &MainWindow::gotoFrameDialog);
-    connect(act_bm_tog, &QAction::triggered, crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
-    connect(act_bm_next, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpNextBookmark);
-    connect(act_bm_prev, &QAction::triggered, crop_trim_, &CropTrimPanel::jumpPrevBookmark);
-    connect(act_prev, &QAction::triggered, this, [this]() { preview_->stepFrames(-1); });
-    connect(act_next, &QAction::triggered, this, [this]() { preview_->stepFrames(1); });
+    connect(act_bm_tog, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) crop_trim_->toggleBookmarkAtCurrent();
+    });
+    connect(act_bm_next, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) crop_trim_->jumpNextBookmark();
+    });
+    connect(act_bm_prev, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) crop_trim_->jumpPrevBookmark();
+    });
+    connect(act_prev, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) preview_->stepFrames(-1);
+    });
+    connect(act_next, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) preview_->stepFrames(1);
+    });
     connect(act_prev_s, &QAction::triggered, this, [this]() {
-        preview_->stepFrames(-std::max(1, static_cast<int>(preview_->playback().nominalFps())));
+        if (!isEmptyState()) {
+            preview_->stepFrames(-std::max(1, static_cast<int>(preview_->playback().nominalFps())));
+        }
     });
     connect(act_next_s, &QAction::triggered, this, [this]() {
-        preview_->stepFrames(std::max(1, static_cast<int>(preview_->playback().nominalFps())));
+        if (!isEmptyState()) {
+            preview_->stepFrames(std::max(1, static_cast<int>(preview_->playback().nominalFps())));
+        }
     });
 
     auto* view_menu = menuBar()->addMenu(QStringLiteral("&View"));
@@ -471,8 +504,11 @@ void MainWindow::buildLayout() {
     btn_settings_->setToolTip(QStringLiteral("Settings (Ctrl+,)"));
     tab_lay->addWidget(btn_settings_);
 
+    // Stacked workspace: Page 0 = Active Editor + Preview Splitter, Page 1 = Empty State
+    workspace_stack_ = new QStackedWidget(workspace);
+
     // Primary Vertical Splitter: Editor ABOVE (36%), Video Preview BELOW (64%)
-    splitter_ = new QSplitter(Qt::Vertical, workspace);
+    splitter_ = new QSplitter(Qt::Vertical, workspace_stack_);
     splitter_->setChildrenCollapsible(false);
 
     editor_ = new EditorPane(splitter_);
@@ -486,8 +522,13 @@ void MainWindow::buildLayout() {
     splitter_->setStretchFactor(1, 3);
     splitter_->setSizes({310, 560});
 
+    empty_state_ = new EmptyStateWidget(workspace_stack_);
+    workspace_stack_->addWidget(splitter_);
+    workspace_stack_->addWidget(empty_state_);
+    workspace_stack_->setCurrentWidget(splitter_);
+
     ws_lay->addWidget(tab_strip);
-    ws_lay->addWidget(splitter_, 1);
+    ws_lay->addWidget(workspace_stack_, 1);
 
     // Collapsible Right ToolDrawer + Activity Rail
     drawer_ = new ToolDrawer(central);
@@ -584,6 +625,12 @@ void MainWindow::connectSignals() {
         newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
                QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
     });
+    connect(empty_state_, &EmptyStateWidget::newScriptRequested, this, [this]() {
+        newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
+               QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
+    });
+    connect(empty_state_, &EmptyStateWidget::openScriptRequested, this,
+            &MainWindow::openFileDialog);
     connect(btn_reload_, &QToolButton::clicked, this, &MainWindow::reloadActiveTab);
     connect(btn_auto_reload_, &QToolButton::toggled, this, [this](bool on) { auto_reload_ = on; });
     connect(btn_split_, &QToolButton::clicked, this, &MainWindow::toggleSplitOrientation);
@@ -667,17 +714,20 @@ void MainWindow::connectSignals() {
                 }
             });
     connect(slider_panel_, &SliderPanel::insertSnippetRequested, this, [this](const QString& snip) {
+        if (isEmptyState()) return;
         editor_->insertTextAtCursor(snip);
         slider_panel_->syncFromScript(editor_->text(), true);
     });
     connect(scope_panel_, &ScopePanel::applyAutocropRequested, this,
             [this](const render::AutocropRect& rect) {
+                if (isEmptyState()) return;
                 crop_trim_->applyAutocropRect(rect);
                 editor_->insertTextAtCursor(QString::fromStdString(rect.formatAvsCrop()) +
                                             QLatin1Char('\n'));
             });
-    connect(crop_trim_, &CropTrimPanel::insertSnippetRequested, editor_,
-            &EditorPane::insertTextAtCursor);
+    connect(crop_trim_, &CropTrimPanel::insertSnippetRequested, this, [this](const QString& snip) {
+        if (!isEmptyState()) editor_->insertTextAtCursor(snip);
+    });
     connect(crop_trim_, &CropTrimPanel::seekRequested, preview_, &PreviewPane::jumpToFrame);
     connect(crop_trim_, &CropTrimPanel::gpuAutocropRequested, this, &MainWindow::runGpuAutocrop);
     connect(crop_trim_, &CropTrimPanel::timelineMarkersChanged, this,
@@ -825,11 +875,21 @@ void MainWindow::connectSignals() {
                     }
                 } else {
                     user_requested_reload_ = false;
-                    const QString info = QStringLiteral("Script evaluated to %1 (no video clip)")
-                                             .arg(QString::fromUtf8(outcome.display_value));
-                    preview_->viewport()->showErrorBanner(info);
-                    diagnostics_->setInfoMessage(info);
+                    active->last_frame.reset();
+                    preview_->viewport()->clearPrimaryFrame();
+                    preview_->configureClip(0, 24000, 1001);
                     inspector_->setClipInfo(std::nullopt);
+                    inspector_->setFrame(nullptr);
+                    if (active->script_text.trimmed().isEmpty()) {
+                        preview_->viewport()->clearErrorBanner();
+                        diagnostics_->setInfoMessage(QStringLiteral(
+                            "Empty script \u2014 write AviSynth+ code or open a source clip."));
+                    } else {
+                        const QString info = QStringLiteral("Script evaluated to %1 (no video clip)")
+                                                 .arg(QString::fromUtf8(outcome.display_value));
+                        preview_->viewport()->showErrorBanner(info, /*show_jump_button=*/false);
+                        diagnostics_->setInfoMessage(info);
+                    }
                 }
                 updateStatusClipInfo();
                 updateTelemetryDisplay();
@@ -935,6 +995,7 @@ void MainWindow::refreshTabTitle(int index) {
 
 void MainWindow::newTab(const QString& title, const QString& script,
                         const std::filesystem::path& path) {
+    exitEmptyState();
     const int idx = tabs_->createTab(title, script, path);
     {
         const QSignalBlocker b(tab_bar_);
@@ -993,7 +1054,9 @@ void MainWindow::onActiveTabChanged(int index) {
         inspector_->setClipInfo(tab->clip_info);
         crop_trim_->setFrameContext(ci.width, ci.height, ci.num_frames, ci.fps());
     } else {
+        preview_->configureClip(0, 24000, 1001);
         inspector_->setClipInfo(std::nullopt);
+        inspector_->setFrame(nullptr);
     }
     if (tab->last_error.has_value()) {
         const QString msg = QString::fromUtf8(tab->last_error->message);
@@ -1048,16 +1111,115 @@ void MainWindow::onActiveTabChanged(int index) {
 }
 
 void MainWindow::onTabCloseRequested(int index) {
-    if (tabs_->count() <= 1 || index < 0 || index >= tabs_->count()) {
+    if (index < 0 || index >= tabs_->count()) {
         return;
+    }
+    if (tabs_->compareIndex() == index) {
+        preview_->clearCompareFrame();
     }
     tabs_->closeTab(index);
     {
         const QSignalBlocker b(tab_bar_);
         tab_bar_->removeTab(index);
-        tab_bar_->setCurrentIndex(tabs_->activeIndex());
+        if (tabs_->count() > 0) {
+            tab_bar_->setCurrentIndex(tabs_->activeIndex());
+        }
+    }
+    if (tabs_->count() == 0) {
+        enterEmptyState();
+        return;
     }
     onActiveTabChanged(tabs_->activeIndex());
+}
+
+void MainWindow::enterEmptyState() {
+    debounce_timer_->stop();
+    if (preview_->playback().state() == engine::PlaybackState::Playing) {
+        preview_->stopPlayback();
+    }
+    audio_engine_.stop();
+    endActivity("tab_compile");
+    endActivity("tab_decode");
+
+    syncing_editor_ = true;
+    editor_->setScriptDirectory({});
+    editor_->setText(QString());
+    editor_->clearErrorSquiggle();
+    slider_panel_->syncFromScript(QString(), true);
+    syncing_editor_ = false;
+
+    preview_->viewport()->clearPrimaryFrame();
+    preview_->clearCompareFrame();
+    preview_->viewport()->clearErrorBanner();
+    preview_->setCachedRanges({});
+    preview_->configureClip(0, 24000, 1001);
+    preview_->setTelemetryText(QString());
+
+    inspector_->setClipInfo(std::nullopt);
+    inspector_->setFrame(nullptr);
+    inspector_->clearPixelProbe();
+    diagnostics_->clearDiagnostics();
+    drawer_->setPageAlertBadge(page_diagnostics_, false);
+
+    workspace_stack_->setCurrentWidget(empty_state_);
+    btn_reload_->setEnabled(false);
+    btn_split_->setEnabled(false);
+    status_pixel_->hide();
+    status_cursor_->clear();
+    status_focus_btn_->hide();
+    updateStatusClipInfo();
+    empty_state_->setFocus(Qt::OtherFocusReason);
+}
+
+void MainWindow::exitEmptyState() {
+    if (workspace_stack_->currentWidget() != splitter_) {
+        workspace_stack_->setCurrentWidget(splitter_);
+    }
+    btn_reload_->setEnabled(true);
+    btn_split_->setEnabled(true);
+    status_focus_btn_->show();
+    if (status_cursor_->text().isEmpty()) {
+        status_cursor_->setText(QStringLiteral("Ln 1, Col 1"));
+    }
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                const QString lp = url.toLocalFile().toLower();
+                if (lp.endsWith(QStringLiteral(".avs")) || lp.endsWith(QStringLiteral(".avsi"))) {
+                    event->acceptProposedAction();
+                    return;
+                }
+            }
+        }
+    }
+    QMainWindow::dragEnterEvent(event);
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        bool opened = false;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (!url.isLocalFile()) {
+                continue;
+            }
+            const QString local = url.toLocalFile();
+            const QString lower = local.toLower();
+            if (lower.endsWith(QStringLiteral(".avs")) || lower.endsWith(QStringLiteral(".avsi"))) {
+                const QByteArray u8 = local.toUtf8();
+                openScriptFile(std::filesystem::path(
+                    std::u8string(reinterpret_cast<const char8_t*>(u8.constData()), u8.size())));
+                opened = true;
+            }
+        }
+        if (opened) {
+            event->acceptProposedAction();
+            return;
+        }
+    }
+    QMainWindow::dropEvent(event);
 }
 
 void MainWindow::openFileDialog() {
@@ -1129,6 +1291,7 @@ void MainWindow::applyTheme(AppTheme theme) {
     }
     preview_->applyTheme(theme_);
     editor_->applyTheme(theme_);
+    empty_state_->applyTheme(theme_);
     drawer_->applyTheme(theme_);
     slider_panel_->applyTheme(theme_);
     refreshChromeIcons();

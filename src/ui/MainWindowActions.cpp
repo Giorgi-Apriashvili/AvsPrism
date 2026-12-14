@@ -90,6 +90,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::toggleFocusBetweenPanes() {
+    if (isEmptyState()) {
+        return;
+    }
     if (preview_->viewport()->hasPreviewFocus()) {
         editor_->focusEditor();
         updateFocusBadge(false);
@@ -259,6 +262,9 @@ void MainWindow::checkUpdatesOnStartupAsync() {
 }
 
 void MainWindow::gotoFrameDialog() {
+    if (isEmptyState()) {
+        return;
+    }
     const int max_f = std::max(0, preview_->timeline()->totalFrames() - 1);
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("Go to Frame"));
@@ -294,7 +300,11 @@ void MainWindow::openPluginManagerDialog() {
 
     connect(&dlg, &PluginManagerDialog::insertFunctionRequested, this,
             [this](const QString& fn) {
-                editor_->insertTextAtCursor(fn + QStringLiteral("()"));
+                if (isEmptyState()) {
+                    newTab(QStringLiteral("Untitled 1.avs"), fn + QStringLiteral("()\n"));
+                } else {
+                    editor_->insertTextAtCursor(fn + QStringLiteral("()"));
+                }
                 editor_->focusEditor();
             });
     connect(&dlg, &PluginManagerDialog::autoloadDirAdded, this,
@@ -805,13 +815,18 @@ void MainWindow::saveSessionSnapshot() {
 
 bool MainWindow::restoreSessionSnapshot() {
     auto loaded = engine::SessionStore::load(engine::SessionStore::defaultSessionPath());
-    if (!loaded.has_value() || loaded->tabs.empty()) {
+    if (!loaded.has_value()) {
         return false;
     }
     for (const auto& d : loaded->autoload_dirs) {
         tabs_->addAutoloadDir(d);
     }
     theme_ = loaded->dark_theme ? AppTheme::Dark : AppTheme::Light;
+    if (loaded->tabs.empty()) {
+        enterEmptyState();
+        return true;
+    }
+    exitEmptyState();
     for (const auto& st : loaded->tabs) {
         const int idx = tabs_->createTab(QString::fromUtf8(st.title),
                                          QString::fromUtf8(st.script_text), st.file_path);
@@ -857,8 +872,14 @@ void MainWindow::updateStatusAvsLabel(std::size_t plugins, std::size_t internals
 
 void MainWindow::updateStatusClipInfo() {
     auto* tab = tabs_->activeTab();
-    if (tab == nullptr || !tab->clip_info.has_value()) {
-        status_clip_->setText(QStringLiteral("No active clip"));
+    if (tab == nullptr) {
+        status_clip_->setText(QStringLiteral("  \u2022  No scripts open"));
+        return;
+    }
+    if (!tab->clip_info.has_value()) {
+        status_clip_->setText(tab->script_text.trimmed().isEmpty()
+                                  ? QStringLiteral("  \u2022  Empty script")
+                                  : QStringLiteral("  \u2022  No video clip"));
         return;
     }
     const auto& ci = *tab->clip_info;

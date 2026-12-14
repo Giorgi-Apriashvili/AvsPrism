@@ -102,6 +102,7 @@ public:
 
     void clearPrimaryFrame() {
         primary_frame_.reset();
+        renderer_.clearPrimaryFrame();
         if (attached_) {
             presentNow();
         }
@@ -456,13 +457,13 @@ VideoViewport::VideoViewport(std::shared_ptr<render::D3D11Device> device, QWidge
     error_label_->setStyleSheet(QStringLiteral("color: #FFF5F5; font-weight: 500;"));
     err_lay->addWidget(error_label_, 1);
 
-    auto* jump_btn = new QToolButton(error_strip_);
-    jump_btn->setProperty("compact", true);
-    jump_btn->setText(QStringLiteral("Go to Error"));
-    jump_btn->setStyleSheet(QStringLiteral(
+    error_jump_btn_ = new QToolButton(error_strip_);
+    error_jump_btn_->setProperty("compact", true);
+    error_jump_btn_->setText(QStringLiteral("Go to Error"));
+    error_jump_btn_->setStyleSheet(QStringLiteral(
         "background: rgba(255,255,255,0.16); color: #FFFFFF; border: 1px solid rgba(255,255,255,0.3);"));
-    connect(jump_btn, &QToolButton::clicked, this, &VideoViewport::errorBannerClicked);
-    err_lay->addWidget(jump_btn);
+    connect(error_jump_btn_, &QToolButton::clicked, this, &VideoViewport::errorBannerClicked);
+    err_lay->addWidget(error_jump_btn_);
 
     error_strip_->hide();
     layout->addWidget(error_strip_);
@@ -520,8 +521,11 @@ void VideoViewport::zoomByFactor(double factor) {
     canvas_->zoomByFactor(factor);
 }
 
-void VideoViewport::showErrorBanner(const QString& message) {
+void VideoViewport::showErrorBanner(const QString& message, bool show_jump_button) {
     error_label_->setText(message);
+    if (error_jump_btn_ != nullptr) {
+        error_jump_btn_->setVisible(show_jump_button);
+    }
     error_strip_->show();
 }
 

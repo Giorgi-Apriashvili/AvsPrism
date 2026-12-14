@@ -8,6 +8,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPointF>
+#include <QToolButton>
 #include <QWidget>
 
 #include <cstdint>
@@ -56,10 +57,13 @@ public:
     void setFitToWindow();
     void setZoomPercent(double percent);
     void zoomByFactor(double factor);
-    void showErrorBanner(const QString& message);
+    void showErrorBanner(const QString& message, bool show_jump_button = true);
     void clearErrorBanner();
     [[nodiscard]] bool isErrorBannerVisible() const noexcept {
         return error_strip_ != nullptr && error_strip_->isVisible();
+    }
+    [[nodiscard]] bool isErrorJumpButtonVisible() const noexcept {
+        return error_jump_btn_ != nullptr && error_jump_btn_->isVisible();
     }
 
     void focusPreview();
@@ -88,6 +92,7 @@ private:
     QWidget* focus_bar_ = nullptr;
     QFrame* error_strip_ = nullptr;
     QLabel* error_label_ = nullptr;
+    QToolButton* error_jump_btn_ = nullptr;
     NativeD3DCanvas* canvas_ = nullptr;
     AppTheme theme_ = AppTheme::Dark;
     bool focused_ = false;

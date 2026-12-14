@@ -227,6 +227,10 @@ std::expected<void, std::string> D3D11VideoRenderer::uploadCompareFrame(
     return uploadFrameToGpuSlot(*device_, frame, state_.colorimetry, hdr_swapchain_active_, slot_b_);
 }
 
+void D3D11VideoRenderer::clearPrimaryFrame() {
+    slot_a_.valid = false;
+}
+
 void D3D11VideoRenderer::clearCompareFrame() {
     slot_b_.valid = false;
 }

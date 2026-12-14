@@ -1,4 +1,6 @@
 add_library(avsprism_ui STATIC
+    EmptyStateWidget.h
+    EmptyStateWidget.cpp
     MainWindow.h
     MainWindow.cpp
     MainWindowActions.cpp
