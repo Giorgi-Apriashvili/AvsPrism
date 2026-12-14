@@ -16,6 +16,25 @@
 
 namespace avsprism::render {
 
+enum class CropEdge : std::uint8_t {
+    None = 0,
+    Left = 1,
+    Top = 2,
+    Right = 3,
+    Bottom = 4,
+};
+
+struct CropOverlayState {
+    bool enabled = false;
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    CropEdge highlight_edge = CropEdge::None;
+
+    bool operator==(const CropOverlayState&) const noexcept = default;
+};
+
 struct ViewportState {
     bool fit_to_window = true;
     float zoom = 1.0f;
@@ -28,6 +47,7 @@ struct ViewportState {
     bool flip_horizontal = false;
     bool flip_vertical = false;
     ColorimetryOverrides colorimetry;
+    CropOverlayState crop_overlay;
 };
 
 class D3D11VideoRenderer final {
@@ -60,6 +80,8 @@ public:
         int width, int height);
 
     [[nodiscard]] std::optional<std::pair<int, int>> screenToImagePixel(
+        double sx, double sy, int viewport_w, int viewport_h) const noexcept;
+    [[nodiscard]] std::optional<std::pair<double, double>> screenToImageCoordClamped(
         double sx, double sy, int viewport_w, int viewport_h) const noexcept;
 
     [[nodiscard]] ID3D11ShaderResourceView* primaryPlaneSrv(int plane_index) const noexcept;

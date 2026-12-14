@@ -153,3 +153,76 @@ TEST_CASE("D3D11 Split-Wipe, Difference Heatmap, and coordinate mapping work on 
     REQUIRE(bg_px[2] < 40);
     REQUIRE(!renderer.screenToImagePixel(32.0, 16.0, 64, 32).has_value());
 }
+
+TEST_CASE("D3D11 crop overlay tints black bars, keeps center untouched, and highlights active edge",
+          "[render][d3d11][gpu][crop]") {
+    auto dev = D3D11Device::create(/*prefer_warp=*/true);
+    REQUIRE(dev.has_value());
+    D3D11VideoRenderer renderer(*dev);
+    REQUIRE(renderer.initializePipeline().has_value());
+
+    auto lib = AvsLibrary::load();
+    REQUIRE(lib.has_value());
+    auto env = AvsEnvironment::create(*lib);
+    REQUIRE(env.has_value());
+
+    // 128x96 RGB32 frame: black outer frame with green center
+    auto clip = (*env)->evalClip(
+        "BlankClip(length=1, width=88, height=56, pixel_type=\"RGB32\", color=$20B040)"
+        ".AddBorders(20, 16, 20, 24, color=$000000)");
+    REQUIRE(clip.has_value());
+    auto fb = (*clip)->getFrame(0);
+    REQUIRE(fb.has_value());
+    REQUIRE(renderer.uploadPrimaryFrame(**fb).has_value());
+
+    ViewportState st;
+    st.fit_to_window = true;
+    st.show_pixel_grid = false;
+    st.crop_overlay = CropOverlayState{
+        .enabled = true,
+        .left = 20,
+        .top = 16,
+        .right = 20,
+        .bottom = 24,
+        .highlight_edge = CropEdge::Top,
+    };
+    renderer.setViewportState(st);
+
+    auto rgba = renderer.renderOffscreenRgba8(128, 96);
+    REQUIRE(rgba.has_value());
+
+    // Cropped top black bar (y=4) must be inverted/tinted to bright cool icy-blue (NOT black!)
+    const auto top_bar = sampleRgba(*rgba, 128, 64, 4);
+    CHECK(top_bar[0] > 180);
+    CHECK(top_bar[1] > 210);
+    CHECK(top_bar[2] > 235);
+
+    // Active uncropped center (64, 44) must remain original green ($20B040)
+    const auto center = sampleRgba(*rgba, 128, 64, 44);
+    CHECK(std::abs(center[0] - 0x20) <= 3);
+    CHECK(std::abs(center[1] - 0xB0) <= 3);
+    CHECK(std::abs(center[2] - 0x40) <= 3);
+
+    // Highlighted top border line (y=16) must render warm gold
+    const auto top_line = sampleRgba(*rgba, 128, 64, 16);
+    CHECK(top_line[0] > 230);
+    CHECK(top_line[1] > 170);
+    CHECK(top_line[2] < 80);
+
+    // Non-highlighted bottom border line (y=72) must render AvsPrism accent cyan
+    const auto bot_line = sampleRgba(*rgba, 128, 64, 72);
+    CHECK(bot_line[0] < 90);
+    CHECK(bot_line[1] > 175);
+    CHECK(bot_line[2] > 230);
+
+    // Clamped coordinate mapping clamps pointer coordinates beyond image edges
+    const auto outside_tl = renderer.screenToImageCoordClamped(-50.0, -30.0, 128, 96);
+    REQUIRE(outside_tl.has_value());
+    CHECK(outside_tl->first == 0.0);
+    CHECK(outside_tl->second == 0.0);
+
+    const auto outside_br = renderer.screenToImageCoordClamped(500.0, 500.0, 128, 96);
+    REQUIRE(outside_br.has_value());
+    CHECK(outside_br->first == 128.0);
+    CHECK(outside_br->second == 96.0);
+}

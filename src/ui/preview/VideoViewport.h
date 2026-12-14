@@ -57,6 +57,11 @@ public:
     void setFitToWindow();
     void setZoomPercent(double percent);
     void zoomByFactor(double factor);
+    void setCropInteractive(bool enabled);
+    [[nodiscard]] bool isCropInteractive() const noexcept;
+    void setCropOverlay(const render::CropOverlayState& overlay);
+    [[nodiscard]] render::CropOverlayState cropOverlay() const noexcept;
+    [[nodiscard]] QWidget* canvasWidget() noexcept;
     void showErrorBanner(const QString& message, bool show_jump_button = true,
                          const QString& button_text = QStringLiteral("Go to Error"));
     void clearErrorBanner();
@@ -87,6 +92,7 @@ signals:
     void previewClicked();
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
+    void cropMarginsChanged(int left, int top, int right, int bottom);
 
 private:
     class NativeD3DCanvas;

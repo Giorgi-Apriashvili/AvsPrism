@@ -30,7 +30,8 @@ cbuffer FrameParamsA : register(b0) {
     float4 a_hdr_params;     // x: transfer, y: tonemap, z: hdr_peak, w: sdr_target
     float4 a_view_params;    // x: channel_view, y: output_hdr10, z: compare_mode, w: split_pos
     float4 a_viewport_uv;    // x: scale_x, y: scale_y, z: bias_x, w: bias_y
-    float4 a_extra_params;   // x: zoom_factor, y: diff_gain, z: show_grid, w: viewport_width
+    float4 a_extra_params;   // x: zoom_factor, y: diff_gain, z: bitmask flags, w: viewport_width
+    float4 a_crop_rect;      // x: left_px, y: top_px, z: right_edge_px, w: bottom_edge_px
 };
 
 cbuffer FrameParamsB : register(b1) {
@@ -44,6 +45,7 @@ cbuffer FrameParamsB : register(b1) {
     float4 b_view_params;
     float4 b_viewport_uv;
     float4 b_extra_params;
+    float4 b_crop_rect;
 };
 
 Texture2D texA0 : register(t0);
@@ -320,6 +322,49 @@ float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Targe
         float thresh = 1.0 / a_extra_params.x;
         if (f.x < thresh || f.y < thresh) {
             final_col.rgb = lerp(final_col.rgb, float3(0.45, 0.45, 0.50), 0.35);
+        }
+    }
+
+    // Interactive Crop Editor overlay (AvsPmod-style cool inverted tint + crisp edge guide lines)
+    bool crop_enabled = (extra_flags & 16) != 0;
+    if (crop_enabled) {
+        float2 px = img_uv * a_frame_info.xy;
+        bool out_l = (px.x < a_crop_rect.x);
+        bool out_t = (px.y < a_crop_rect.y);
+        bool out_r = (px.x >= a_crop_rect.z);
+        bool out_b = (px.y >= a_crop_rect.w);
+        if (out_l || out_t || out_r || out_b) {
+            if (a_view_params.y > 0.5) {
+                // Keep HDR10 PQ swapchain overlay comfortable (~SDR paper white)
+                float3 inv_hdr = saturate(0.56 - final_col.rgb * 0.52);
+                final_col.rgb = lerp(inv_hdr, float3(0.35, 0.46, 0.55), 0.34);
+            } else {
+                float3 inv = 1.0 - final_col.rgb;
+                final_col.rgb = lerp(inv, float3(0.62, 0.80, 0.96), 0.32);
+            }
+        }
+
+        int active_edge = (extra_flags >> 5) & 7;
+        float line_w = max(1.5 / max(a_extra_params.x, 0.05), 0.65);
+        bool in_y_span = (px.y >= a_crop_rect.y - line_w && px.y <= a_crop_rect.w + line_w);
+        bool in_x_span = (px.x >= a_crop_rect.x - line_w && px.x <= a_crop_rect.z + line_w);
+
+        bool on_l = ((a_crop_rect.x > 0.5) || active_edge == 1) &&
+                    abs(px.x - a_crop_rect.x) <= line_w && in_y_span;
+        bool on_t = ((a_crop_rect.y > 0.5) || active_edge == 2) &&
+                    abs(px.y - a_crop_rect.y) <= line_w && in_x_span;
+        bool on_r = ((a_crop_rect.z < a_frame_info.x - 0.5) || active_edge == 3) &&
+                    abs(px.x - a_crop_rect.z) <= line_w && in_y_span;
+        bool on_b = ((a_crop_rect.w < a_frame_info.y - 0.5) || active_edge == 4) &&
+                    abs(px.y - a_crop_rect.w) <= line_w && in_x_span;
+
+        bool hit_active = (active_edge == 1 && on_l) || (active_edge == 2 && on_t) ||
+                          (active_edge == 3 && on_r) || (active_edge == 4 && on_b);
+        float hdr_scale = (a_view_params.y > 0.5) ? 0.58 : 1.0;
+        if (hit_active) {
+            final_col.rgb = float3(1.0, 0.78, 0.22) * hdr_scale;
+        } else if (on_l || on_t || on_r || on_b) {
+            final_col.rgb = float3(0.24, 0.78, 1.0) * hdr_scale;
         }
     }
 

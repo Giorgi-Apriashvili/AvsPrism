@@ -204,6 +204,32 @@ public:
 
     void setWheelFunction(engine::WheelFunction fn) noexcept { wheel_fn_ = fn; }
 
+    void setCropInteractive(bool enabled) {
+        crop_interactive_ = enabled;
+        dragging_crop_edge_ = render::CropEdge::None;
+        auto st = renderer_.viewportState();
+        st.crop_overlay.enabled = enabled;
+        if (!enabled) {
+            st.crop_overlay.highlight_edge = render::CropEdge::None;
+            setCursor(Qt::ArrowCursor);
+        }
+        renderer_.setViewportState(st);
+        presentNow();
+    }
+
+    [[nodiscard]] bool isCropInteractive() const noexcept { return crop_interactive_; }
+
+    void setCropOverlay(const render::CropOverlayState& overlay) {
+        auto st = renderer_.viewportState();
+        st.crop_overlay = overlay;
+        renderer_.setViewportState(st);
+        presentNow();
+    }
+
+    [[nodiscard]] render::CropOverlayState cropOverlay() const noexcept {
+        return renderer_.viewportState().crop_overlay;
+    }
+
     void zoomByFactor(double factor) {
         auto st = renderer_.viewportState();
         const float cur_zoom = effectiveZoom();
@@ -283,10 +309,25 @@ protected:
 
     void mousePressEvent(QMouseEvent* event) override {
         focusNative();
+        const auto& st = renderer_.viewportState();
+        if (crop_interactive_ && event->button() == Qt::LeftButton && primary_frame_) {
+            const double dpr = devicePixelRatioF();
+            const auto sz = physicalSize();
+            if (const auto coord = renderer_.screenToImageCoordClamped(
+                    event->position().x() * dpr, event->position().y() * dpr, sz.width(),
+                    sz.height());
+                coord.has_value()) {
+                dragging_crop_edge_ = pickClosestCropEdge(coord->first, coord->second);
+                const bool snap_even = (event->modifiers() & Qt::ShiftModifier) != 0;
+                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even);
+                setCursor(cursorForCropEdge(dragging_crop_edge_));
+                event->accept();
+                return;
+            }
+        }
         if (event->button() == Qt::LeftButton) {
             emit owner_->previewClicked();
         }
-        const auto& st = renderer_.viewportState();
         if (event->button() == Qt::LeftButton &&
             st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
             const double split_x = static_cast<double>(st.split_pos) * width();
@@ -296,7 +337,8 @@ protected:
                 return;
             }
         }
-        if ((event->button() == Qt::MiddleButton || event->button() == Qt::LeftButton) &&
+        if ((event->button() == Qt::MiddleButton ||
+             (!crop_interactive_ && event->button() == Qt::LeftButton)) &&
             canPan()) {
             panning_ = true;
             last_drag_pos_ = event->position();
@@ -306,6 +348,19 @@ protected:
     }
 
     void mouseMoveEvent(QMouseEvent* event) override {
+        if (crop_interactive_ && dragging_crop_edge_ != render::CropEdge::None && primary_frame_) {
+            const double dpr = devicePixelRatioF();
+            const auto sz = physicalSize();
+            if (const auto coord = renderer_.screenToImageCoordClamped(
+                    event->position().x() * dpr, event->position().y() * dpr, sz.width(),
+                    sz.height());
+                coord.has_value()) {
+                const bool snap_even = (event->modifiers() & Qt::ShiftModifier) != 0;
+                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even);
+            }
+            return;
+        }
+
         if (dragging_split_) {
             auto st = renderer_.viewportState();
             st.split_pos = std::clamp(
@@ -340,7 +395,23 @@ protected:
         }
 
         const auto& st = renderer_.viewportState();
-        if (st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
+        if (crop_interactive_ && primary_frame_) {
+            const double dpr = devicePixelRatioF();
+            const auto sz = physicalSize();
+            if (const auto coord = renderer_.screenToImageCoordClamped(
+                    event->position().x() * dpr, event->position().y() * dpr, sz.width(),
+                    sz.height());
+                coord.has_value()) {
+                const auto edge = pickClosestCropEdge(coord->first, coord->second);
+                setCursor(cursorForCropEdge(edge));
+                if (st.crop_overlay.highlight_edge != edge) {
+                    auto next = st;
+                    next.crop_overlay.highlight_edge = edge;
+                    renderer_.setViewportState(next);
+                    presentNow();
+                }
+            }
+        } else if (st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
             const double split_x = static_cast<double>(st.split_pos) * width();
             setCursor(std::abs(event->position().x() - split_x) <= 8.0 ? Qt::SplitHCursor
                                                                        : Qt::ArrowCursor);
@@ -365,10 +436,16 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override {
         panning_ = false;
         dragging_split_ = false;
-        setCursor(Qt::ArrowCursor);
+        dragging_crop_edge_ = render::CropEdge::None;
+        if (!crop_interactive_) {
+            setCursor(Qt::ArrowCursor);
+        }
     }
 
     void mouseDoubleClickEvent(QMouseEvent*) override {
+        if (crop_interactive_) {
+            return;
+        }
         auto st = renderer_.viewportState();
         if (st.fit_to_window) {
             st.fit_to_window = false;
@@ -388,7 +465,17 @@ protected:
         }
     }
 
-    void leaveEvent(QEvent*) override { emit owner_->pixelHoverLeft(); }
+    void leaveEvent(QEvent*) override {
+        emit owner_->pixelHoverLeft();
+        if (crop_interactive_ && dragging_crop_edge_ == render::CropEdge::None) {
+            auto st = renderer_.viewportState();
+            if (st.crop_overlay.highlight_edge != render::CropEdge::None) {
+                st.crop_overlay.highlight_edge = render::CropEdge::None;
+                renderer_.setViewportState(st);
+                presentNow();
+            }
+        }
+    }
 
     void contextMenuEvent(QContextMenuEvent* event) override {
         focusNative();
@@ -397,6 +484,89 @@ protected:
     }
 
 private:
+    static Qt::CursorShape cursorForCropEdge(render::CropEdge edge) noexcept {
+        if (edge == render::CropEdge::Left || edge == render::CropEdge::Right) {
+            return Qt::SizeHorCursor;
+        }
+        if (edge == render::CropEdge::Top || edge == render::CropEdge::Bottom) {
+            return Qt::SizeVerCursor;
+        }
+        return Qt::ArrowCursor;
+    }
+
+    [[nodiscard]] render::CropEdge pickClosestCropEdge(double img_x, double img_y) const noexcept {
+        if (!primary_frame_ || primary_frame_->width <= 0 || primary_frame_->height <= 0) {
+            return render::CropEdge::None;
+        }
+        const auto& ov = renderer_.viewportState().crop_overlay;
+        const double w = static_cast<double>(primary_frame_->width);
+        const double h = static_cast<double>(primary_frame_->height);
+        const double dl = std::abs(img_x - static_cast<double>(ov.left));
+        const double dt = std::abs(img_y - static_cast<double>(ov.top));
+        const double dr = std::abs(img_x - (w - static_cast<double>(ov.right)));
+        const double db = std::abs(img_y - (h - static_cast<double>(ov.bottom)));
+
+        render::CropEdge best = render::CropEdge::Top;
+        double best_d = dt;
+        if (db < best_d) {
+            best = render::CropEdge::Bottom;
+            best_d = db;
+        }
+        if (dl < best_d) {
+            best = render::CropEdge::Left;
+            best_d = dl;
+        }
+        if (dr < best_d) {
+            best = render::CropEdge::Right;
+        }
+        return best;
+    }
+
+    void applyCropEdgeCoord(render::CropEdge edge, double img_x, double img_y, bool snap_even) {
+        if (!primary_frame_ || primary_frame_->width <= 0 || primary_frame_->height <= 0) {
+            return;
+        }
+        auto st = renderer_.viewportState();
+        const int w = primary_frame_->width;
+        const int h = primary_frame_->height;
+        auto snap = [snap_even](int v, int max_v) {
+            int c = std::clamp(v, 0, std::max(0, max_v));
+            if (snap_even) {
+                c = std::clamp(((c + 1) / 2) * 2, 0, std::max(0, max_v));
+            }
+            return c;
+        };
+
+        switch (edge) {
+            case render::CropEdge::Left:
+                st.crop_overlay.left =
+                    snap(static_cast<int>(std::lround(img_x)), w - 1 - st.crop_overlay.right);
+                break;
+            case render::CropEdge::Top:
+                st.crop_overlay.top =
+                    snap(static_cast<int>(std::lround(img_y)), h - 1 - st.crop_overlay.bottom);
+                break;
+            case render::CropEdge::Right:
+                st.crop_overlay.right =
+                    snap(static_cast<int>(std::lround(static_cast<double>(w) - img_x)),
+                         w - 1 - st.crop_overlay.left);
+                break;
+            case render::CropEdge::Bottom:
+                st.crop_overlay.bottom =
+                    snap(static_cast<int>(std::lround(static_cast<double>(h) - img_y)),
+                         h - 1 - st.crop_overlay.top);
+                break;
+            case render::CropEdge::None:
+                return;
+        }
+        st.crop_overlay.enabled = true;
+        st.crop_overlay.highlight_edge = edge;
+        renderer_.setViewportState(st);
+        presentNow();
+        emit owner_->cropMarginsChanged(st.crop_overlay.left, st.crop_overlay.top,
+                                        st.crop_overlay.right, st.crop_overlay.bottom);
+    }
+
     QSize physicalSize() const noexcept {
         const double dpr = devicePixelRatioF();
         return QSize(std::max(1, static_cast<int>(std::lround(width() * dpr))),
@@ -430,6 +600,8 @@ private:
     bool attached_ = false;
     bool panning_ = false;
     bool dragging_split_ = false;
+    bool crop_interactive_ = false;
+    render::CropEdge dragging_crop_edge_ = render::CropEdge::None;
     engine::WheelFunction wheel_fn_ = engine::WheelFunction::Zoom;
     QPointF last_drag_pos_;
 };
@@ -519,6 +691,26 @@ void VideoViewport::setZoomPercent(double percent) {
 
 void VideoViewport::zoomByFactor(double factor) {
     canvas_->zoomByFactor(factor);
+}
+
+void VideoViewport::setCropInteractive(bool enabled) {
+    canvas_->setCropInteractive(enabled);
+}
+
+bool VideoViewport::isCropInteractive() const noexcept {
+    return canvas_->isCropInteractive();
+}
+
+void VideoViewport::setCropOverlay(const render::CropOverlayState& overlay) {
+    canvas_->setCropOverlay(overlay);
+}
+
+render::CropOverlayState VideoViewport::cropOverlay() const noexcept {
+    return canvas_->cropOverlay();
+}
+
+QWidget* VideoViewport::canvasWidget() noexcept {
+    return canvas_;
 }
 
 void VideoViewport::showErrorBanner(const QString& message, bool show_jump_button,

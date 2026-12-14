@@ -285,12 +285,32 @@ void D3D11VideoRenderer::drawIntoTarget(ID3D11RenderTargetView* rtv, int target_
     pa.view_params[0] = static_cast<float>(state_.colorimetry.channel_view);
     pa.view_params[2] = static_cast<float>(cmp);
     pa.view_params[3] = std::clamp(state_.split_pos, 0.0f, 1.0f);
+    const int crop_edge_bits =
+        state_.crop_overlay.enabled
+            ? ((static_cast<int>(state_.crop_overlay.highlight_edge) & 7) << 5)
+            : 0;
     const int extra_flags = (state_.show_pixel_grid ? 1 : 0) |
                             (state_.colorimetry.show_alpha_checkerboard ? 2 : 0) |
                             (state_.flip_horizontal ? 4 : 0) |
-                            (state_.flip_vertical ? 8 : 0);
+                            (state_.flip_vertical ? 8 : 0) |
+                            (state_.crop_overlay.enabled ? 16 : 0) |
+                            crop_edge_bits;
     pa.extra_params = {zoom, state_.diff_gain, static_cast<float>(extra_flags),
                        static_cast<float>(target_w)};
+    if (state_.crop_overlay.enabled) {
+        const int cl = std::clamp(state_.crop_overlay.left, 0, std::max(0, slot_a_.width - 1));
+        const int cr =
+            std::clamp(state_.crop_overlay.right, 0, std::max(0, slot_a_.width - 1 - cl));
+        const int ct = std::clamp(state_.crop_overlay.top, 0, std::max(0, slot_a_.height - 1));
+        const int cb =
+            std::clamp(state_.crop_overlay.bottom, 0, std::max(0, slot_a_.height - 1 - ct));
+        pa.crop_rect = {static_cast<float>(cl), static_cast<float>(ct),
+                        static_cast<float>(slot_a_.width - cr),
+                        static_cast<float>(slot_a_.height - cb)};
+    } else {
+        pa.crop_rect = {0.0f, 0.0f, static_cast<float>(slot_a_.width),
+                        static_cast<float>(slot_a_.height)};
+    }
 
     D3D11_MAPPED_SUBRESOURCE ma{};
     if (SUCCEEDED(ctx->Map(cb_a_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &ma))) {
@@ -441,6 +461,32 @@ std::optional<std::pair<int, int>> D3D11VideoRenderer::screenToImagePixel(
     const int py = std::clamp(static_cast<int>(std::floor(img_v * slot_a_.height)), 0,
                               slot_a_.height - 1);
     return std::make_pair(px, py);
+}
+
+std::optional<std::pair<double, double>> D3D11VideoRenderer::screenToImageCoordClamped(
+    double sx, double sy, int viewport_w, int viewport_h) const noexcept {
+    if (!slot_a_.valid || viewport_w <= 0 || viewport_h <= 0) {
+        return std::nullopt;
+    }
+    double u = sx / static_cast<double>(viewport_w);
+    const double v = sy / static_cast<double>(viewport_h);
+    if (state_.compare_mode == CompareMode::SideBySide && slot_b_.valid) {
+        u = (u >= 0.5) ? (u - 0.5) * 2.0 : u * 2.0;
+    }
+    std::array<float, 4> uv_xform{};
+    float zoom = 1.0f;
+    computeViewportUv(viewport_w, viewport_h, uv_xform, zoom);
+
+    double img_u = std::clamp(u * uv_xform[0] + uv_xform[2], 0.0, 1.0);
+    double img_v = std::clamp(v * uv_xform[1] + uv_xform[3], 0.0, 1.0);
+    if (state_.flip_horizontal) {
+        img_u = 1.0 - img_u;
+    }
+    if (state_.flip_vertical) {
+        img_v = 1.0 - img_v;
+    }
+    return std::make_pair(img_u * static_cast<double>(slot_a_.width),
+                          img_v * static_cast<double>(slot_a_.height));
 }
 
 ID3D11ShaderResourceView* D3D11VideoRenderer::primaryPlaneSrv(int plane_index) const noexcept {
