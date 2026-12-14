@@ -1,15 +1,23 @@
 #pragma once
 
 #include "engine/AppSettings.h"
+#include "engine/Updater.h"
 #include "ui/ThemeManager.h"
 
 #include <QDialog>
 
+#include <optional>
+#include <stop_token>
+#include <thread>
+
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QLabel;
 class QLineEdit;
 class QListWidget;
+class QProgressBar;
+class QPushButton;
 class QSpinBox;
 class QStackedWidget;
 
@@ -21,6 +29,7 @@ enum class SettingsPage : int {
     Autocomplete,
     Sliders,
     Paths,
+    Updates,
 };
 
 class SettingsDialog final : public QDialog {
@@ -33,9 +42,11 @@ public:
 
     [[nodiscard]] engine::AppSettings currentSettings() const;
     void selectPage(SettingsPage page);
+    void startUpdateCheck();
 
 signals:
     void settingsApplied(const avsprism::engine::AppSettings& settings);
+    void restartForUpdateRequested();
 
 private:
     QWidget* buildVideoPage();
@@ -43,8 +54,11 @@ private:
     QWidget* buildAutocompletePage();
     QWidget* buildSlidersPage();
     QWidget* buildPathsPage();
+    QWidget* buildUpdatesPage();
     void populateFromSettings(const engine::AppSettings& s);
     void resetToDefaults();
+    void startUpdateDownload();
+    void cancelUpdateWorker();
 
     AppTheme theme_ = AppTheme::Dark;
     engine::AppSettings base_settings_;
@@ -103,6 +117,19 @@ private:
     QLineEdit* path_quick_save_ = nullptr;
     QCheckBox* path_restore_session_ = nullptr;
     QSpinBox* path_autosave_sec_ = nullptr;
+
+    // Updates & About
+    QCheckBox* upd_auto_check_ = nullptr;
+    QLabel* upd_status_label_ = nullptr;
+    QProgressBar* upd_progress_ = nullptr;
+    QPushButton* upd_check_btn_ = nullptr;
+    QPushButton* upd_install_btn_ = nullptr;
+    QPushButton* upd_notes_btn_ = nullptr;
+
+    engine::InstallMode install_mode_ = engine::InstallMode::Portable;
+    std::optional<engine::ReleaseInfo> latest_release_;
+    std::stop_source update_stop_;
+    std::jthread update_worker_;
 };
 
 }  // namespace avsprism::ui

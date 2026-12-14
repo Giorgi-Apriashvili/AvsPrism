@@ -40,6 +40,7 @@ add_library(avsprism_ui STATIC
     panels/SettingsDialog.h
     panels/SettingsDialog.cpp
     panels/SettingsPages.cpp
+    panels/SettingsUpdaterPage.cpp
     panels/SliderPanel.h
     panels/SliderPanel.cpp
     preview/PreviewPane.h

@@ -35,6 +35,9 @@ constexpr std::string_view kIconSliders =
     "<line x1='4' y1='17' x2='20' y2='17'/><circle cx='15' cy='17' r='2'/>";
 constexpr std::string_view kIconPaths =
     "<path d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/>";
+constexpr std::string_view kIconUpdates =
+    "<path d='M12 3v12'/><polyline points='7 10 12 15 17 10'/>"
+    "<path d='M4 19h16'/>";
 
 QWidget* wrapScrollPage(QWidget* parent, QVBoxLayout*& out_layout) {
     auto* scroll = new QScrollArea(parent);
@@ -104,6 +107,7 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     addNav(QStringLiteral("Autocomplete"), kIconAuto);
     addNav(QStringLiteral("User Sliders"), kIconSliders);
     addNav(QStringLiteral("Paths & Session"), kIconPaths);
+    addNav(QStringLiteral("Updates & About"), kIconUpdates);
     body->addWidget(nav_list_);
 
     auto* vsep = new QFrame(this);
@@ -117,6 +121,7 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     stack_->addWidget(buildAutocompletePage());
     stack_->addWidget(buildSlidersPage());
     stack_->addWidget(buildPathsPage());
+    stack_->addWidget(buildUpdatesPage());
     body->addWidget(stack_, 1);
     root->addLayout(body, 1);
 
@@ -157,7 +162,9 @@ SettingsDialog::SettingsDialog(const engine::AppSettings& initial, AppTheme them
     applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
 }
 
-SettingsDialog::~SettingsDialog() = default;
+SettingsDialog::~SettingsDialog() {
+    cancelUpdateWorker();
+}
 
 void SettingsDialog::selectPage(SettingsPage page) {
     const int idx = std::clamp(static_cast<int>(page), 0, stack_->count() - 1);
@@ -377,6 +384,7 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     }
     path_restore_session_->setChecked(s.paths.restore_session_on_startup);
     path_autosave_sec_->setValue(s.paths.autosave_interval_sec);
+    upd_auto_check_->setChecked(s.updates.auto_check_on_startup);
 }
 
 engine::AppSettings SettingsDialog::currentSettings() const {
@@ -434,6 +442,7 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     }
     s.paths.restore_session_on_startup = path_restore_session_->isChecked();
     s.paths.autosave_interval_sec = path_autosave_sec_->value();
+    s.updates.auto_check_on_startup = upd_auto_check_->isChecked();
     return s;
 }
 
