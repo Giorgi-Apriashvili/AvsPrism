@@ -30,6 +30,7 @@ add_library(avsprism_engine STATIC
     ThreadPool.cpp
     Updater.h
     Updater.cpp
+    UpdaterWinHttp.cpp
     WasapiAudioEngine.h
     WasapiAudioEngine.cpp
 )
@@ -48,5 +49,6 @@ target_link_libraries(avsprism_engine
     PRIVATE
         $<$<PLATFORM_ID:Windows>:ole32>
         $<$<PLATFORM_ID:Windows>:avrt>
+        $<$<PLATFORM_ID:Windows>:winhttp>
         $<$<PLATFORM_ID:Windows>:bcrypt>
 )

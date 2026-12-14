@@ -77,6 +77,14 @@ public:
         const std::filesystem::path& file_path);
     [[nodiscard]] static InstallMode detectInstallMode();
     [[nodiscard]] static std::string effectiveApiUrl();
+
+    [[nodiscard]] static std::expected<ReleaseInfo, std::string> fetchLatestRelease(
+        std::string_view api_url = {}, std::stop_token stop = {});
+    [[nodiscard]] static std::expected<VerifiedUpdate, std::string> downloadAndVerify(
+        const ReleaseInfo& release, InstallMode mode, const DownloadProgressFn& on_progress = {},
+        std::stop_token stop = {});
+    [[nodiscard]] static std::expected<void, std::string> launchVerifiedUpdate(
+        const VerifiedUpdate& update);
 };
 
 }  // namespace avsprism::engine
