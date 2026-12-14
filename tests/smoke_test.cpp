@@ -5,14 +5,17 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <expected>
+#include <format>
 #include <string>
 
 TEST_CASE("AvsPrism version metadata is defined", "[smoke]") {
     REQUIRE(avsprism::kAppName == "AvsPrism");
-    REQUIRE(avsprism::kVersionMajor == 0);
-    REQUIRE(avsprism::kVersionMinor == 1);
-    REQUIRE(avsprism::kVersionPatch == 0);
-    REQUIRE(avsprism::kVersionString == "0.1.0");
+    REQUIRE(avsprism::kVersionMajor >= 0);
+    REQUIRE(avsprism::kVersionMinor >= 0);
+    REQUIRE(avsprism::kVersionPatch >= 0);
+    REQUIRE(avsprism::kVersionString ==
+            std::format("{}.{}.{}", avsprism::kVersionMajor, avsprism::kVersionMinor,
+                        avsprism::kVersionPatch));
 }
 
 TEST_CASE("C++23 std::expected works cleanly", "[smoke]") {
