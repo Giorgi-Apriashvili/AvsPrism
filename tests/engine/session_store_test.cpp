@@ -44,5 +44,17 @@ TEST_CASE("SessionStore atomically saves and recovers multi-tab unsaved scripts 
     REQUIRE(loaded->tabs[1].dirty == true);
     REQUIRE(loaded->tabs[1].script_text == orig.tabs[1].script_text);
 
+    // Empty (0-tab) session round-trips cleanly so closing all tabs preserves empty state on restart
+    SessionSnapshot empty_snap;
+    empty_snap.dark_theme = true;
+    empty_snap.active_tab_index = 0;
+    empty_snap.autoload_dirs = orig.autoload_dirs;
+    REQUIRE(SessionStore::save(tmp, empty_snap).has_value());
+    auto loaded_empty = SessionStore::load(tmp);
+    REQUIRE(loaded_empty.has_value());
+    REQUIRE(loaded_empty->tabs.empty());
+    REQUIRE(loaded_empty->dark_theme == true);
+    REQUIRE(loaded_empty->autoload_dirs.size() == 1);
+
     std::filesystem::remove_all(tmp.parent_path(), ec);
 }

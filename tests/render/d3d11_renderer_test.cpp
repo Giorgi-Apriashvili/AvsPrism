@@ -142,4 +142,14 @@ TEST_CASE("D3D11 Split-Wipe, Difference Heatmap, and coordinate mapping work on 
     REQUIRE(flipped.has_value());
     REQUIRE(flipped->first == 59);
     REQUIRE(flipped->second == 29);
+
+    // Clearing the primary frame resets GPU output to dark clear color instead of stale frame
+    renderer.clearPrimaryFrame();
+    auto cleared = renderer.renderOffscreenRgba8(64, 32);
+    REQUIRE(cleared.has_value());
+    const auto bg_px = sampleRgba(*cleared, 64, 32, 16);
+    REQUIRE(bg_px[0] < 35);
+    REQUIRE(bg_px[1] < 35);
+    REQUIRE(bg_px[2] < 40);
+    REQUIRE(!renderer.screenToImagePixel(32.0, 16.0, 64, 32).has_value());
 }

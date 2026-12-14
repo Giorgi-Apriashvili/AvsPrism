@@ -6,9 +6,13 @@
 #include <QCheckBox>
 #include <QCursor>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMimeData>
 #include <QPixmap>
+#include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -16,7 +20,9 @@
 #include <QSlider>
 #include <QTabBar>
 #include <QTest>
+#include <QToolButton>
 #include <QToolTip>
+#include <QUrl>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -571,6 +577,123 @@ private slots:
         QCOMPARE(win.tabManager()->activeTab()->clip_info->width, 480);
         QCOMPARE(win.tabManager()->activeTab()->clip_info->height, 270);
         QCOMPARE(win.tabManager()->activeTab()->script_modified_since_compile, false);
+
+        clearTopMost(&win);
+        win.close();
+        std::error_code ec;
+        std::filesystem::current_path(orig_cwd, ec);
+        std::filesystem::remove_all(tmp_dir, ec);
+    }
+
+    void emptyStateCloseLastTabAndBlankScript() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+        QVERIFY(!win.isEmptyState());
+        QCOMPARE(win.tabManager()->count(), 1);
+
+        // 1. Blank/whitespace-only script in an open tab clears frame WITHOUT red error banner
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur.size(), "   \n");
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1, 5000);
+        QVERIFY(!win.previewPane()->viewport()->isErrorBannerVisible());
+        QVERIFY(win.tabManager()->activeTab()->last_frame == nullptr);
+        QCOMPARE(win.previewPane()->timeline()->totalFrames(), 0);
+        captureShot(&win, QStringLiteral("blank_script_clean.png"));
+
+        // 2. Non-empty void script (e.g. assignment without clip) shows banner WITHOUT Go to Error
+        compiled_spy.clear();
+        const std::string cur_blank = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(0, cur_blank.size(), "x = 42\n");
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1, 5000);
+        QVERIFY(win.previewPane()->viewport()->isErrorBannerVisible());
+        QVERIFY(!win.previewPane()->viewport()->isErrorJumpButtonVisible());
+
+        // 3. Ctrl+W on the last tab closes it and enters the polished Empty State
+        QTest::keyClick(&win, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(win.isEmptyState(), 2000);
+        QCOMPARE(win.tabManager()->count(), 0);
+        QCOMPARE(win.tabManager()->activeIndex(), -1);
+        QVERIFY(win.emptyStateWidget()->isVisible());
+        QTest::qWait(80);
+        captureShot(&win, QStringLiteral("empty_state_dark.png"));
+
+        // Live Dark -> Light theme switch while in Empty State
+        win.applyTheme(AppTheme::Light);
+        QTest::qWait(80);
+        captureShot(&win, QStringLiteral("empty_state_light.png"));
+        win.applyTheme(AppTheme::Dark);
+        QTest::qWait(60);
+
+        // 4. Repeated Ctrl+W & tab-dependent actions while empty are safe no-ops
+        QTest::keyClick(&win, Qt::Key_W, Qt::ControlModifier);
+        win.triggerReload();
+        win.toggleFocus();
+        QTest::qWait(60);
+        QVERIFY(win.isEmptyState());
+        QCOMPARE(win.tabManager()->count(), 0);
+
+        // 5. Clicking "New Script" CTA exits Empty State and compiles a fresh tab
+        auto* btn_new = win.emptyStateWidget()->findChild<QPushButton*>(
+            QStringLiteral("EmptyNewScriptBtn"));
+        QVERIFY(btn_new != nullptr);
+        QTest::mouseClick(btn_new, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!win.isEmptyState() && win.tabManager()->count() == 1 &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 6000);
+
+        // 6. Clicking the tab's X close button also closes the last tab back to Empty State
+        auto* tab_bar = win.findChild<QTabBar*>();
+        QVERIFY(tab_bar != nullptr);
+        auto* close_btn = qobject_cast<QToolButton*>(tab_bar->tabButton(0, QTabBar::RightSide));
+        QVERIFY(close_btn != nullptr);
+        QTest::mouseClick(close_btn, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(win.isEmptyState(), 2000);
+        QCOMPARE(win.tabManager()->count(), 0);
+
+        // 7. Ctrl+N from Empty State opens a new tab cleanly
+        QTest::keyClick(win.emptyStateWidget(), Qt::Key_N, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(!win.isEmptyState() && win.tabManager()->count() == 1, 3000);
+
+        // 8. Close again and verify drag-and-drop of a .avs script onto MainWindow opens it
+        QTest::keyClick(&win, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(win.isEmptyState(), 2000);
+
+        const auto orig_cwd = std::filesystem::current_path();
+        const auto tmp_dir = std::filesystem::temp_directory_path() / "avsprism_drop_empty_test";
+        std::filesystem::create_directories(tmp_dir);
+        const auto drop_avs = tmp_dir / "Dropped.avs";
+        {
+            std::ofstream out(drop_avs);
+            out << "BlankClip(length=30, width=320, height=240, pixel_type=\"YV12\")\n";
+        }
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(QString::fromStdWString(drop_avs.wstring()))});
+        QDragEnterEvent enter_ev(QPoint(200, 200), Qt::CopyAction, &mime, Qt::LeftButton,
+                                 Qt::NoModifier);
+        QApplication::sendEvent(&win, &enter_ev);
+        QVERIFY(enter_ev.isAccepted());
+
+        QDropEvent drop_ev(QPointF(200, 200), Qt::CopyAction, &mime, Qt::LeftButton,
+                           Qt::NoModifier);
+        QApplication::sendEvent(&win, &drop_ev);
+        QVERIFY(drop_ev.isAccepted());
+        QVERIFY(!win.isEmptyState());
+        QCOMPARE(win.tabManager()->count(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 320,
+                                 10000);
 
         clearTopMost(&win);
         win.close();
