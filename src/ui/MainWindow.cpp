@@ -99,6 +99,10 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     debounce_timer_->setInterval(350);
     autosave_timer_ = new QTimer(this);
     autosave_timer_->setInterval(30000);
+    activity_timer_ = new QTimer(this);
+    activity_timer_->setInterval(120);
+    flash_timer_ = new QTimer(this);
+    flash_timer_->setSingleShot(true);
 
     buildLayout();
     buildMenus();
@@ -436,13 +440,26 @@ void MainWindow::buildLayout() {
     status_gpu_ = new QLabel(this);
     status_gpu_->setProperty("role", "muted");
     status_clip_ = new QLabel(this);
+
+    status_activity_ = new QLabel(QStringLiteral("Ready"), this);
+    status_activity_->setProperty("role", "muted");
+    status_activity_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    status_activity_->setMinimumWidth(140);
+
+    status_progress_ = new QProgressBar(this);
+    status_progress_->setObjectName(QStringLiteral("ActivityBar"));
+    status_progress_->setTextVisible(false);
+    status_progress_->setRange(0, 100);
+    status_progress_->setValue(0);
+    status_progress_->setToolTip(QStringLiteral("Background engine & filter activity status"));
+
     status_pixel_ = new QLabel(this);
     status_pixel_->setProperty("role", "mono");
-    status_pixel_->setMinimumWidth(210);
+    status_pixel_->setMinimumWidth(190);
     status_pixel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     status_cursor_ = new QLabel(QStringLiteral("Ln 1, Col 1"), this);
     status_cursor_->setProperty("role", "mono");
-    status_cursor_->setMinimumWidth(88);
+    status_cursor_->setMinimumWidth(84);
     status_cursor_->setAlignment(Qt::AlignCenter);
 
     status_focus_btn_ = new QToolButton(this);
@@ -454,6 +471,8 @@ void MainWindow::buildLayout() {
     statusBar()->addWidget(status_avs_);
     statusBar()->addWidget(status_gpu_);
     statusBar()->addWidget(status_clip_, 1);
+    statusBar()->addPermanentWidget(status_activity_);
+    statusBar()->addPermanentWidget(status_progress_);
     statusBar()->addPermanentWidget(status_pixel_);
     statusBar()->addPermanentWidget(status_cursor_);
     statusBar()->addPermanentWidget(status_focus_btn_);
@@ -559,6 +578,19 @@ void MainWindow::connectSignals() {
             &MainWindow::requestFilterGraphAsync);
     connect(debounce_timer_, &QTimer::timeout, this, &MainWindow::reloadActiveTab);
     connect(autosave_timer_, &QTimer::timeout, this, &MainWindow::saveSessionSnapshot);
+    connect(activity_timer_, &QTimer::timeout, this, &MainWindow::refreshActivityBar);
+    connect(flash_timer_, &QTimer::timeout, this, [this]() {
+        flash_message_.clear();
+        refreshActivityBar();
+    });
+    connect(macro_panel_, &MacroPanel::cliToolBusyChanged, this,
+            [this](bool running, const QString& label) {
+                if (running) {
+                    beginActivity("cli_tool", label);
+                } else {
+                    endActivity("cli_tool");
+                }
+            });
     connect(preview_, &PreviewPane::seekRequested, tabs_, &TabManager::seekActive);
     connect(preview_, &PreviewPane::userScrubbed, this, [this](int frame) {
         if (audio_engine_.isRunning()) {
@@ -730,6 +762,28 @@ void MainWindow::connectSignals() {
             updateTelemetryDisplay();
         }
     });
+
+    connect(tabs_, &TabManager::tabActivityChanged, this,
+            [this](int tab_id, engine::SchedulerActivity act, int frame) {
+                auto* active = tabs_->activeTab();
+                if (active == nullptr || active->id != tab_id) {
+                    return;
+                }
+                if (act == engine::SchedulerActivity::Compiling) {
+                    endActivity("tab_decode");
+                    beginActivity("tab_compile",
+                                  QStringLiteral("Compiling / Indexing %1...").arg(active->title),
+                                  /*delay_ms=*/0);
+                } else if (act == engine::SchedulerActivity::Decoding) {
+                    endActivity("tab_compile");
+                    beginActivity("tab_decode",
+                                  QStringLiteral("Rendering frame %1...").arg(frame),
+                                  /*delay_ms=*/140);
+                } else {
+                    endActivity("tab_compile");
+                    endActivity("tab_decode");
+                }
+            });
 }
 
 void MainWindow::attachTabCloseButton(int index) {
@@ -836,6 +890,15 @@ void MainWindow::onActiveTabChanged(int index) {
     } else {
         preview_->viewport()->clearPrimaryFrame();
     }
+    if (tab->activity == engine::SchedulerActivity::Compiling) {
+        beginActivity("tab_compile", QStringLiteral("Compiling / Indexing %1...").arg(tab->title));
+    } else if (tab->activity == engine::SchedulerActivity::Decoding) {
+        beginActivity("tab_decode", QStringLiteral("Rendering frame %1...").arg(tab->busy_frame),
+                      140);
+    } else {
+        endActivity("tab_compile");
+        endActivity("tab_decode");
+    }
     tabs_->seekActive(prev_frame);
     updateStatusClipInfo();
     updateTelemetryDisplay();
@@ -926,6 +989,7 @@ void MainWindow::applyTheme(AppTheme theme) {
     slider_panel_->applyTheme(theme_);
     refreshChromeIcons();
     updateFocusBadge(preview_->viewport()->hasPreviewFocus());
+    refreshActivityBar();
 }
 
 void MainWindow::refreshChromeIcons() {
@@ -949,12 +1013,15 @@ void MainWindow::rescanPluginCatalogAsync() {
     if (!avs_lib_) {
         return;
     }
+    beginActivity("plugin_scan", QStringLiteral("Scanning AviSynth+ plugins..."));
     auto lib = avs_lib_;
     auto dirs = tabs_->autoloadDirs();
     bg_pool_.submit(engine::TaskPriority::Low, [this, lib = std::move(lib),
                                                 dirs = std::move(dirs)](std::stop_token) {
         auto env_res = avs::AvsEnvironment::create(lib);
         if (!env_res.has_value()) {
+            QMetaObject::invokeMethod(
+                this, [this]() { endActivity("plugin_scan"); }, Qt::QueuedConnection);
             return;
         }
         for (const auto& d : dirs) {
@@ -975,6 +1042,7 @@ void MainWindow::rescanPluginCatalogAsync() {
                 last_plugin_count_ = plugins;
                 last_internal_count_ = internals;
                 updateStatusAvsLabel(plugins, internals);
+                endActivity("plugin_scan");
                 emit catalogUpdated();
             },
             Qt::QueuedConnection);
@@ -986,6 +1054,7 @@ void MainWindow::requestFilterGraphAsync(int mode) {
     if (tab == nullptr || !tab->scheduler) {
         return;
     }
+    beginActivity("filter_graph", QStringLiteral("Dumping filter graph..."));
     auto sched = tab->scheduler;
     bg_pool_.submit(engine::TaskPriority::Normal, [this, sched = std::move(sched),
                                                    mode](std::stop_token) {
@@ -996,7 +1065,10 @@ void MainWindow::requestFilterGraphAsync(int mode) {
                                  .arg(QString::fromUtf8(res.error().message));
         QMetaObject::invokeMethod(
             this,
-            [this, text = std::move(text)]() { diagnostics_->setFilterGraphText(text); },
+            [this, text = std::move(text)]() {
+                endActivity("filter_graph");
+                diagnostics_->setFilterGraphText(text);
+            },
             Qt::QueuedConnection);
     });
 }

@@ -178,19 +178,24 @@ void MainWindow::saveFrameSnapshotDialog() {
         return;
     }
     const std::filesystem::path out_path(file.toStdWString());
+    const QString base_name = QString::fromStdWString(out_path.filename().wstring());
+    beginActivity("snapshot", QStringLiteral("Saving %1...").arg(base_name));
     bg_pool_.submit(engine::TaskPriority::Normal,
-                    [this, img = std::move(*rendered), out_path](std::stop_token) {
+                    [this, img = std::move(*rendered), out_path, base_name](std::stop_token) {
                         auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height,
                                                              out_path);
-                        if (!res.has_value()) {
-                            QMetaObject::invokeMethod(
-                                this,
-                                [this, msg = QString::fromUtf8(res.error())]() {
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this, res = std::move(res), base_name]() {
+                                endActivity("snapshot");
+                                if (!res.has_value()) {
                                     QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
-                                                         msg);
-                                },
-                                Qt::QueuedConnection);
-                        }
+                                                         QString::fromUtf8(res.error()));
+                                } else {
+                                    flashStatusMessage(QStringLiteral("Saved %1").arg(base_name));
+                                }
+                            },
+                            Qt::QueuedConnection);
                     });
 }
 
@@ -208,6 +213,7 @@ void MainWindow::copyFrameToClipboard() {
                 QImage::Format_RGBA8888);
     if (auto* cb = QApplication::clipboard()) {
         cb->setImage(qimg.copy());
+        flashStatusMessage(QStringLiteral("Copied frame %1 to clipboard").arg(tab->current_frame));
     }
 }
 
@@ -221,6 +227,8 @@ void MainWindow::runGpuAutocrop(int mod_align) {
                                       preview_->viewport()->viewportState().colorimetry);
     if (crop.has_value() && crop->valid) {
         crop_trim_->applyAutocropRect(*crop);
+        flashStatusMessage(QStringLiteral("Autocrop: %1")
+                               .arg(QString::fromStdString(crop->formatAvsCrop())));
     }
 }
 
@@ -378,6 +386,81 @@ void MainWindow::updateTelemetryDisplay() {
                                    .arg(preview_->playback().measuredFps(), 0, 'f', 1)
                                    .arg(tel.avg_decode_ms, 0, 'f', 1)
                                    .arg(mb, 0, 'f', 1));
+}
+
+void MainWindow::beginActivity(const std::string& key, const QString& label, int delay_ms,
+                               int progress_pct) {
+    ActiveTask task;
+    task.label = label;
+    task.started.start();
+    task.delay_ms = delay_ms;
+    task.progress_pct = progress_pct;
+    task.order = next_task_order_++;
+    active_tasks_[key] = task;
+    if (!activity_timer_->isActive()) {
+        activity_timer_->start();
+    }
+    refreshActivityBar();
+}
+
+void MainWindow::endActivity(const std::string& key) {
+    if (active_tasks_.erase(key) == 0) {
+        return;
+    }
+    if (active_tasks_.empty()) {
+        activity_timer_->stop();
+    }
+    refreshActivityBar();
+}
+
+void MainWindow::flashStatusMessage(const QString& message, int duration_ms) {
+    flash_message_ = message;
+    flash_timer_->start(duration_ms);
+    refreshActivityBar();
+}
+
+void MainWindow::refreshActivityBar() {
+    const ActiveTask* visible_task = nullptr;
+    for (const auto& [k, t] : active_tasks_) {
+        if (t.started.elapsed() < t.delay_ms) {
+            continue;
+        }
+        if (visible_task == nullptr || t.order > visible_task->order) {
+            visible_task = &t;
+        }
+    }
+
+    const auto c = ThemeManager::colors(theme_);
+    if (visible_task != nullptr) {
+        const qint64 elapsed_ms = visible_task->started.elapsed();
+        QString text = visible_task->label;
+        if (elapsed_ms >= 500) {
+            text += QStringLiteral(" (%1s)").arg(static_cast<double>(elapsed_ms) / 1000.0, 0, 'f', 1);
+        }
+        status_activity_->setText(text);
+        status_activity_->setStyleSheet(
+            QStringLiteral("color: %1; font-weight: 500;").arg(c.accent.name()));
+        if (visible_task->progress_pct >= 0) {
+            status_progress_->setRange(0, 100);
+            status_progress_->setValue(std::clamp(visible_task->progress_pct, 0, 100));
+        } else if (status_progress_->maximum() != 0) {
+            // Indeterminate animated pulsing bar while FFMS2/BestSource indexing or heavy filter runs
+            status_progress_->setRange(0, 0);
+        }
+        return;
+    }
+
+    if (status_progress_->maximum() == 0) {
+        status_progress_->setRange(0, 100);
+    }
+    status_progress_->setValue(0);
+    if (!flash_message_.isEmpty()) {
+        status_activity_->setText(flash_message_);
+        status_activity_->setStyleSheet(QStringLiteral("color: %1;").arg(c.text_primary.name()));
+    } else {
+        status_activity_->setText(QStringLiteral("Ready"));
+        status_activity_->setStyleSheet(QStringLiteral("color: %1;").arg(c.text_muted.name()));
+    }
 }
 
 }  // namespace avsprism::ui

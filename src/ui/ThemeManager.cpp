@@ -359,6 +359,13 @@ void ThemeManager::apply(QApplication& app, AppTheme theme) {
             background: %11; color: %7; border-top: 1px solid %5; min-height: 28px;
         }
         QStatusBar::item { border: none; }
+        QProgressBar#ActivityBar {
+            background: %3; border: 1px solid %5; border-radius: 4px;
+            min-height: 8px; max-height: 8px; min-width: 96px; max-width: 96px;
+        }
+        QProgressBar#ActivityBar::chunk {
+            background: %9; border-radius: 3px;
+        }
         QSplitter::handle { background: %5; }
         QSplitter::handle:vertical { height: 5px; }
         QSplitter::handle:horizontal { width: 5px; }

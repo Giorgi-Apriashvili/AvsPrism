@@ -30,6 +30,9 @@ public:
         cli_vars_provider_ = std::move(provider);
     }
 
+signals:
+    void cliToolBusyChanged(bool running, const QString& label);
+
 private:
     void runCurrentMacro();
     void runCurrentCliTool();

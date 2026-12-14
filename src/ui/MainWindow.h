@@ -19,8 +19,10 @@
 #include "ui/panels/SliderPanel.h"
 #include "ui/preview/PreviewPane.h"
 
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QMainWindow>
+#include <QProgressBar>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTimer>
@@ -28,6 +30,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <unordered_map>
 
 namespace avsprism::ui {
 
@@ -56,6 +60,8 @@ public:
     [[nodiscard]] ScopePanel* scopePanel() noexcept { return scope_panel_; }
     [[nodiscard]] CropTrimPanel* cropTrimPanel() noexcept { return crop_trim_; }
     [[nodiscard]] DiagnosticsPanel* diagnosticsPanel() noexcept { return diagnostics_; }
+    [[nodiscard]] QProgressBar* activityProgressBar() noexcept { return status_progress_; }
+    [[nodiscard]] QLabel* activityStatusLabel() noexcept { return status_activity_; }
     [[nodiscard]] const engine::AutocompleteEngine& autocompleteEngine() const noexcept {
         return autocomplete_;
     }
@@ -64,6 +70,10 @@ public:
     }
     void triggerReload() { reloadActiveTab(); }
     void toggleFocus() { toggleFocusBetweenPanes(); }
+    void beginActivity(const std::string& key, const QString& label, int delay_ms = 0,
+                       int progress_pct = -1);
+    void endActivity(const std::string& key);
+    void flashStatusMessage(const QString& message, int duration_ms = 2500);
 
 signals:
     void catalogUpdated();
@@ -106,7 +116,16 @@ private:
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
+    void refreshActivityBar();
     void refreshChromeIcons();
+
+    struct ActiveTask {
+        QString label;
+        QElapsedTimer started;
+        int delay_ms = 0;
+        int progress_pct = -1;
+        std::uint64_t order = 0;
+    };
 
     MainWindowOptions options_;
     AppTheme theme_ = AppTheme::Dark;
@@ -153,10 +172,17 @@ private:
 
     QTimer* debounce_timer_ = nullptr;
     QTimer* autosave_timer_ = nullptr;
+    QTimer* activity_timer_ = nullptr;
+    QTimer* flash_timer_ = nullptr;
+    std::unordered_map<std::string, ActiveTask> active_tasks_;
+    std::uint64_t next_task_order_ = 1;
+    QString flash_message_;
 
     QLabel* status_avs_ = nullptr;
     QLabel* status_gpu_ = nullptr;
     QLabel* status_clip_ = nullptr;
+    QLabel* status_activity_ = nullptr;
+    QProgressBar* status_progress_ = nullptr;
     QLabel* status_pixel_ = nullptr;
     QLabel* status_cursor_ = nullptr;
     QToolButton* status_focus_btn_ = nullptr;

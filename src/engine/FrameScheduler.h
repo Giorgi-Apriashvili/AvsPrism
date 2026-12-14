@@ -45,11 +45,24 @@ struct SessionTelemetry {
     FrameCacheStats cache_stats;
 };
 
+enum class SchedulerActivity : std::uint8_t {
+    Idle = 0,
+    Compiling,
+    Decoding,
+};
+
+struct SchedulerActivityEvent {
+    SchedulerActivity kind = SchedulerActivity::Idle;
+    std::uint64_t revision = 0;
+    int frame_number = -1;
+};
+
 struct FrameSchedulerCallbacks {
     std::function<void(std::uint64_t, std::expected<CompileOutcome, avs::ScriptError>)> on_compiled;
     std::function<void(FrameDelivery)> on_frame_ready;
     std::function<void(std::uint64_t, std::uint64_t, int, avs::ScriptError)> on_frame_error;
     std::function<void(std::uint64_t)> on_cache_updated;
+    std::function<void(SchedulerActivityEvent)> on_activity;
 };
 
 class FrameScheduler final {
@@ -85,6 +98,7 @@ public:
 
     void setAutoloadDirs(std::vector<std::filesystem::path> dirs);
     void setMemoryMaxMb(int megabytes);
+    void clearCache();
 
     void shutdown();
 
@@ -110,6 +124,7 @@ private:
     };
 
     void workerLoop(std::stop_token stop_token);
+    void notifyActivity(SchedulerActivity kind, std::uint64_t revision, int frame = -1);
     void rebuildPrefetchLocked(int anchor_frame, int direction);
     void recordDecodeTimingLocked(double ms);
 
@@ -132,6 +147,7 @@ private:
 
     std::optional<PendingCompile> pending_compile_;
     std::optional<PendingSeek> pending_seek_;
+    std::optional<std::vector<std::filesystem::path>> pending_autoload_dirs_;
     std::deque<int> prefetch_queue_;
 
     double last_compile_ms_ = 0.0;

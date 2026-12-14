@@ -148,16 +148,39 @@ std::expected<std::string, avs::ScriptError> FrameScheduler::dumpFilterGraph(int
 }
 
 void FrameScheduler::setAutoloadDirs(std::vector<std::filesystem::path> dirs) {
-    std::scoped_lock lock(backend_mutex_);
-    if (backend_) {
-        backend_->setAutoloadDirs(std::move(dirs));
-    }
+    // Store under fast metadata lock so UI never stalls waiting on an active compile/indexing job.
+    std::scoped_lock lock(mutex_);
+    pending_autoload_dirs_ = std::move(dirs);
 }
 
 void FrameScheduler::setMemoryMaxMb(int megabytes) {
     std::scoped_lock lock(backend_mutex_);
     if (backend_) {
         backend_->setMemoryMaxMb(megabytes);
+    }
+}
+
+void FrameScheduler::clearCache() {
+    cache_->clear();
+    std::function<void(std::uint64_t)> on_cache;
+    {
+        std::scoped_lock lock(mutex_);
+        prefetch_queue_.clear();
+        on_cache = callbacks_.on_cache_updated;
+    }
+    if (on_cache) {
+        on_cache(active_revision_.load(std::memory_order_acquire));
+    }
+}
+
+void FrameScheduler::notifyActivity(SchedulerActivity kind, std::uint64_t revision, int frame) {
+    std::function<void(SchedulerActivityEvent)> cb;
+    {
+        std::scoped_lock lock(mutex_);
+        cb = callbacks_.on_activity;
+    }
+    if (cb) {
+        cb(SchedulerActivityEvent{.kind = kind, .revision = revision, .frame_number = frame});
     }
 }
 
@@ -272,10 +295,22 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
 
         // Priority 0: Script compilation
         if (compile_job.has_value()) {
+            notifyActivity(SchedulerActivity::Compiling, compile_job->revision, -1);
             cache_->purgeExceptRevision(compile_job->revision);
+            std::optional<std::vector<std::filesystem::path>> dirs_to_apply;
+            {
+                std::scoped_lock lock(mutex_);
+                if (pending_autoload_dirs_.has_value()) {
+                    dirs_to_apply = std::move(pending_autoload_dirs_);
+                    pending_autoload_dirs_.reset();
+                }
+            }
             std::expected<CompileOutcome, avs::ScriptError> outcome;
             {
                 std::scoped_lock bio(backend_mutex_);
+                if (dirs_to_apply.has_value()) {
+                    backend_->setAutoloadDirs(std::move(*dirs_to_apply));
+                }
                 outcome = backend_->compileScript(compile_job->script_utf8,
                                                   compile_job->script_path, compile_job->revision);
             }
@@ -320,6 +355,8 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
             }
             if (should_auto_seek) {
                 (void)seek(auto_frame);
+            } else {
+                notifyActivity(SchedulerActivity::Idle, compile_job->revision, -1);
             }
             continue;
         }
@@ -327,6 +364,7 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
         // Priority 1: Urgent coalesced seek
         if (seek_job.has_value()) {
             if (seek_job->revision != active_revision_.load(std::memory_order_acquire)) {
+                notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
                 continue;
             }
 
@@ -346,9 +384,11 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                         .decode_ms = 0.0,
                     });
                 }
+                notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
                 continue;
             }
 
+            notifyActivity(SchedulerActivity::Decoding, seek_job->revision, seek_job->frame_number);
             const auto t0 = std::chrono::steady_clock::now();
             std::expected<std::shared_ptr<avs::FrameBuffer>, avs::ScriptError> decoded;
             {
@@ -360,6 +400,7 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                     .count();
 
             if (seek_job->revision != active_revision_.load(std::memory_order_acquire)) {
+                notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
                 continue;
             }
 
@@ -400,6 +441,7 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                                : std::move(decoded.error()));
                 }
             }
+            notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
             continue;
         }
 

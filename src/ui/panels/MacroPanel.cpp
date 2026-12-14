@@ -181,6 +181,7 @@ void MacroPanel::runCurrentCliTool() {
     cli_output_->setPlainText(QStringLiteral("> %1\n\n").arg(QString::fromUtf8(cmd)));
     cli_run_btn_->setEnabled(false);
     cli_stop_btn_->setEnabled(true);
+    emit cliToolBusyChanged(true, QStringLiteral("Running %1...").arg(cli_presets_->currentText()));
 
     auto start_res = cli_runner_.start(
         cmd, vars.script_path.parent_path(),
@@ -196,6 +197,7 @@ void MacroPanel::runCurrentCliTool() {
                 [this, exit_code, cancelled]() {
                     cli_run_btn_->setEnabled(true);
                     cli_stop_btn_->setEnabled(false);
+                    emit cliToolBusyChanged(false, QString());
                     cli_output_->appendPlainText(
                         cancelled ? QStringLiteral("\n[Cancelled]")
                                   : QStringLiteral("\n[Exited with code %1]").arg(exit_code));
@@ -206,6 +208,7 @@ void MacroPanel::runCurrentCliTool() {
     if (!start_res.has_value()) {
         cli_run_btn_->setEnabled(true);
         cli_stop_btn_->setEnabled(false);
+        emit cliToolBusyChanged(false, QString());
         cli_output_->appendPlainText(
             QStringLiteral("[Failed] %1").arg(QString::fromUtf8(start_res.error())));
     }

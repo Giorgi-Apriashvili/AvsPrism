@@ -11,10 +11,12 @@ TabManager::TabManager(std::shared_ptr<avs::AvsLibrary> library, QObject* parent
 TabManager::~TabManager() {
     for (auto& t : tabs_) {
         if (t && t->scheduler) {
+            t->scheduler->setCallbacks({});
             t->scheduler->shutdown();
         }
     }
     tabs_.clear();
+    closing_workers_.clear();
 }
 
 int TabManager::createTab(const QString& title, const QString& initial_script,
@@ -92,6 +94,19 @@ int TabManager::createTab(const QString& title, const QString& initial_script,
                     QMetaObject::invokeMethod(
                         this, [this, tid]() { emit tabCacheUpdated(tid); }, Qt::QueuedConnection);
                 },
+            .on_activity =
+                [this, tid](engine::SchedulerActivityEvent ev) {
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, tid, ev]() {
+                            if (auto* t = findById(tid)) {
+                                t->activity = ev.kind;
+                                t->busy_frame = ev.frame_number;
+                                emit tabActivityChanged(tid, ev.kind, ev.frame_number);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                },
         });
     }
 
@@ -107,8 +122,14 @@ void TabManager::closeTab(int index) {
     if (index < 0 || index >= static_cast<int>(tabs_.size())) {
         return;
     }
-    if (tabs_[static_cast<std::size_t>(index)]->scheduler) {
-        tabs_[static_cast<std::size_t>(index)]->scheduler->shutdown();
+    auto doomed_sched = std::move(tabs_[static_cast<std::size_t>(index)]->scheduler);
+    if (doomed_sched) {
+        // Shut down off the UI thread so closing a tab mid-indexing/rendering never freezes the UI.
+        doomed_sched->setCallbacks({});
+        closing_workers_.emplace_back([sched = std::move(doomed_sched)]() mutable {
+            sched->shutdown();
+            sched.reset();
+        });
     }
     tabs_.erase(tabs_.begin() + index);
 
@@ -163,6 +184,9 @@ void TabManager::compileTab(int index, const QString& script_text) {
     }
     tab->script_text = script_text;
     if (tab->scheduler) {
+        tab->activity = engine::SchedulerActivity::Compiling;
+        tab->busy_frame = -1;
+        emit tabActivityChanged(tab->id, tab->activity, -1);
         const QByteArray utf8 = script_text.toUtf8();
         (void)tab->scheduler->compileScript(std::string(utf8.constData(), utf8.size()),
                                             tab->file_path, tab->current_frame);
@@ -180,6 +204,20 @@ void TabManager::seekActive(int frame) {
     if (cmp != nullptr && cmp != tab && cmp->scheduler) {
         cmp->current_frame = frame;
         (void)cmp->scheduler->seek(frame);
+    }
+}
+
+void TabManager::clearActiveCache() {
+    if (auto* tab = activeTab(); tab != nullptr && tab->scheduler) {
+        tab->scheduler->clearCache();
+    }
+}
+
+void TabManager::clearAllCaches() {
+    for (auto& t : tabs_) {
+        if (t && t->scheduler) {
+            t->scheduler->clearCache();
+        }
     }
 }
 

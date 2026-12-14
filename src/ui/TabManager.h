@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
 
 namespace avsprism::ui {
@@ -21,6 +22,8 @@ struct ScriptTab {
     QString script_text;
     bool dirty = false;
     int current_frame = 0;
+    engine::SchedulerActivity activity = engine::SchedulerActivity::Idle;
+    int busy_frame = -1;
 
     std::shared_ptr<engine::FrameCache> cache;
     std::shared_ptr<engine::FrameScheduler> scheduler;
@@ -53,6 +56,8 @@ public:
 
     void compileTab(int index, const QString& script_text);
     void seekActive(int frame);
+    void clearActiveCache();
+    void clearAllCaches();
     void addAutoloadDir(std::filesystem::path dir);
     [[nodiscard]] const std::vector<std::filesystem::path>& autoloadDirs() const noexcept {
         return autoload_dirs_;
@@ -64,6 +69,7 @@ signals:
     void tabFrameReady(int tab_id, const avsprism::engine::FrameDelivery& delivery);
     void tabFrameError(int tab_id, int frame, const avsprism::avs::ScriptError& error);
     void tabCacheUpdated(int tab_id);
+    void tabActivityChanged(int tab_id, avsprism::engine::SchedulerActivity activity, int frame);
 
 private:
     [[nodiscard]] ScriptTab* findById(int tab_id) noexcept;
@@ -71,6 +77,7 @@ private:
     std::shared_ptr<avs::AvsLibrary> library_;
     std::vector<std::filesystem::path> autoload_dirs_;
     std::vector<std::unique_ptr<ScriptTab>> tabs_;
+    std::vector<std::jthread> closing_workers_;
     int next_tab_id_ = 1;
     int active_index_ = -1;
     int compare_index_ = -1;
