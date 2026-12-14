@@ -3,6 +3,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCursor>
 #include <QDir>
 #include <QGuiApplication>
@@ -13,10 +14,13 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSlider>
+#include <QTabBar>
 #include <QTest>
 #include <QToolTip>
 #include <QWheelEvent>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -137,10 +141,26 @@ private slots:
             captureShot(&dlg, QStringLiteral("settings_%1_light.png").arg(QString::fromLatin1(pc.slug)));
         }
 
-        // Restore Defaults resets non-default autoload_dirs cleanly
+        // Toggle the refresh-on-preview-click checkbox and verify Restore Defaults resets everything
         QCOMPARE(dlg.currentSettings().paths.autoload_dirs.size(), std::size_t{1});
+        QCOMPARE(dlg.currentSettings().video.refresh_on_preview_click, true);
+        dlg.selectPage(SettingsPage::Video);
+        QCheckBox* click_refresh_cb = nullptr;
+        for (auto* cb : dlg.findChildren<QCheckBox*>()) {
+            if (cb->text().contains(QStringLiteral("clicking video"), Qt::CaseInsensitive)) {
+                click_refresh_cb = cb;
+                break;
+            }
+        }
+        QVERIFY(click_refresh_cb != nullptr);
+        QVERIFY(click_refresh_cb->isChecked());
+        click_refresh_cb->setChecked(false);
+        QCOMPARE(dlg.currentSettings().video.refresh_on_preview_click, false);
+
         dlg.resetToDefaults();
         QVERIFY(dlg.currentSettings().paths.autoload_dirs.empty());
+        QCOMPARE(dlg.currentSettings().video.refresh_on_preview_click, true);
+        QVERIFY(click_refresh_cb->isChecked());
         QCOMPARE(dlg.currentSettings().video.frame_cache_mb, 512);
         QCOMPARE(dlg.currentSettings().editor.dark_theme, true);
 
@@ -373,6 +393,190 @@ private slots:
 
         clearTopMost(&win);
         win.close();
+    }
+
+    void viewportPanRestrictionWhenFrameFits() {
+        auto dev = render::D3D11Device::create(/*prefer_warp=*/true);
+        VideoViewport vp(dev.has_value() ? *dev : nullptr);
+        vp.resize(600, 400);
+        vp.show();
+        QTest::qWait(60);
+
+        auto* canvas = vp.findChildren<QWidget*>().last();
+        QVERIFY(canvas != nullptr);
+        const double dpr = canvas->devicePixelRatioF();
+        const int phys_w = std::max(1, static_cast<int>(std::lround(canvas->width() * dpr)));
+        const int phys_h = std::max(1, static_cast<int>(std::lround(canvas->height() * dpr)));
+
+        const auto fmt = avs::describePixelFormat(AVS_CS_RGBP);
+        auto small_frame = avs::FrameBuffer::allocate(0, 320, 240, fmt);
+        QVERIFY(small_frame != nullptr);
+        vp.setPrimaryFrame(small_frame);
+
+        auto dragCanvas = [&](Qt::MouseButton btn = Qt::LeftButton) {
+            QTest::mousePress(canvas, btn, Qt::NoModifier, QPoint(150, 150));
+            QTest::mouseMove(canvas, QPoint(260, 230));
+            const auto cursor_during = canvas->cursor().shape();
+            QTest::mouseRelease(canvas, btn, Qt::NoModifier, QPoint(260, 230));
+            return cursor_during;
+        };
+
+        // 1. Fit mode: whole frame fits -> left & middle drag must NOT pan or show closed-hand
+        vp.setFitToWindow();
+        QVERIFY(!vp.canPan());
+        QVERIFY(dragCanvas(Qt::LeftButton) != Qt::ClosedHandCursor);
+        QCOMPARE(vp.viewportState().pan_x, 0.0f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+        QVERIFY(dragCanvas(Qt::MiddleButton) != Qt::ClosedHandCursor);
+        QCOMPARE(vp.viewportState().pan_x, 0.0f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+
+        // 2. 100% zoom where 320x240 fits completely inside viewport -> must NOT pan
+        vp.setZoomPercent(100.0);
+        QVERIFY(!vp.canPan());
+        QVERIFY(dragCanvas(Qt::LeftButton) != Qt::ClosedHandCursor);
+        QCOMPARE(vp.viewportState().pan_x, 0.0f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+
+        // 3. Zoomed in past viewport on both axes (DPI-safe) -> panning works cleanly on both axes
+        const double overflow_zoom =
+            std::max(400.0, std::ceil(std::max(phys_w / 320.0, phys_h / 240.0) * 2.5) * 100.0);
+        vp.setZoomPercent(overflow_zoom);
+        QVERIFY(vp.canPan());
+        QCOMPARE(dragCanvas(Qt::LeftButton), Qt::ClosedHandCursor);
+        QVERIFY(std::abs(vp.viewportState().pan_x) > 0.01f);
+        QVERIFY(std::abs(vp.viewportState().pan_y) > 0.01f);
+
+        // 4. Zooming back out to 100% where whole frame fits -> auto-resets pan to (0, 0)
+        vp.setZoomPercent(100.0);
+        QVERIFY(!vp.canPan());
+        QCOMPARE(vp.viewportState().pan_x, 0.0f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+
+        // 5. Single-axis overflow (DPI-safe): X overflows, Y fits -> X pans, Y strictly locked
+        const int wide_w = std::max(500, (phys_w / 2) + 200);
+        const int wide_h = std::max(64, phys_h / 4);
+        auto wide_frame = avs::FrameBuffer::allocate(1, wide_w, wide_h, fmt);
+        vp.setPrimaryFrame(wide_frame);
+        vp.setZoomPercent(200.0);
+        QVERIFY(vp.canPan());
+        QCOMPARE(dragCanvas(Qt::LeftButton), Qt::ClosedHandCursor);
+        QVERIFY(std::abs(vp.viewportState().pan_x) > 0.01f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+
+        // 6. Resizing viewport larger so wide_frame fits at 100% -> auto-resets pan to (0, 0)
+        vp.setZoomPercent(100.0);
+        vp.resize(std::max(600, static_cast<int>(std::ceil((wide_w + 100) / dpr))), 400);
+        QTest::qWait(40);
+        QVERIFY(!vp.canPan());
+        QCOMPARE(vp.viewportState().pan_x, 0.0f);
+        QCOMPARE(vp.viewportState().pan_y, 0.0f);
+
+        vp.close();
+    }
+
+    void refreshOnPreviewClickBehavior() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+        QCOMPARE(win.settings().video.refresh_on_preview_click, true);
+        QCOMPARE(win.tabManager()->activeTab()->script_modified_since_compile, false);
+
+        auto* canvas = win.previewPane()->viewport()->findChildren<QWidget*>().last();
+        QVERIFY(canvas != nullptr);
+
+        // 1. Clicking video preview when script is NOT modified must not trigger redundant compile
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+        QTest::qWait(250);
+        QCOMPARE(compiled_spy.count(), 0);
+
+        // 2. Edit script via Scintilla replaceByteRange -> click preview -> auto-refreshes!
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, cur.size(), "BlankClip(length=60, width=640, height=360, pixel_type=\"YV12\")\n");
+        QVERIFY(win.tabManager()->activeTab()->script_modified_since_compile);
+
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1, 5000);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->width, 640);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->height, 360);
+        QCOMPARE(win.tabManager()->activeTab()->script_modified_since_compile, false);
+
+        // 3. Disable refresh_on_preview_click in Settings -> edit -> click preview does NOT compile
+        auto s = win.settings();
+        s.video.refresh_on_preview_click = false;
+        win.applySettings(s, /*persist=*/false);
+        compiled_spy.clear();
+
+        const std::string cur2 = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, cur2.size(), "BlankClip(length=60, width=320, height=180, pixel_type=\"YV12\")\n");
+        QVERIFY(win.tabManager()->activeTab()->script_modified_since_compile);
+
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+        QTest::qWait(300);
+        QCOMPARE(compiled_spy.count(), 0);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->width, 640);
+
+        // Manual F5 / reload still compiles cleanly
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1, 5000);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->width, 320);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->height, 180);
+
+        // 4. Multi-tab isolation: Tab 0 modified, switch to clean Tab 1 -> click preview does NOT
+        //    compile Tab 1; switch back to Tab 0 -> click preview auto-compiles Tab 0!
+        s.video.refresh_on_preview_click = true;
+        win.applySettings(s, /*persist=*/false);
+        const std::string cur3 = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, cur3.size(), "BlankClip(length=60, width=480, height=270, pixel_type=\"YV12\")\n");
+        QVERIFY(win.tabManager()->activeTab()->script_modified_since_compile);
+
+        const auto orig_cwd = std::filesystem::current_path();
+        const auto tmp_dir =
+            std::filesystem::temp_directory_path() / "avsprism_click_refresh_tab_test";
+        std::filesystem::create_directories(tmp_dir);
+        const auto tmp_avs = tmp_dir / "CleanTab.avs";
+        {
+            std::ofstream out(tmp_avs);
+            out << "BlankClip(length=60, width=800, height=450, pixel_type=\"YV12\")\n";
+        }
+        win.openScriptFile(tmp_avs);
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeIndex() == 1 &&
+                                     win.tabManager()->activeTab()->clip_info.has_value() &&
+                                     win.tabManager()->activeTab()->clip_info->width == 800,
+                                 5000);
+        compiled_spy.clear();
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+        QTest::qWait(250);
+        QCOMPARE(compiled_spy.count(), 0);
+
+        auto* tab_bar = win.findChild<QTabBar*>();
+        QVERIFY(tab_bar != nullptr);
+        tab_bar->setCurrentIndex(0);
+        QTest::qWait(60);
+        QVERIFY(win.tabManager()->activeTab()->script_modified_since_compile);
+        QTest::mouseClick(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(120, 100));
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1, 5000);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->width, 480);
+        QCOMPARE(win.tabManager()->activeTab()->clip_info->height, 270);
+        QCOMPARE(win.tabManager()->activeTab()->script_modified_since_compile, false);
+
+        clearTopMost(&win);
+        win.close();
+        std::error_code ec;
+        std::filesystem::current_path(orig_cwd, ec);
+        std::filesystem::remove_all(tmp_dir, ec);
     }
 };
 

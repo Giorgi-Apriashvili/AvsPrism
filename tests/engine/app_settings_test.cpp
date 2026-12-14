@@ -16,6 +16,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     AppSettings out;
     out.video.update_while_dragging = false;
     out.video.focus_preview_on_refresh = true;
+    out.video.refresh_on_preview_click = false;
     out.video.auto_refresh_on_edit = true;
     out.video.auto_refresh_debounce_ms = 500;
     out.video.shared_timeline = true;
@@ -61,6 +62,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
 
     REQUIRE_FALSE(loaded->video.update_while_dragging);
     REQUIRE(loaded->video.focus_preview_on_refresh);
+    REQUIRE_FALSE(loaded->video.refresh_on_preview_click);
     REQUIRE(loaded->video.auto_refresh_on_edit);
     REQUIRE(loaded->video.auto_refresh_debounce_ms == 500);
     REQUIRE_FALSE(loaded->video.shared_timeline_same_chars_only);
@@ -130,6 +132,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE_FALSE(AppSettings::load(missing).has_value());
     const AppSettings def = AppSettings::loadOrDefault(missing);
     REQUIRE(def.video.update_while_dragging);
+    REQUIRE(def.video.refresh_on_preview_click);
     REQUIRE(def.video.shared_timeline);
     REQUIRE(def.editor.dark_theme);
     REQUIRE(def.editor.vertical_split);
