@@ -8,6 +8,7 @@ add_executable(avsprism_tests
     avs/pixel_format_test.cpp
     avs/plugin_catalog_test.cpp
     avs/plugin_compat_test.cpp
+    engine/app_settings_test.cpp
     engine/audio_test.cpp
     engine/autocomplete_test.cpp
     engine/bookmark_test.cpp

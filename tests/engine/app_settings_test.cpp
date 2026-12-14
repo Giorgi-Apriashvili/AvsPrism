@@ -1,0 +1,98 @@
+#include "engine/AppSettings.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <filesystem>
+
+using namespace avsprism::engine;
+
+TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, and update options",
+          "[engine][settings]") {
+    const auto dir = std::filesystem::temp_directory_path() / "avsprism_settings_test";
+    std::filesystem::remove_all(dir);
+    const auto path = dir / "settings.ini";
+
+    AppSettings out;
+    out.video.update_while_dragging = false;
+    out.video.focus_preview_on_refresh = true;
+    out.video.auto_refresh_on_edit = true;
+    out.video.auto_refresh_debounce_ms = 500;
+    out.video.shared_timeline = true;
+    out.video.shared_timeline_same_chars_only = false;
+    out.video.mouse_wheel = WheelFunction::FrameStep;
+    out.video.startup_zoom = StartupZoom::RememberLast;
+    out.video.last_zoom_percent = 150.0;
+    out.video.default_yuv_matrix = 2;
+    out.video.default_color_range = 1;
+    out.video.default_hdr_output = 1;
+    out.video.default_tone_map = 2;
+    out.video.frame_cache_mb = 1024;
+    out.video.prefetch_ahead = 12;
+    out.video.prefetch_behind = 4;
+
+    out.editor.dark_theme = false;
+    out.editor.vertical_split = false;
+    out.editor.font_family = "Cascadia Code";
+    out.editor.font_size_pt = 12.0;
+    out.editor.tab_width = 2;
+    out.editor.word_wrap = true;
+    out.editor.show_whitespace = true;
+
+    out.autocomplete.min_prefix_chars = 3;
+    out.autocomplete.insert_parens = false;
+
+    out.sliders.update_while_dragging = false;
+    out.sliders.compile_debounce_ms = 90;
+    out.sliders.auto_open_drawer = true;
+
+    out.paths.avisynth_dll_path = L"C:\\Custom\\AviSynth.dll";
+    out.paths.autoload_dirs = {L"D:\\Plugins\\A", L"D:\\Plugins\\B"};
+    out.paths.quick_save_dir = L"D:\\Snapshots";
+    out.paths.restore_session_on_startup = false;
+    out.paths.autosave_interval_sec = 45;
+
+    out.updates.auto_check_on_startup = false;
+    out.updates.skipped_version = "0.2.0";
+
+    REQUIRE(AppSettings::save(path, out).has_value());
+    auto loaded = AppSettings::load(path);
+    REQUIRE(loaded.has_value());
+
+    REQUIRE_FALSE(loaded->video.update_while_dragging);
+    REQUIRE(loaded->video.focus_preview_on_refresh);
+    REQUIRE(loaded->video.auto_refresh_on_edit);
+    REQUIRE(loaded->video.auto_refresh_debounce_ms == 500);
+    REQUIRE_FALSE(loaded->video.shared_timeline_same_chars_only);
+    REQUIRE(loaded->video.mouse_wheel == WheelFunction::FrameStep);
+    REQUIRE(loaded->video.startup_zoom == StartupZoom::RememberLast);
+    REQUIRE(loaded->video.last_zoom_percent == Catch::Approx(150.0));
+    REQUIRE(loaded->video.default_yuv_matrix == 2);
+    REQUIRE(loaded->video.default_hdr_output == 1);
+    REQUIRE(loaded->video.frame_cache_mb == 1024);
+    REQUIRE(loaded->video.prefetch_ahead == 12);
+
+    REQUIRE_FALSE(loaded->editor.dark_theme);
+    REQUIRE_FALSE(loaded->editor.vertical_split);
+    REQUIRE(loaded->editor.font_family == "Cascadia Code");
+    REQUIRE(loaded->editor.font_size_pt == Catch::Approx(12.0));
+    REQUIRE(loaded->editor.tab_width == 2);
+    REQUIRE(loaded->editor.word_wrap);
+    REQUIRE(loaded->editor.show_whitespace);
+
+    REQUIRE(loaded->autocomplete.min_prefix_chars == 3);
+    REQUIRE_FALSE(loaded->autocomplete.insert_parens);
+    REQUIRE_FALSE(loaded->sliders.update_while_dragging);
+    REQUIRE(loaded->sliders.compile_debounce_ms == 90);
+    REQUIRE(loaded->sliders.auto_open_drawer);
+
+    REQUIRE(loaded->paths.avisynth_dll_path == out.paths.avisynth_dll_path);
+    REQUIRE(loaded->paths.autoload_dirs.size() == 2);
+    REQUIRE(loaded->paths.quick_save_dir == out.paths.quick_save_dir);
+    REQUIRE_FALSE(loaded->paths.restore_session_on_startup);
+    REQUIRE(loaded->paths.autosave_interval_sec == 45);
+    REQUIRE_FALSE(loaded->updates.auto_check_on_startup);
+    REQUIRE(loaded->updates.skipped_version == "0.2.0");
+
+    std::filesystem::remove_all(dir);
+}

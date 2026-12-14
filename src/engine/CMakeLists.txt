@@ -1,4 +1,6 @@
 add_library(avsprism_engine STATIC
+    AppSettings.h
+    AppSettings.cpp
     AudioRingBuffer.h
     AutocompleteEngine.h
     AutocompleteEngine.cpp

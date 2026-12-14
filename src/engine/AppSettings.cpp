@@ -1,0 +1,258 @@
+#include "engine/AppSettings.h"
+
+#include <algorithm>
+#include <charconv>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace avsprism::engine {
+
+namespace {
+
+std::string pathToUtf8(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+std::filesystem::path utf8ToPath(std::string_view s) {
+    return std::filesystem::path(
+        std::u8string(reinterpret_cast<const char8_t*>(s.data()), s.size()));
+}
+
+std::string trim(std::string_view sv) {
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r')) {
+        sv.remove_prefix(1);
+    }
+    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r')) {
+        sv.remove_suffix(1);
+    }
+    return std::string(sv);
+}
+
+bool parseBool(std::string_view s, bool fallback) noexcept {
+    if (s == "1" || s == "true" || s == "yes") return true;
+    if (s == "0" || s == "false" || s == "no") return false;
+    return fallback;
+}
+
+int parseInt(std::string_view s, int fallback, int lo, int hi) noexcept {
+    int v = fallback;
+    const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc{}) return fallback;
+    return std::clamp(v, lo, hi);
+}
+
+double parseDouble(std::string_view s, double fallback, double lo, double hi) noexcept {
+    try {
+        const double v = std::stod(std::string(s));
+        return std::clamp(v, lo, hi);
+    } catch (...) {
+        return fallback;
+    }
+}
+
+}  // namespace
+
+std::filesystem::path AppSettings::defaultSettingsPath() {
+#ifdef _WIN32
+    wchar_t buf[MAX_PATH]{};
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", buf, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        return std::filesystem::path(buf) / "AvsPrism" / "settings.ini";
+    }
+#endif
+    return std::filesystem::temp_directory_path() / "AvsPrism" / "settings.ini";
+}
+
+AppSettings AppSettings::loadOrDefault(const std::filesystem::path& path) {
+    auto res = load(path);
+    return res.has_value() ? *res : AppSettings{};
+}
+
+std::expected<void, std::string> AppSettings::save(const std::filesystem::path& path,
+                                                   const AppSettings& s) {
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+
+    auto tmp_path = path;
+    tmp_path += ".tmp";
+
+    {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return std::unexpected("Failed to open temporary settings file for writing");
+        }
+        out << "# AvsPrism Configuration (UTF-8)\n\n";
+
+        out << "[video]\n";
+        out << "update_while_dragging=" << (s.video.update_while_dragging ? 1 : 0) << '\n';
+        out << "focus_preview_on_refresh=" << (s.video.focus_preview_on_refresh ? 1 : 0) << '\n';
+        out << "auto_refresh_on_edit=" << (s.video.auto_refresh_on_edit ? 1 : 0) << '\n';
+        out << "auto_refresh_debounce_ms=" << s.video.auto_refresh_debounce_ms << '\n';
+        out << "shared_timeline=" << (s.video.shared_timeline ? 1 : 0) << '\n';
+        out << "shared_timeline_same_chars_only="
+            << (s.video.shared_timeline_same_chars_only ? 1 : 0) << '\n';
+        out << "mouse_wheel=" << static_cast<int>(s.video.mouse_wheel) << '\n';
+        out << "startup_zoom=" << static_cast<int>(s.video.startup_zoom) << '\n';
+        out << std::fixed << std::setprecision(2)
+            << "last_zoom_percent=" << s.video.last_zoom_percent << '\n';
+        out << "default_yuv_matrix=" << s.video.default_yuv_matrix << '\n';
+        out << "default_color_range=" << s.video.default_color_range << '\n';
+        out << "default_hdr_output=" << s.video.default_hdr_output << '\n';
+        out << "default_tone_map=" << s.video.default_tone_map << '\n';
+        out << "show_pixel_grid=" << (s.video.show_pixel_grid ? 1 : 0) << '\n';
+        out << "show_alpha_checkerboard=" << (s.video.show_alpha_checkerboard ? 1 : 0) << '\n';
+        out << "frame_cache_mb=" << s.video.frame_cache_mb << '\n';
+        out << "prefetch_ahead=" << s.video.prefetch_ahead << '\n';
+        out << "prefetch_behind=" << s.video.prefetch_behind << '\n';
+
+        out << "\n[editor]\n";
+        out << "dark_theme=" << (s.editor.dark_theme ? 1 : 0) << '\n';
+        out << "vertical_split=" << (s.editor.vertical_split ? 1 : 0) << '\n';
+        out << "font_family=" << s.editor.font_family << '\n';
+        out << std::fixed << std::setprecision(1) << "font_size_pt=" << s.editor.font_size_pt
+            << '\n';
+        out << "tab_width=" << s.editor.tab_width << '\n';
+        out << "indent_with_spaces=" << (s.editor.indent_with_spaces ? 1 : 0) << '\n';
+        out << "word_wrap=" << (s.editor.word_wrap ? 1 : 0) << '\n';
+        out << "show_line_numbers=" << (s.editor.show_line_numbers ? 1 : 0) << '\n';
+        out << "highlight_current_line=" << (s.editor.highlight_current_line ? 1 : 0) << '\n';
+        out << "show_whitespace=" << (s.editor.show_whitespace ? 1 : 0) << '\n';
+
+        out << "\n[autocomplete]\n";
+        out << "enabled=" << (s.autocomplete.enabled ? 1 : 0) << '\n';
+        out << "min_prefix_chars=" << s.autocomplete.min_prefix_chars << '\n';
+        out << "show_calltips=" << (s.autocomplete.show_calltips ? 1 : 0) << '\n';
+        out << "insert_parens=" << (s.autocomplete.insert_parens ? 1 : 0) << '\n';
+        out << "accept_on_tab=" << (s.autocomplete.accept_on_tab ? 1 : 0) << '\n';
+        out << "accept_on_enter=" << (s.autocomplete.accept_on_enter ? 1 : 0) << '\n';
+
+        out << "\n[sliders]\n";
+        out << "update_while_dragging=" << (s.sliders.update_while_dragging ? 1 : 0) << '\n';
+        out << "compile_debounce_ms=" << s.sliders.compile_debounce_ms << '\n';
+        out << "auto_open_drawer=" << (s.sliders.auto_open_drawer ? 1 : 0) << '\n';
+
+        out << "\n[paths]\n";
+        out << "avisynth_dll_path=" << pathToUtf8(s.paths.avisynth_dll_path) << '\n';
+        out << "filter_db_path=" << pathToUtf8(s.paths.filter_db_path) << '\n';
+        out << "quick_save_dir=" << pathToUtf8(s.paths.quick_save_dir) << '\n';
+        out << "restore_session_on_startup=" << (s.paths.restore_session_on_startup ? 1 : 0)
+            << '\n';
+        out << "autosave_interval_sec=" << s.paths.autosave_interval_sec << '\n';
+        for (const auto& dir : s.paths.autoload_dirs) {
+            out << "autoload_dir=" << pathToUtf8(dir) << '\n';
+        }
+
+        out << "\n[updates]\n";
+        out << "auto_check_on_startup=" << (s.updates.auto_check_on_startup ? 1 : 0) << '\n';
+        out << "skipped_version=" << s.updates.skipped_version << '\n';
+
+        out.flush();
+        if (!out) {
+            return std::unexpected("Failed while flushing settings file");
+        }
+    }
+
+#ifdef _WIN32
+    if (!MoveFileExW(tmp_path.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        return std::unexpected("Atomic MoveFileExW replace failed for settings file");
+    }
+#else
+    std::filesystem::rename(tmp_path, path, ec);
+    if (ec) {
+        return std::unexpected("Failed to atomically replace settings file");
+    }
+#endif
+    return {};
+}
+
+std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return std::unexpected("Settings file not found");
+    }
+
+    AppSettings s;
+    std::string section;
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::string t = trim(line);
+        if (t.empty() || t[0] == '#' || t[0] == ';') {
+            continue;
+        }
+        if (t.front() == '[' && t.back() == ']') {
+            section = trim(std::string_view(t).substr(1, t.size() - 2));
+            continue;
+        }
+        const auto eq = t.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = trim(std::string_view(t).substr(0, eq));
+        const std::string val = trim(std::string_view(t).substr(eq + 1));
+
+        if (section == "video") {
+            if (key == "update_while_dragging") s.video.update_while_dragging = parseBool(val, true);
+            else if (key == "focus_preview_on_refresh") s.video.focus_preview_on_refresh = parseBool(val, false);
+            else if (key == "auto_refresh_on_edit") s.video.auto_refresh_on_edit = parseBool(val, false);
+            else if (key == "auto_refresh_debounce_ms") s.video.auto_refresh_debounce_ms = parseInt(val, 350, 50, 5000);
+            else if (key == "shared_timeline") s.video.shared_timeline = parseBool(val, true);
+            else if (key == "shared_timeline_same_chars_only") s.video.shared_timeline_same_chars_only = parseBool(val, true);
+            else if (key == "mouse_wheel") s.video.mouse_wheel = static_cast<WheelFunction>(parseInt(val, 0, 0, 2));
+            else if (key == "startup_zoom") s.video.startup_zoom = static_cast<StartupZoom>(parseInt(val, 0, 0, 2));
+            else if (key == "last_zoom_percent") s.video.last_zoom_percent = parseDouble(val, 100.0, 10.0, 3200.0);
+            else if (key == "default_yuv_matrix") s.video.default_yuv_matrix = parseInt(val, 0, 0, 7);
+            else if (key == "default_color_range") s.video.default_color_range = parseInt(val, 0, 0, 2);
+            else if (key == "default_hdr_output") s.video.default_hdr_output = parseInt(val, 0, 0, 2);
+            else if (key == "default_tone_map") s.video.default_tone_map = parseInt(val, 1, 0, 3);
+            else if (key == "show_pixel_grid") s.video.show_pixel_grid = parseBool(val, true);
+            else if (key == "show_alpha_checkerboard") s.video.show_alpha_checkerboard = parseBool(val, false);
+            else if (key == "frame_cache_mb") s.video.frame_cache_mb = parseInt(val, 512, 64, 8192);
+            else if (key == "prefetch_ahead") s.video.prefetch_ahead = parseInt(val, 8, 0, 64);
+            else if (key == "prefetch_behind") s.video.prefetch_behind = parseInt(val, 2, 0, 32);
+        } else if (section == "editor") {
+            if (key == "dark_theme") s.editor.dark_theme = parseBool(val, true);
+            else if (key == "vertical_split") s.editor.vertical_split = parseBool(val, true);
+            else if (key == "font_family") s.editor.font_family = val;
+            else if (key == "font_size_pt") s.editor.font_size_pt = parseDouble(val, 10.5, 7.0, 28.0);
+            else if (key == "tab_width") s.editor.tab_width = parseInt(val, 4, 1, 16);
+            else if (key == "indent_with_spaces") s.editor.indent_with_spaces = parseBool(val, true);
+            else if (key == "word_wrap") s.editor.word_wrap = parseBool(val, false);
+            else if (key == "show_line_numbers") s.editor.show_line_numbers = parseBool(val, true);
+            else if (key == "highlight_current_line") s.editor.highlight_current_line = parseBool(val, true);
+            else if (key == "show_whitespace") s.editor.show_whitespace = parseBool(val, false);
+        } else if (section == "autocomplete") {
+            if (key == "enabled") s.autocomplete.enabled = parseBool(val, true);
+            else if (key == "min_prefix_chars") s.autocomplete.min_prefix_chars = parseInt(val, 2, 1, 8);
+            else if (key == "show_calltips") s.autocomplete.show_calltips = parseBool(val, true);
+            else if (key == "insert_parens") s.autocomplete.insert_parens = parseBool(val, true);
+            else if (key == "accept_on_tab") s.autocomplete.accept_on_tab = parseBool(val, true);
+            else if (key == "accept_on_enter") s.autocomplete.accept_on_enter = parseBool(val, true);
+        } else if (section == "sliders") {
+            if (key == "update_while_dragging") s.sliders.update_while_dragging = parseBool(val, true);
+            else if (key == "compile_debounce_ms") s.sliders.compile_debounce_ms = parseInt(val, 40, 10, 1000);
+            else if (key == "auto_open_drawer") s.sliders.auto_open_drawer = parseBool(val, false);
+        } else if (section == "paths") {
+            if (key == "avisynth_dll_path" && !val.empty()) s.paths.avisynth_dll_path = utf8ToPath(val);
+            else if (key == "filter_db_path" && !val.empty()) s.paths.filter_db_path = utf8ToPath(val);
+            else if (key == "quick_save_dir" && !val.empty()) s.paths.quick_save_dir = utf8ToPath(val);
+            else if (key == "restore_session_on_startup") s.paths.restore_session_on_startup = parseBool(val, true);
+            else if (key == "autosave_interval_sec") s.paths.autosave_interval_sec = parseInt(val, 30, 5, 600);
+            else if (key == "autoload_dir" && !val.empty()) s.paths.autoload_dirs.push_back(utf8ToPath(val));
+        } else if (section == "updates") {
+            if (key == "auto_check_on_startup") s.updates.auto_check_on_startup = parseBool(val, true);
+            else if (key == "skipped_version") s.updates.skipped_version = val;
+        }
+    }
+    return s;
+}
+
+}  // namespace avsprism::engine
