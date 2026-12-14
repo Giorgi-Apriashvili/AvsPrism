@@ -6,6 +6,7 @@
 #include "ui/panels/SettingsDialog.h"
 
 #include <QApplication>
+#include <QCursor>
 #include <QDir>
 #include <QGuiApplication>
 #include <QLineEdit>
@@ -14,6 +15,7 @@
 #include <QPixmap>
 #include <QScreen>
 #include <QTest>
+#include <QToolTip>
 #include <QtTest/QSignalSpy>
 
 #ifdef _WIN32
@@ -119,6 +121,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(win.autocompleteEngine().snapshotCatalog().size() >= 100, 12000);
         QVERIFY(!win.previewPane()->viewport()->isErrorBannerVisible());
 
+        QCursor::setPos(0, 0);
+        QToolTip::hideText();
+        QTest::qWait(80);
         captureWindowIfRequested(&win, QStringLiteral("01_dark_main.png"));
 
         // 2. Autocomplete popup + Enter acceptance (no stray newline!) + Calltip

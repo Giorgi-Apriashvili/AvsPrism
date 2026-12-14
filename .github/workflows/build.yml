@@ -1,0 +1,135 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-windows:
+    name: Windows 11 x64 (MSVC + Qt 6.10.3)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify release tag matches CMakeLists.txt and version.h
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(\s*AvsPrism[\s\S]*?VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
+            throw "Could not read VERSION from CMakeLists.txt"
+          }
+          $cmakeVer = $Matches[1]
+          $verH = Get-Content src/version.h -Raw
+          if ($verH -notmatch 'kVersionString\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
+            throw "Could not read kVersionString from src/version.h"
+          }
+          $headerVer = $Matches[1]
+          if ($tag -ne $cmakeVer -or $tag -ne $headerVer) {
+            throw "Version mismatch: tag=$tag, CMakeLists.txt=$cmakeVer, src/version.h=$headerVer"
+          }
+          Write-Host "Verified release version: v$tag"
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Qt 6.10.3 (MSVC x64 + QtSvg)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtsvg'
+          cache: true
+
+      - name: Install AviSynth+ 3.7.6 x64 for live plugin compatibility tests
+        run: |
+          $url = "https://github.com/AviSynth/AviSynthPlus/releases/download/v3.7.6/AviSynthPlus_3.7.6_20261025.exe"
+          $out = Join-Path $env:RUNNER_TEMP "AviSynthPlus_setup.exe"
+          Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+          Start-Process -FilePath $out -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
+          if (-not (Test-Path "$env:SystemRoot\System32\AviSynth.dll")) {
+            throw "AviSynth.dll was not installed to System32"
+          }
+          Write-Host "Installed AviSynth+ 3.7.6 x64 successfully."
+
+      - name: Configure & Build (win11-msvc-release)
+        run: |
+          cmake --preset win11-msvc-release -DCMAKE_PREFIX_PATH="$env:Qt6_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset win11-msvc-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Engine, AviSynth+ Plugin Compat, WARP D3D11 & Updater Tests
+        run: |
+          ctest --preset win11-msvc-release --output-on-failure -E avsprism_ui_tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Portable ZIP, Inno Setup Installer & SHA256SUMS.txt
+        run: |
+          .\scripts\package_release.ps1 `
+            -Preset win11-msvc-release `
+            -QtBinDir (Join-Path $env:Qt6_DIR "bin") `
+            -SkipBuild `
+            -RequireInstaller
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: avsprism-windows-x64
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: avsprism-windows-x64
+          path: release-assets
+
+      - name: Verify release asset set
+        run: |
+          ls -la release-assets
+          test -f release-assets/SHA256SUMS.txt
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/*.exe
+            release-assets/*.zip
+            release-assets/SHA256SUMS.txt
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
