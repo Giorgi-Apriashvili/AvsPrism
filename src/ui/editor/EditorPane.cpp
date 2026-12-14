@@ -76,7 +76,7 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
         hidePopups();
     });
     connect(editor_, &AvsScintillaEditor::charAdded, this, [this](char ch) {
-        if (isCompletionTriggerChar(ch)) {
+        if (ac_settings_.enabled && isCompletionTriggerChar(ch)) {
             refreshCompletion(false);
         } else if (ch == ' ' || ch == ')' || ch == ';' || ch == '\r' || ch == '\n') {
             explicit_popup_active_ = false;
@@ -117,7 +117,10 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
                 completion_popup_->pageUp();
                 return true;
             }
-            if ((vk == VK_TAB || vk == VK_RETURN) && !shift) {
+            const bool accept_key =
+                (vk == VK_TAB && ac_settings_.accept_on_tab) ||
+                (vk == VK_RETURN && ac_settings_.accept_on_enter);
+            if (accept_key && !shift) {
                 explicit_popup_active_ = false;
                 return completion_popup_->acceptCurrent();
             }
@@ -179,6 +182,19 @@ void EditorPane::applyTheme(AppTheme theme) {
     find_bar_->applyTheme(theme);
 }
 
+void EditorPane::applySettings(const engine::EditorSettings& editor_settings,
+                               const engine::AutocompleteSettings& ac_settings) {
+    ac_settings_ = ac_settings;
+    editor_->applyEditorSettings(editor_settings);
+    if (!ac_settings_.enabled) {
+        explicit_popup_active_ = false;
+        completion_popup_->hidePopup();
+    }
+    if (!ac_settings_.show_calltips) {
+        calltip_widget_->hideCalltip();
+    }
+}
+
 void EditorPane::setErrorSquiggle(int line_1based, int column_1based, const QString& message) {
     editor_->setErrorSquiggle(line_1based, column_1based, message);
 }
@@ -212,12 +228,13 @@ void EditorPane::refreshCompletion(bool explicit_trigger) {
     const std::size_t pos = editor_->cursorByteOffset();
     const auto res = autocomplete_->complete(src, pos, script_dir_, 40);
 
+    const auto min_chars = static_cast<std::size_t>(std::max(1, ac_settings_.min_prefix_chars));
     const bool auto_eligible =
-        !res.context.prefix.empty() || res.context.kind == engine::CursorKind::OopMember ||
+        res.context.prefix.size() >= min_chars || res.context.kind == engine::CursorKind::OopMember ||
         res.context.kind == engine::CursorKind::SliderTag ||
         res.context.kind == engine::CursorKind::StringPath;
 
-    if (res.items.empty() || (!explicit_trigger && !auto_eligible)) {
+    if (res.items.empty() || (!explicit_trigger && (!ac_settings_.enabled || !auto_eligible))) {
         explicit_popup_active_ = false;
         completion_popup_->hidePopup();
         return;
@@ -232,7 +249,7 @@ void EditorPane::refreshCompletion(bool explicit_trigger) {
 }
 
 void EditorPane::refreshCalltip() {
-    if (autocomplete_ == nullptr || !editor_->isCaretInViewport()) {
+    if (!ac_settings_.show_calltips || autocomplete_ == nullptr || !editor_->isCaretInViewport()) {
         calltip_widget_->hideCalltip();
         return;
     }
@@ -254,7 +271,8 @@ void EditorPane::onCompletionAccepted(const engine::CompletionItem& item) {
     std::string replacement = item.insert_text;
     std::size_t caret_offset = std::string::npos;
 
-    if (isFunctionCompletion(item.kind) && !replacement.empty() && replacement.back() != '(') {
+    if (ac_settings_.insert_parens && isFunctionCompletion(item.kind) && !replacement.empty() &&
+        replacement.back() != '(') {
         const bool next_is_paren =
             (last_replace_end_ < src.size() && src[last_replace_end_] == '(');
         if (!next_is_paren) {

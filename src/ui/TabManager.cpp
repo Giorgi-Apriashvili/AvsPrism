@@ -3,6 +3,8 @@
 
 #include <QMetaObject>
 
+#include <algorithm>
+
 namespace avsprism::ui {
 
 TabManager::TabManager(std::shared_ptr<avs::AvsLibrary> library, QObject* parent)
@@ -26,11 +28,12 @@ int TabManager::createTab(const QString& title, const QString& initial_script,
     tab->title = title;
     tab->file_path = file_path;
     tab->script_text = initial_script;
-    tab->cache = std::make_shared<engine::FrameCache>(512ULL * 1024ULL * 1024ULL);
+    tab->cache = std::make_shared<engine::FrameCache>(
+        static_cast<std::size_t>(std::clamp(cache_mb_, 64, 8192)) * 1024ULL * 1024ULL);
 
     if (library_) {
         tab->scheduler = std::make_shared<engine::FrameScheduler>(
-            std::make_unique<engine::InProcessSession>(library_), tab->cache);
+            std::make_unique<engine::InProcessSession>(library_), tab->cache, sched_config_);
         if (!autoload_dirs_.empty()) {
             tab->scheduler->setAutoloadDirs(autoload_dirs_);
         }
@@ -221,11 +224,35 @@ void TabManager::clearAllCaches() {
     }
 }
 
+void TabManager::applyCacheSettings(int frame_cache_mb, int prefetch_ahead, int prefetch_behind) {
+    cache_mb_ = std::clamp(frame_cache_mb, 64, 8192);
+    sched_config_.prefetch_ahead = std::clamp(prefetch_ahead, 0, 64);
+    sched_config_.prefetch_behind = std::clamp(prefetch_behind, 0, 16);
+    const std::size_t bytes = static_cast<std::size_t>(cache_mb_) * 1024ULL * 1024ULL;
+    for (auto& t : tabs_) {
+        if (t && t->cache) {
+            t->cache->setMaxBytes(bytes);
+        }
+        if (t && t->scheduler) {
+            t->scheduler->setConfig(sched_config_);
+        }
+    }
+}
+
 void TabManager::addAutoloadDir(std::filesystem::path dir) {
     if (dir.empty()) {
         return;
     }
     autoload_dirs_.push_back(std::move(dir));
+    for (auto& t : tabs_) {
+        if (t && t->scheduler) {
+            t->scheduler->setAutoloadDirs(autoload_dirs_);
+        }
+    }
+}
+
+void TabManager::setAutoloadDirs(std::vector<std::filesystem::path> dirs) {
+    autoload_dirs_ = std::move(dirs);
     for (auto& t : tabs_) {
         if (t && t->scheduler) {
             t->scheduler->setAutoloadDirs(autoload_dirs_);

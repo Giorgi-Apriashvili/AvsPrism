@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/AppSettings.h"
 #include "engine/AvsLexer.h"
 #include "ui/ThemeManager.h"
 
@@ -80,6 +81,7 @@ public:
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
     void applyTheme(AppTheme theme);
+    void applyEditorSettings(const engine::EditorSettings& settings);
 
     void setErrorSquiggle(int line_1based, int column_1based, const QString& message);
     void clearErrorSquiggle();
@@ -133,6 +135,7 @@ private:
 #endif
 
     engine::AvsLexer lexer_;
+    engine::EditorSettings editor_settings_;
     AppTheme theme_ = AppTheme::Dark;
     KeyInterceptor key_interceptor_;
     bool suppress_text_changed_ = false;

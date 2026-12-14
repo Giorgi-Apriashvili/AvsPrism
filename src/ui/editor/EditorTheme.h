@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/AppSettings.h"
 #include "engine/AvsLexer.h"
 #include "ui/ThemeManager.h"
 
@@ -48,7 +49,8 @@ inline constexpr int kIndicatorError = 8;
 
 #ifdef _WIN32
 void configureScintillaControl(void* sci_hwnd, double dpr = 1.0) noexcept;
-void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr = 1.0) noexcept;
+void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr = 1.0,
+                           const engine::EditorSettings* settings = nullptr) noexcept;
 #endif
 
 }  // namespace avsprism::ui

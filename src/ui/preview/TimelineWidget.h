@@ -24,6 +24,7 @@ public:
     void setTrimRanges(std::vector<engine::TrimRange> trims);
     void setLoopRange(int start_frame, int end_frame);
     void clearLoopRange();
+    void setUpdateWhileDragging(bool enabled) noexcept { update_while_dragging_ = enabled; }
     void applyTheme(AppTheme theme);
 
     [[nodiscard]] int currentFrame() const noexcept { return current_frame_; }
@@ -51,6 +52,7 @@ private:
     int current_frame_ = 0;
     int hover_frame_ = -1;
     bool scrubbing_ = false;
+    bool update_while_dragging_ = true;
     bool has_loop_ = false;
     int loop_start_ = 0;
     int loop_end_ = 0;

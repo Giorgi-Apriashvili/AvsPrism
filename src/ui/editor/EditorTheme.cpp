@@ -142,7 +142,8 @@ void configureScintillaControl(void* sci_hwnd, double dpr) noexcept {
     sciSend(hwnd, SCI_INDICSETSTYLE, kIndicatorError, INDIC_SQUIGGLEPIXMAP);
 }
 
-void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr) noexcept {
+void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr,
+                           const engine::EditorSettings* settings) noexcept {
     auto* hwnd = static_cast<HWND>(sci_hwnd);
     if (hwnd == nullptr) {
         return;
@@ -152,13 +153,27 @@ void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr) noexcept 
     // Enable native Windows 11 Dark / Light scrollbars on the Win32 Scintilla HWND
     SetWindowTheme(hwnd, theme == AppTheme::Dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
 
-    const QByteArray mono_utf8 = ThemeManager::preferredMonoFontFamily().toUtf8();
+    const QString family =
+        (settings != nullptr && !settings->font_family.empty())
+            ? QString::fromUtf8(settings->font_family)
+            : ThemeManager::preferredMonoFontFamily();
+    const double pt = (settings != nullptr) ? std::clamp(settings->font_size_pt, 7.0, 28.0) : 10.5;
+    const QByteArray mono_utf8 = family.toUtf8();
     sciSend(hwnd, SCI_STYLESETFONT, STYLE_DEFAULT,
             reinterpret_cast<std::intptr_t>(mono_utf8.constData()));
-    sciSend(hwnd, SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT, 1050);  // 10.5 pt
+    sciSend(hwnd, SCI_STYLESETSIZEFRACTIONAL, STYLE_DEFAULT,
+            static_cast<std::intptr_t>(std::lround(pt * 100.0)));
     sciSend(hwnd, SCI_STYLESETBACK, STYLE_DEFAULT, toBgr(p.background));
     sciSend(hwnd, SCI_STYLESETFORE, STYLE_DEFAULT, toBgr(p.foreground));
     sciSend(hwnd, SCI_STYLECLEARALL);
+
+    if (settings != nullptr) {
+        sciSend(hwnd, SCI_SETTABWIDTH, static_cast<std::uintptr_t>(std::clamp(settings->tab_width, 1, 16)));
+        sciSend(hwnd, SCI_SETUSETABS, settings->indent_with_spaces ? 0 : 1);
+        sciSend(hwnd, SCI_SETWRAPMODE, settings->word_wrap ? SC_WRAP_WORD : SC_WRAP_NONE);
+        sciSend(hwnd, SCI_SETCARETLINEVISIBLE, settings->highlight_current_line ? 1 : 0);
+        sciSend(hwnd, SCI_SETVIEWWS, settings->show_whitespace ? SCWS_VISIBLEALWAYS : SCWS_INVISIBLE);
+    }
 
     sciSend(hwnd, SCI_STYLESETBACK, STYLE_LINENUMBER, toBgr(p.gutter_bg));
     sciSend(hwnd, SCI_STYLESETFORE, STYLE_LINENUMBER, toBgr(p.gutter_fg));

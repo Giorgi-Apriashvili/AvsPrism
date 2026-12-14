@@ -1,6 +1,7 @@
 #pragma once
 
 #include "avs/FrameBuffer.h"
+#include "engine/AppSettings.h"
 #include "render/D3D11VideoRenderer.h"
 #include "ui/ThemeManager.h"
 
@@ -62,10 +63,12 @@ public:
 
     void focusPreview();
     [[nodiscard]] bool hasPreviewFocus() const noexcept;
+    void setWheelFunction(engine::WheelFunction fn) noexcept;
     void applyTheme(AppTheme theme);
 
 signals:
     void zoomChanged(double percent, bool fit_mode);
+    void wheelStepRequested(int delta);
     void splitPositionChanged(float split_pos);
     void pixelHovered(int x, int y, const avsprism::avs::PixelSample& sample,
                       const avsprism::avs::PixelFormatInfo& format);

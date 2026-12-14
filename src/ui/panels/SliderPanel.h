@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/AppSettings.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
 #include "engine/SliderParser.h"
@@ -36,6 +37,7 @@ public:
 
     // Parses script text and rebuilds or updates controls in-place.
     void syncFromScript(const QString& script_text, bool reset_baselines = false);
+    void applySettings(const engine::SliderSettings& settings);
     void applyTheme(AppTheme theme);
 
 signals:
@@ -44,7 +46,7 @@ signals:
 
 private:
     void rebuildControls();
-    void applySliderChange(std::size_t index, double value);
+    void applySliderChange(std::size_t index, double value, bool trigger_compile = true);
     void applyToggleChange(std::size_t index, bool enabled);
     void resetAllToBaseline();
     void openGenerateFilterDialog();
@@ -68,6 +70,7 @@ private:
     std::vector<QButtonGroup*> radio_groups_;
     std::string last_structure_key_;
     bool internal_update_ = false;
+    engine::SliderSettings settings_;
     AppTheme theme_ = AppTheme::Dark;
 
     QScrollArea* scroll_area_ = nullptr;

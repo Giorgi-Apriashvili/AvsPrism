@@ -35,6 +35,10 @@ public:
     void setCachedRanges(std::vector<engine::FrameRange> ranges);
     void setTelemetryText(const QString& text);
     void applyViewportState(const render::ViewportState& state);
+    void setUpdateWhileDragging(bool enabled) noexcept {
+        timeline_->setUpdateWhileDragging(enabled);
+    }
+    void setWheelFunction(engine::WheelFunction fn) noexcept { viewport_->setWheelFunction(fn); }
     void applyTheme(AppTheme theme);
     void focusPreview();
 

@@ -274,6 +274,10 @@ void AvsScintillaEditor::applyRestyle() {
 }
 
 void AvsScintillaEditor::updateLineNumberMarginWidth() {
+    if (!editor_settings_.show_line_numbers) {
+        send(SCI_SETMARGINWIDTHN, kMarginLineNumbers, 0);
+        return;
+    }
     const int lines = std::max(1, static_cast<int>(send(SCI_GETLINECOUNT)));
     const int digits = std::max(3, static_cast<int>(std::to_string(lines).size()) + 1);
     const std::string sample(static_cast<std::size_t>(digits), '9');
@@ -517,7 +521,18 @@ void AvsScintillaEditor::applyTheme(AppTheme theme) {
     if (sci_hwnd_ == nullptr) {
         return;
     }
-    applyScintillaPalette(sci_hwnd_, theme, devicePixelRatioF());
+    applyScintillaPalette(sci_hwnd_, theme, devicePixelRatioF(), &editor_settings_);
+    applyRestyle();
+#endif
+}
+
+void AvsScintillaEditor::applyEditorSettings(const engine::EditorSettings& settings) {
+    editor_settings_ = settings;
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return;
+    }
+    applyScintillaPalette(sci_hwnd_, theme_, devicePixelRatioF(), &editor_settings_);
     applyRestyle();
 #endif
 }

@@ -236,7 +236,9 @@ void TimelineWidget::mousePressEvent(QMouseEvent* event) {
         scrubbing_ = true;
         const int f = xToFrame(event->position().x());
         setCurrentFrame(f);
-        emit seekRequested(f);
+        if (update_while_dragging_) {
+            emit seekRequested(f);
+        }
     }
 }
 
@@ -248,7 +250,12 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent* event) {
     hover_frame_ = f;
     if (scrubbing_) {
         setCurrentFrame(f);
-        emit seekRequested(f);
+        if (update_while_dragging_) {
+            emit seekRequested(f);
+        } else {
+            QToolTip::showText(event->globalPosition().toPoint(),
+                               QStringLiteral("Frame %1 / %2").arg(f).arg(total_frames_ - 1), this);
+        }
     } else {
         QToolTip::showText(event->globalPosition().toPoint(),
                            QStringLiteral("Frame %1 / %2").arg(f).arg(total_frames_ - 1), this);
@@ -258,7 +265,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent* event) {
 
 void TimelineWidget::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton) {
+        const bool was_scrubbing = scrubbing_;
         scrubbing_ = false;
+        if (was_scrubbing && !update_while_dragging_ && total_frames_ > 0) {
+            emit seekRequested(current_frame_);
+        }
         update();
     }
 }

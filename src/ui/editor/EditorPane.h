@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/AppSettings.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
 #include "ui/ThemeManager.h"
@@ -38,6 +39,8 @@ public:
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
     void applyTheme(AppTheme theme);
+    void applySettings(const engine::EditorSettings& editor_settings,
+                       const engine::AutocompleteSettings& ac_settings);
 
     void setErrorSquiggle(int line_1based, int column_1based, const QString& message);
     void clearErrorSquiggle();
@@ -71,6 +74,7 @@ private:
     CalltipWidget* calltip_widget_ = nullptr;
 
     const engine::AutocompleteEngine* autocomplete_ = nullptr;
+    engine::AutocompleteSettings ac_settings_;
     std::filesystem::path script_dir_;
     std::size_t last_replace_start_ = 0;
     std::size_t last_replace_end_ = 0;

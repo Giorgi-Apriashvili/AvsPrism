@@ -155,6 +155,8 @@ public:
 #endif
     }
 
+    void setWheelFunction(engine::WheelFunction fn) noexcept { wheel_fn_ = fn; }
+
     void zoomByFactor(double factor) {
         auto st = renderer_.viewportState();
         const float cur_zoom = effectiveZoom();
@@ -217,7 +219,14 @@ protected:
         if (std::abs(delta) < 1.0) {
             return;
         }
-        zoomByFactor(delta > 0.0 ? 1.15 : (1.0 / 1.15));
+        const bool ctrl = (event->modifiers() & Qt::ControlModifier) != 0;
+        const bool do_zoom = (wheel_fn_ == engine::WheelFunction::Zoom) ||
+                             (wheel_fn_ == engine::WheelFunction::FrameStepCtrlZoom && ctrl);
+        if (do_zoom) {
+            zoomByFactor(delta > 0.0 ? 1.15 : (1.0 / 1.15));
+        } else {
+            emit owner_->wheelStepRequested(delta > 0.0 ? 1 : -1);
+        }
         event->accept();
     }
 
@@ -360,6 +369,7 @@ private:
     bool attached_ = false;
     bool panning_ = false;
     bool dragging_split_ = false;
+    engine::WheelFunction wheel_fn_ = engine::WheelFunction::Zoom;
     QPointF last_drag_pos_;
 };
 
@@ -464,6 +474,10 @@ void VideoViewport::focusPreview() {
 
 bool VideoViewport::hasPreviewFocus() const noexcept {
     return focused_;
+}
+
+void VideoViewport::setWheelFunction(engine::WheelFunction fn) noexcept {
+    canvas_->setWheelFunction(fn);
 }
 
 void VideoViewport::applyTheme(AppTheme theme) {

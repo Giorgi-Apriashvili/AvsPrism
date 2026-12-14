@@ -130,6 +130,11 @@ void SliderPanel::syncFromScript(const QString& script_text, bool reset_baseline
     }
 }
 
+void SliderPanel::applySettings(const engine::SliderSettings& settings) {
+    settings_ = settings;
+    compile_debounce_->setInterval(std::clamp(settings_.compile_debounce_ms, 0, 1000));
+}
+
 void SliderPanel::applyTheme(AppTheme theme) {
     theme_ = theme;
     const auto c = ThemeManager::colors(theme);
@@ -228,14 +233,21 @@ void SliderPanel::rebuildControls() {
         slider_handles_.push_back(SliderRowHandles{spin, slider, reset_btn, def.min_value, span, steps});
 
         connect(slider, &QSlider::valueChanged, this,
-                [this, i, spin, min_v = def.min_value, span, steps](int tick) {
+                [this, i, slider, spin, min_v = def.min_value, span, steps](int tick) {
                     const double val = min_v + (static_cast<double>(tick) / steps) * span;
                     {
                         const QSignalBlocker b(spin);
                         spin->setValue(val);
                     }
-                    applySliderChange(i, val);
+                    const bool compile_now =
+                        settings_.update_while_dragging || !slider->isSliderDown();
+                    applySliderChange(i, val, compile_now);
                 });
+        connect(slider, &QSlider::sliderReleased, this, [this]() {
+            if (!settings_.update_while_dragging) {
+                compile_debounce_->start();
+            }
+        });
         connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
                 [this, i, slider, min_v = def.min_value, span, steps](double val) {
                     const int tick = std::clamp(
@@ -292,11 +304,13 @@ void SliderPanel::rebuildControls() {
     content_layout_->addStretch(1);
 }
 
-void SliderPanel::applySliderChange(std::size_t index, double value) {
+void SliderPanel::applySliderChange(std::size_t index, double value, bool trigger_compile) {
     internal_update_ = true;
     current_script_ = engine::SliderParser::updateSliderValue(current_script_, index, value);
     emit scriptUpdated(QString::fromUtf8(current_script_), false);
-    compile_debounce_->start();
+    if (trigger_compile) {
+        compile_debounce_->start();
+    }
     internal_update_ = false;
 }
 
