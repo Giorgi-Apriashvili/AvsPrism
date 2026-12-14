@@ -41,7 +41,11 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
     REQUIRE(m[1].str() == std::string(avsprism::kVersionString));
 
     // 2. Inno Setup AppId matches kInstallerUninstallKey and asset naming matches Updater
+    const std::string ver_rc = readTextFile(root / "cmake/version.rc.in");
+    REQUIRE(ver_rc.find("VALUE \"FileDescription\",  \"AvsPrism\\0\"") != std::string::npos);
+
     const std::string iss = readTextFile(root / "installer/AvsPrism.iss.in");
+    REQUIRE(iss.find("FriendlyAppName\"; ValueData: \"AvsPrism\"") != std::string::npos);
     REQUIRE(iss.find("AppId={{8D4A6F1B-9C3E-4A2D-B7E5-3F1C9E2A6D44}") != std::string::npos);
     REQUIRE(avsprism::engine::kInstallerUninstallKey.find(
                 "{8D4A6F1B-9C3E-4A2D-B7E5-3F1C9E2A6D44}_is1") != std::string_view::npos);

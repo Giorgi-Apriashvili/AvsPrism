@@ -18,7 +18,7 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName",      "Giorgi Apriashvili\0"
-            VALUE "FileDescription",  "AvsPrism - Modern C++23 AviSynth+ Studio\0"
+            VALUE "FileDescription",  "AvsPrism\0"
             VALUE "FileVersion",      "@PROJECT_VERSION@.0\0"
             VALUE "InternalName",     "AvsPrism\0"
             VALUE "LegalCopyright",   "Copyright (C) Giorgi Apriashvili (GPL-3.0)\0"

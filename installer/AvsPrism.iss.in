@@ -58,6 +58,8 @@ Root: HKCU; Subkey: "Software\Classes\.avsi"; ValueType: string; ValueName: ""; 
 Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script"; ValueType: string; ValueName: ""; ValueData: "AviSynth+ Script"; Flags: uninsdeletekey; Tasks: assocavs
 Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\AvsPrism.exe,0"; Tasks: assocavs
 Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AvsPrism.exe"" ""%1"""; Tasks: assocavs
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "AvsPrism"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AvsPrism.exe"" ""%1"""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\AvsPrism.exe"; Description: "{cm:LaunchProgram,AvsPrism}"; Flags: nowait postinstall skipifsilent
