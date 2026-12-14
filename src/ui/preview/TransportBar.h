@@ -21,6 +21,9 @@ public:
     void setClipBounds(int total_frames, double fps);
     void setCurrentFrame(int frame);
     void setZoomLabel(double percent, bool fit_mode);
+    void syncDisplayControls(render::CompareMode compare, render::ChannelView channel,
+                             render::ColorMatrix matrix);
+    [[nodiscard]] QString currentTimecode() const { return lbl_timecode_->text(); }
     void setTelemetryText(const QString& text);
     void refreshIcons(const QColor& icon_color);
 

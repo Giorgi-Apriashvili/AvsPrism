@@ -73,6 +73,7 @@ signals:
     void keyActionRequested(avsprism::ui::PreviewKeyAction action);
     void focusChanged(bool focused);
     void errorBannerClicked();
+    void contextMenuRequested(const QPoint& global_pos);
 
 private:
     class NativeD3DCanvas;

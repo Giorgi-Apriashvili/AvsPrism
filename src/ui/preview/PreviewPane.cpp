@@ -63,6 +63,8 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     connect(timeline_, &TimelineWidget::keyActionRequested, this, handlePreviewKey);
     connect(viewport_, &VideoViewport::focusChanged, this, &PreviewPane::previewFocusChanged);
     connect(viewport_, &VideoViewport::errorBannerClicked, this, &PreviewPane::errorBannerClicked);
+    connect(viewport_, &VideoViewport::contextMenuRequested, this,
+            &PreviewPane::contextMenuRequested);
 
     connect(timeline_, &TimelineWidget::seekRequested, this, [this](int frame) {
         playback_.setCurrentFrame(frame);
@@ -139,6 +141,12 @@ void PreviewPane::setCachedRanges(std::vector<engine::FrameRange> ranges) {
 
 void PreviewPane::setTelemetryText(const QString& text) {
     transport_->setTelemetryText(text);
+}
+
+void PreviewPane::applyViewportState(const render::ViewportState& state) {
+    viewport_->setViewportState(state);
+    transport_->syncDisplayControls(state.compare_mode, state.colorimetry.channel_view,
+                                    state.colorimetry.matrix);
 }
 
 void PreviewPane::applyTheme(AppTheme theme) {

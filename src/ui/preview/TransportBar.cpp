@@ -217,6 +217,36 @@ void TransportBar::setTelemetryText(const QString& text) {
     lbl_telemetry_->setText(text);
 }
 
+void TransportBar::syncDisplayControls(render::CompareMode compare, render::ChannelView channel,
+                                       render::ColorMatrix matrix) {
+    {
+        const QSignalBlocker b(combo_compare_);
+        const int idx = static_cast<int>(compare);
+        if (idx >= 0 && idx < combo_compare_->count()) {
+            combo_compare_->setCurrentIndex(idx);
+        }
+    }
+    {
+        const QSignalBlocker b(combo_channel_);
+        const int idx = static_cast<int>(channel);
+        if (idx >= 0 && idx < combo_channel_->count()) {
+            combo_channel_->setCurrentIndex(idx);
+        }
+    }
+    {
+        const QSignalBlocker b(combo_matrix_);
+        int idx = 0;
+        switch (matrix) {
+            case render::ColorMatrix::Bt709: idx = 1; break;
+            case render::ColorMatrix::Bt601: idx = 2; break;
+            case render::ColorMatrix::Bt2020Ncl: idx = 3; break;
+            case render::ColorMatrix::YCgCo: idx = 4; break;
+            default: idx = 0; break;
+        }
+        combo_matrix_->setCurrentIndex(idx);
+    }
+}
+
 QString TransportBar::formatTimecode(int frame) const {
     const double sec = (fps_ > 0.0) ? (static_cast<double>(std::max(0, frame)) / fps_) : 0.0;
     const int total_ms = static_cast<int>(std::llround(sec * 1000.0));

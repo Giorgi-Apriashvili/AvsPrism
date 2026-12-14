@@ -280,6 +280,53 @@ private slots:
             pm.close();
         }
 
+        // 7. Bottom activity progress bar + Video Preview right-click context menu verification
+        win.beginActivity("test_index", QStringLiteral("Indexing clip.mkv (FFMS2)..."));
+        QCOMPARE(win.activityProgressBar()->minimum(), 0);
+        QCOMPARE(win.activityProgressBar()->maximum(), 0);
+        QVERIFY(win.activityStatusLabel()->text().contains(QStringLiteral("Indexing clip.mkv")));
+
+        auto ctx_menu = win.buildVideoContextMenu();
+        QVERIFY(ctx_menu != nullptr);
+        QMenu* display_sub = nullptr;
+        for (QAction* act : ctx_menu->actions()) {
+            if (act->menu() && act->text() == QStringLiteral("Display")) {
+                display_sub = act->menu();
+                break;
+            }
+        }
+        QVERIFY2(display_sub != nullptr, "Video context menu must contain Display submenu");
+
+        // Verify Display -> Flip -> Flip Vertically updates ViewportState
+        QAction* flip_v_act = nullptr;
+        for (QAction* a : display_sub->actions()) {
+            if (a->menu() && a->text() == QStringLiteral("Flip")) {
+                for (QAction* fa : a->menu()->actions()) {
+                    if (fa->text() == QStringLiteral("Flip Vertically")) {
+                        flip_v_act = fa;
+                    }
+                }
+            }
+        }
+        QVERIFY(flip_v_act != nullptr);
+        flip_v_act->trigger();
+        QVERIFY(win.previewPane()->viewport()->viewportState().flip_vertical);
+        flip_v_act->trigger();
+        QVERIFY(!win.previewPane()->viewport()->viewportState().flip_vertical);
+
+        // Capture live screenshot showing both the right-click context menu + active progress bar
+        const QPoint vp_center =
+            win.previewPane()->viewport()->mapToGlobal(QPoint(180, 30));
+        ctx_menu->popup(vp_center);
+        QTest::qWait(180);
+        captureWindowIfRequested(&win, QStringLiteral("11_context_menu_progress.png"));
+        ctx_menu->close();
+
+        win.endActivity("test_index");
+        QCOMPARE(win.activityProgressBar()->maximum(), 100);
+        QCOMPARE(win.activityProgressBar()->value(), 0);
+        QCOMPARE(win.activityStatusLabel()->text(), QStringLiteral("Ready"));
+
 #ifdef _WIN32
         if (auto* hwnd = reinterpret_cast<HWND>(win.winId())) {
             SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);

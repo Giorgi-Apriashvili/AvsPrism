@@ -1,5 +1,6 @@
 #include "ui/preview/VideoViewport.h"
 
+#include <QContextMenuEvent>
 #include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -314,6 +315,12 @@ protected:
     }
 
     void leaveEvent(QEvent*) override { emit owner_->pixelHoverLeft(); }
+
+    void contextMenuEvent(QContextMenuEvent* event) override {
+        focusNative();
+        emit owner_->contextMenuRequested(event->globalPos());
+        event->accept();
+    }
 
 private:
     QSize physicalSize() const noexcept {

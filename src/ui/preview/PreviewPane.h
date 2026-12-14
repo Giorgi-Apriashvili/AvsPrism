@@ -34,6 +34,7 @@ public:
     void clearCompareFrame();
     void setCachedRanges(std::vector<engine::FrameRange> ranges);
     void setTelemetryText(const QString& text);
+    void applyViewportState(const render::ViewportState& state);
     void applyTheme(AppTheme theme);
     void focusPreview();
 
@@ -49,6 +50,7 @@ signals:
     void focusEditorRequested();
     void previewFocusChanged(bool focused);
     void errorBannerClicked();
+    void contextMenuRequested(const QPoint& global_pos);
 
 private:
     VideoViewport* viewport_ = nullptr;

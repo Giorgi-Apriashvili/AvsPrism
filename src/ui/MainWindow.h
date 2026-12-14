@@ -22,6 +22,7 @@
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QProgressBar>
 #include <QSplitter>
 #include <QTabBar>
@@ -74,6 +75,7 @@ public:
                        int progress_pct = -1);
     void endActivity(const std::string& key);
     void flashStatusMessage(const QString& message, int duration_ms = 2500);
+    [[nodiscard]] std::unique_ptr<QMenu> buildVideoContextMenu();
 
 signals:
     void catalogUpdated();
@@ -108,7 +110,9 @@ private:
     void openPluginManagerDialog();
     void openCommandPalette();
     void saveFrameSnapshotDialog();
+    void quickSaveFramePng();
     void copyFrameToClipboard();
+    void showVideoContextMenu(const QPoint& global_pos);
     void runGpuAutocrop(int mod_align);
     void syncAudioPlayback(bool playing);
     void saveSessionSnapshot();

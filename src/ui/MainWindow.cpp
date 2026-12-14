@@ -444,7 +444,7 @@ void MainWindow::buildLayout() {
     status_activity_ = new QLabel(QStringLiteral("Ready"), this);
     status_activity_->setProperty("role", "muted");
     status_activity_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    status_activity_->setMinimumWidth(140);
+    status_activity_->setContentsMargins(6, 0, 4, 0);
 
     status_progress_ = new QProgressBar(this);
     status_progress_->setObjectName(QStringLiteral("ActivityBar"));
@@ -455,11 +455,13 @@ void MainWindow::buildLayout() {
 
     status_pixel_ = new QLabel(this);
     status_pixel_->setProperty("role", "mono");
-    status_pixel_->setMinimumWidth(190);
     status_pixel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    status_pixel_->setContentsMargins(6, 0, 6, 0);
+    status_pixel_->hide();
+
     status_cursor_ = new QLabel(QStringLiteral("Ln 1, Col 1"), this);
     status_cursor_->setProperty("role", "mono");
-    status_cursor_->setMinimumWidth(84);
+    status_cursor_->setMinimumWidth(80);
     status_cursor_->setAlignment(Qt::AlignCenter);
 
     status_focus_btn_ = new QToolButton(this);
@@ -528,6 +530,7 @@ void MainWindow::connectSignals() {
             updateFocusBadge(true);
         }
     });
+    connect(preview_, &PreviewPane::contextMenuRequested, this, &MainWindow::showVideoContextMenu);
     connect(preview_, &PreviewPane::errorBannerClicked, this, [this]() {
         if (auto* tab = tabs_->activeTab(); tab && tab->last_error.has_value()) {
             if (tab->last_error->line > 0) {
@@ -657,26 +660,29 @@ void MainWindow::connectSignals() {
             [this](int x, int y, const avs::PixelSample& s, const avs::PixelFormatInfo& fmt) {
                 if (!s.valid) {
                     status_pixel_->clear();
+                    status_pixel_->hide();
                     return;
                 }
                 const char* labels = (fmt.family == avs::ColorFamily::Rgb) ? "RGBA" : "YUVA";
-                QString txt = QStringLiteral("(%1, %2)  ").arg(x).arg(y);
+                QString txt = QStringLiteral("(%1,%2) ").arg(x).arg(y);
                 for (int i = 0; i < s.component_count; ++i) {
                     if (s.is_float) {
                         txt += QStringLiteral("%1:%2 ")
                                    .arg(QLatin1Char(labels[i]))
-                                   .arg(s.float_values[static_cast<std::size_t>(i)], 0, 'f', 4);
+                                   .arg(s.float_values[static_cast<std::size_t>(i)], 0, 'f', 3);
                     } else {
                         txt += QStringLiteral("%1:%2 ")
                                    .arg(QLatin1Char(labels[i]))
                                    .arg(s.int_values[static_cast<std::size_t>(i)]);
                     }
                 }
-                status_pixel_->setText(txt);
+                status_pixel_->setText(txt.trimmed());
+                status_pixel_->show();
                 inspector_->setPixelProbe(x, y, s, fmt);
             });
     connect(preview_->viewport(), &VideoViewport::pixelHoverLeft, this, [this]() {
         status_pixel_->clear();
+        status_pixel_->hide();
         inspector_->clearPixelProbe();
     });
 

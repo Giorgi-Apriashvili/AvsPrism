@@ -6,6 +6,7 @@
 #include "ui/panels/PluginManagerDialog.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
@@ -21,6 +22,7 @@
 #include <QMetaObject>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -197,6 +199,333 @@ void MainWindow::saveFrameSnapshotDialog() {
                             },
                             Qt::QueuedConnection);
                     });
+}
+
+void MainWindow::quickSaveFramePng() {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->last_frame || !d3d_device_) {
+        return;
+    }
+    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame,
+                                               preview_->viewport()->viewportState().colorimetry);
+    if (!rendered.has_value()) {
+        flashStatusMessage(QStringLiteral("Quick save failed"));
+        return;
+    }
+
+    std::filesystem::path dir;
+    std::wstring stem = L"frame";
+    if (!tab->file_path.empty()) {
+        dir = tab->file_path.parent_path();
+        stem = tab->file_path.stem().wstring();
+    } else {
+        const QString pics = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+        dir = pics.isEmpty() ? std::filesystem::current_path()
+                             : std::filesystem::path(pics.toStdWString());
+    }
+    const QString fname =
+        QStringLiteral("%1_frame_%2.png").arg(QString::fromStdWString(stem)).arg(tab->current_frame);
+    const std::filesystem::path out_path = dir / fname.toStdWString();
+
+    beginActivity("snapshot", QStringLiteral("Saving %1...").arg(fname));
+    bg_pool_.submit(engine::TaskPriority::Normal,
+                    [this, img = std::move(*rendered), out_path, fname](std::stop_token) {
+                        auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height,
+                                                             out_path);
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this, res = std::move(res), fname]() {
+                                endActivity("snapshot");
+                                if (res.has_value()) {
+                                    flashStatusMessage(QStringLiteral("Quick-saved %1").arg(fname));
+                                } else {
+                                    flashStatusMessage(QStringLiteral("Quick save failed: %1")
+                                                           .arg(QString::fromUtf8(res.error())));
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    });
+}
+
+std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
+    auto menu = std::make_unique<QMenu>(this);
+    const auto st = preview_->viewport()->viewportState();
+    const bool playing = (preview_->playback().state() == engine::PlaybackState::Playing);
+    const int fps_step = std::max(1, static_cast<int>(std::lround(preview_->playback().nominalFps())));
+
+    // Playback & Navigation
+    auto* act_play = menu->addAction(playing ? QStringLiteral("Pause Video\tSpace")
+                                             : QStringLiteral("Play Video\tSpace"));
+    connect(act_play, &QAction::triggered, preview_, &PreviewPane::togglePlayback);
+
+    auto* nav = menu->addMenu(QStringLiteral("Navigate"));
+    connect(nav->addAction(QStringLiteral("Previous Frame\tLeft")), &QAction::triggered, this,
+            [this]() { preview_->stepFrames(-1); });
+    connect(nav->addAction(QStringLiteral("Next Frame\tRight")), &QAction::triggered, this,
+            [this]() { preview_->stepFrames(1); });
+    connect(nav->addAction(QStringLiteral("Back 1 Second\tShift+Left")), &QAction::triggered, this,
+            [this, fps_step]() { preview_->stepFrames(-fps_step); });
+    connect(nav->addAction(QStringLiteral("Forward 1 Second\tShift+Right")), &QAction::triggered,
+            this, [this, fps_step]() { preview_->stepFrames(fps_step); });
+    nav->addSeparator();
+    connect(nav->addAction(QStringLiteral("First Frame\tHome")), &QAction::triggered, this,
+            [this]() { preview_->jumpToFrame(0); });
+    connect(nav->addAction(QStringLiteral("Last Frame\tEnd")), &QAction::triggered, this, [this]() {
+        preview_->jumpToFrame(std::max(0, preview_->timeline()->totalFrames() - 1));
+    });
+    nav->addSeparator();
+    connect(nav->addAction(QStringLiteral("Go to Frame...\tCtrl+G")), &QAction::triggered, this,
+            &MainWindow::gotoFrameDialog);
+
+    auto* bms = menu->addMenu(QStringLiteral("Bookmarks"));
+    connect(bms->addAction(QStringLiteral("Toggle Bookmark\tCtrl+B")), &QAction::triggered,
+            crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
+    connect(bms->addAction(QStringLiteral("Next Bookmark\tF2")), &QAction::triggered, crop_trim_,
+            &CropTrimPanel::jumpNextBookmark);
+    connect(bms->addAction(QStringLiteral("Previous Bookmark\tShift+F2")), &QAction::triggered,
+            crop_trim_, &CropTrimPanel::jumpPrevBookmark);
+
+    menu->addSeparator();
+    connect(menu->addAction(QStringLiteral("Crop && Autocrop...")), &QAction::triggered, this,
+            [this]() { drawer_->openPage(page_crop_trim_); });
+    connect(menu->addAction(QStringLiteral("GPU Scopes...")), &QAction::triggered, this,
+            [this]() { drawer_->openPage(page_scopes_); });
+
+    menu->addSeparator();
+
+    // Zoom submenu
+    auto* zoom = menu->addMenu(QStringLiteral("Zoom"));
+    connect(zoom->addAction(QStringLiteral("Fit to Window\tCtrl+1")), &QAction::triggered, this,
+            [this]() { preview_->viewport()->setFitToWindow(); });
+    for (int pct : {50, 100, 200, 400, 800}) {
+        connect(zoom->addAction(QStringLiteral("%1%").arg(pct)), &QAction::triggered, this,
+                [this, pct]() { preview_->viewport()->setZoomPercent(static_cast<double>(pct)); });
+    }
+    zoom->addSeparator();
+    connect(zoom->addAction(QStringLiteral("Zoom In\t+")), &QAction::triggered, this,
+            [this]() { preview_->viewport()->zoomByFactor(1.25); });
+    connect(zoom->addAction(QStringLiteral("Zoom Out\t-")), &QAction::triggered, this,
+            [this]() { preview_->viewport()->zoomByFactor(1.0 / 1.25); });
+
+    // Display submenu (Matrix, Range, HDR Output, Tone Mapping, Channel, Flip, Overlays)
+    auto* disp = menu->addMenu(QStringLiteral("Display"));
+    auto* mat_menu = disp->addMenu(QStringLiteral("YUV \u2192 RGB Matrix"));
+    auto* mat_grp = new QActionGroup(mat_menu);
+    struct MatOpt {
+        const char* label;
+        render::ColorMatrix val;
+    };
+    for (const MatOpt& o : {MatOpt{"Auto (Frame Props)", render::ColorMatrix::Auto},
+                            MatOpt{"BT.709 (HD)", render::ColorMatrix::Bt709},
+                            MatOpt{"BT.601 (SD)", render::ColorMatrix::Bt601},
+                            MatOpt{"BT.2020 NCL (UHD)", render::ColorMatrix::Bt2020Ncl},
+                            MatOpt{"YCgCo", render::ColorMatrix::YCgCo},
+                            MatOpt{"FCC", render::ColorMatrix::Fcc},
+                            MatOpt{"SMPTE 240M", render::ColorMatrix::Smpte240M}}) {
+        auto* a = mat_menu->addAction(QString::fromUtf8(o.label));
+        a->setCheckable(true);
+        a->setChecked(st.colorimetry.matrix == o.val);
+        mat_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, m = o.val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.colorimetry.matrix = m;
+            preview_->applyViewportState(cur);
+        });
+    }
+
+    auto* rng_menu = disp->addMenu(QStringLiteral("Color Range"));
+    auto* rng_grp = new QActionGroup(rng_menu);
+    for (const auto& [lbl, val] : std::initializer_list<std::pair<const char*, render::ColorRange>>{
+             {"Auto (Frame Props)", render::ColorRange::Auto},
+             {"Limited (TV 16\u2013235)", render::ColorRange::Limited},
+             {"Full (PC 0\u2013255)", render::ColorRange::Full}}) {
+        auto* a = rng_menu->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(st.colorimetry.range == val);
+        rng_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.colorimetry.range = val;
+            preview_->applyViewportState(cur);
+        });
+    }
+
+    auto* hdr_menu = disp->addMenu(QStringLiteral("HDR / Output Mode"));
+    auto* hdr_grp = new QActionGroup(hdr_menu);
+    for (const auto& [lbl, val] :
+         std::initializer_list<std::pair<const char*, render::HdrOutputMode>>{
+             {"Auto (SDR / Native HDR10)", render::HdrOutputMode::Auto},
+             {"Force SDR (sRGB / Tone Map)", render::HdrOutputMode::ForceSdr},
+             {"Force HDR10 Passthrough", render::HdrOutputMode::ForceHdr10}}) {
+        auto* a = hdr_menu->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(st.colorimetry.hdr_output_mode == val);
+        hdr_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.colorimetry.hdr_output_mode = val;
+            preview_->applyViewportState(cur);
+            updateStatusClipInfo();
+        });
+    }
+
+    auto* tm_menu = disp->addMenu(QStringLiteral("HDR Tone Mapping"));
+    auto* tm_grp = new QActionGroup(tm_menu);
+    for (const auto& [lbl, val] : std::initializer_list<std::pair<const char*, render::ToneMapMode>>{
+             {"BT.2390 Hermite", render::ToneMapMode::Bt2390},
+             {"Hable Filmic", render::ToneMapMode::Hable},
+             {"Reinhard", render::ToneMapMode::Reinhard},
+             {"Hard Clip (Off)", render::ToneMapMode::Off}}) {
+        auto* a = tm_menu->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(st.colorimetry.tone_map == val);
+        tm_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.colorimetry.tone_map = val;
+            preview_->applyViewportState(cur);
+        });
+    }
+
+    auto* ch_menu = disp->addMenu(QStringLiteral("Channel View"));
+    auto* ch_grp = new QActionGroup(ch_menu);
+    for (const auto& [lbl, val] : std::initializer_list<std::pair<const char*, render::ChannelView>>{
+             {"Composite", render::ChannelView::Composite},
+             {"Y / R Plane", render::ChannelView::Plane0},
+             {"U / G Plane", render::ChannelView::Plane1},
+             {"V / B Plane", render::ChannelView::Plane2},
+             {"Alpha Plane", render::ChannelView::Alpha}}) {
+        auto* a = ch_menu->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(st.colorimetry.channel_view == val);
+        ch_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.colorimetry.channel_view = val;
+            preview_->applyViewportState(cur);
+        });
+    }
+
+    auto* flip_menu = disp->addMenu(QStringLiteral("Flip"));
+    auto* act_flip_v = flip_menu->addAction(QStringLiteral("Flip Vertically"));
+    act_flip_v->setCheckable(true);
+    act_flip_v->setChecked(st.flip_vertical);
+    connect(act_flip_v, &QAction::toggled, this, [this](bool on) {
+        auto cur = preview_->viewport()->viewportState();
+        cur.flip_vertical = on;
+        preview_->applyViewportState(cur);
+    });
+    auto* act_flip_h = flip_menu->addAction(QStringLiteral("Flip Horizontally"));
+    act_flip_h->setCheckable(true);
+    act_flip_h->setChecked(st.flip_horizontal);
+    connect(act_flip_h, &QAction::toggled, this, [this](bool on) {
+        auto cur = preview_->viewport()->viewportState();
+        cur.flip_horizontal = on;
+        preview_->applyViewportState(cur);
+    });
+
+    disp->addSeparator();
+    auto* act_grid = disp->addAction(QStringLiteral("Pixel Grid (>= 800%)"));
+    act_grid->setCheckable(true);
+    act_grid->setChecked(st.show_pixel_grid);
+    connect(act_grid, &QAction::toggled, this, [this](bool on) {
+        auto cur = preview_->viewport()->viewportState();
+        cur.show_pixel_grid = on;
+        preview_->applyViewportState(cur);
+    });
+    auto* act_alpha = disp->addAction(QStringLiteral("Alpha Checkerboard"));
+    act_alpha->setCheckable(true);
+    act_alpha->setChecked(st.colorimetry.show_alpha_checkerboard);
+    connect(act_alpha, &QAction::toggled, this, [this](bool on) {
+        auto cur = preview_->viewport()->viewportState();
+        cur.colorimetry.show_alpha_checkerboard = on;
+        preview_->applyViewportState(cur);
+    });
+
+    // Compare submenu
+    auto* cmp = menu->addMenu(QStringLiteral("Compare"));
+    connect(cmp->addAction(QStringLiteral("Pin Active Tab as Compare B")), &QAction::triggered,
+            this, [this]() {
+                tabs_->setCompareIndex(tabs_->activeIndex());
+                if (auto* ctab = tabs_->compareTab(); ctab && ctab->last_frame) {
+                    preview_->presentCompareFrame(ctab->last_frame);
+                    flashStatusMessage(QStringLiteral("Pinned %1 as Compare B").arg(ctab->title));
+                }
+            });
+    connect(cmp->addAction(QStringLiteral("Clear Compare B")), &QAction::triggered, this, [this]() {
+        tabs_->setCompareIndex(-1);
+        preview_->clearCompareFrame();
+    });
+    cmp->addSeparator();
+    auto* cmp_grp = new QActionGroup(cmp);
+    for (const auto& [lbl, val] : std::initializer_list<std::pair<const char*, render::CompareMode>>{
+             {"Single", render::CompareMode::Single},
+             {"Split Wipe", render::CompareMode::SplitWipe},
+             {"Side-by-Side", render::CompareMode::SideBySide},
+             {"Difference Heatmap", render::CompareMode::DiffHeatmap}}) {
+        auto* a = cmp->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(st.compare_mode == val);
+        cmp_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            auto cur = preview_->viewport()->viewportState();
+            cur.compare_mode = val;
+            preview_->applyViewportState(cur);
+        });
+    }
+
+    menu->addSeparator();
+
+    // Snapshot & Clipboard
+    connect(menu->addAction(QStringLiteral("Save Frame As...\tCtrl+Alt+S")), &QAction::triggered,
+            this, &MainWindow::saveFrameSnapshotDialog);
+    connect(menu->addAction(QStringLiteral("Quick Save PNG")), &QAction::triggered, this,
+            &MainWindow::quickSaveFramePng);
+    connect(menu->addAction(QStringLiteral("Copy Frame to Clipboard\tCtrl+Shift+C")),
+            &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
+
+    menu->addSeparator();
+
+    // Preview & Memory
+    connect(menu->addAction(QStringLiteral("Refresh Preview\tF5")), &QAction::triggered, this,
+            &MainWindow::reloadActiveTab);
+    connect(menu->addAction(QStringLiteral("Clear Frame Cache")), &QAction::triggered, this,
+            [this]() {
+                tabs_->clearActiveCache();
+                flashStatusMessage(QStringLiteral("Cleared frame cache"));
+            });
+    connect(menu->addAction(QStringLiteral("Release All Videos from Cache")), &QAction::triggered,
+            this, [this]() {
+                tabs_->clearAllCaches();
+                flashStatusMessage(QStringLiteral("Released all cached frames"));
+            });
+
+    menu->addSeparator();
+
+    // Info & Inspection
+    connect(menu->addAction(QStringLiteral("Frame Properties && Clip Info")), &QAction::triggered,
+            this, [this]() { drawer_->openPage(page_inspector_); });
+    connect(menu->addAction(QStringLiteral("Dump Filter Graph")), &QAction::triggered, this,
+            [this]() {
+                drawer_->openPage(page_diagnostics_);
+                requestFilterGraphAsync(0);
+            });
+    connect(menu->addAction(QStringLiteral("Copy Frame Number && Timecode")), &QAction::triggered,
+            this, [this]() {
+                const int f = preview_->timeline()->currentFrame();
+                const QString tc = preview_->transport()->currentTimecode();
+                if (auto* cb = QApplication::clipboard()) {
+                    cb->setText(QStringLiteral("Frame %1 (%2)").arg(f).arg(tc));
+                    flashStatusMessage(QStringLiteral("Copied: Frame %1 (%2)").arg(f).arg(tc));
+                }
+            });
+
+    return menu;
+}
+
+void MainWindow::showVideoContextMenu(const QPoint& global_pos) {
+    auto menu = buildVideoContextMenu();
+    menu->exec(global_pos);
 }
 
 void MainWindow::copyFrameToClipboard() {
