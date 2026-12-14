@@ -1,6 +1,7 @@
 #include "ui/panels/SettingsDialog.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QFrame>
@@ -173,6 +174,20 @@ QWidget* SettingsDialog::buildPathsPage() {
     dir_row->addWidget(path_autoload_list_, 1);
     dir_row->addLayout(dir_btns);
     lay->addLayout(dir_row);
+
+    addSection(lay, QStringLiteral("Plugin Isolation (Crash Protection)"), page);
+    auto* iform = addForm(lay);
+    path_isolation_mode_ = new QComboBox(page);
+    path_isolation_mode_->addItem(QStringLiteral("In-Process (Zero-Copy + SEH Containment)"),
+                                  static_cast<int>(engine::PluginIsolationMode::InProcess));
+    path_isolation_mode_->addItem(
+        QStringLiteral("Out-of-Process Worker (AvsPrismWorker.exe — Full Crash Isolation)"),
+        static_cast<int>(engine::PluginIsolationMode::OutOfProcess));
+    addAlignedRow(iform, QStringLiteral("Default plugin execution:"), path_isolation_mode_, page);
+
+    path_auto_respawn_ = new QCheckBox(
+        QStringLiteral("Automatically respawn isolated worker after a fatal plugin crash"), page);
+    lay->addWidget(path_auto_respawn_);
 
     addSection(lay, QStringLiteral("Export & Session"), page);
     auto* sform = addForm(lay);

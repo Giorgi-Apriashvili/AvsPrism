@@ -406,6 +406,11 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     sl_auto_open_->setChecked(s.sliders.auto_open_drawer);
 
     path_avs_dll_->setText(QString::fromStdWString(s.paths.avisynth_dll_path.wstring()));
+    if (const int idx = path_isolation_mode_->findData(static_cast<int>(s.paths.plugin_isolation));
+        idx >= 0) {
+        path_isolation_mode_->setCurrentIndex(idx);
+    }
+    path_auto_respawn_->setChecked(s.paths.auto_respawn_worker);
     path_filter_db_->setText(QString::fromStdWString(s.paths.filter_db_path.wstring()));
     path_quick_save_->setText(QString::fromStdWString(s.paths.quick_save_dir.wstring()));
     path_autoload_list_->clear();
@@ -462,6 +467,9 @@ engine::AppSettings SettingsDialog::currentSettings() const {
 
     s.paths.avisynth_dll_path =
         std::filesystem::path(path_avs_dll_->text().trimmed().toStdWString());
+    s.paths.plugin_isolation = static_cast<engine::PluginIsolationMode>(
+        path_isolation_mode_->currentData().toInt());
+    s.paths.auto_respawn_worker = path_auto_respawn_->isChecked();
     s.paths.filter_db_path =
         std::filesystem::path(path_filter_db_->text().trimmed().toStdWString());
     s.paths.quick_save_dir =

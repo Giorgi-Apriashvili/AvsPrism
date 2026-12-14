@@ -412,13 +412,35 @@ void MainWindow::buildMenus() {
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
     auto* act_graph = tools_menu->addAction(QStringLiteral("Dump &Filter Graph"));
     tools_menu->addSeparator();
+    act_isolate_tab_ =
+        tools_menu->addAction(QStringLiteral("&Isolate Active Tab in Worker Process"));
+    act_isolate_tab_->setCheckable(true);
+    act_respawn_worker_ = tools_menu->addAction(QStringLiteral("Restart Isolated &Worker"));
+    act_respawn_worker_->setEnabled(false);
+    tools_menu->addSeparator();
     auto* act_updates = tools_menu->addAction(QStringLiteral("Check for &Updates..."));
     connect(act_palette, &QAction::triggered, this, &MainWindow::openCommandPalette);
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
     connect(act_graph, &QAction::triggered, this, [this]() {
+        if (isEmptyState()) return;
         drawer_->openPage(page_diagnostics_);
         requestFilterGraphAsync(0);
+    });
+    connect(act_isolate_tab_, &QAction::triggered, this, [this](bool checked) {
+        if (isEmptyState()) return;
+        const auto mode = checked ? engine::PluginIsolationMode::OutOfProcess
+                                  : engine::PluginIsolationMode::InProcess;
+        tabs_->setTabIsolationMode(tabs_->activeIndex(), mode);
+        act_respawn_worker_->setEnabled(checked);
+        updateStatusClipInfo();
+        flashStatusMessage(checked ? QStringLiteral("Tab isolated in AvsPrismWorker.exe")
+                                   : QStringLiteral("Tab switched to In-Process zero-copy mode"));
+    });
+    connect(act_respawn_worker_, &QAction::triggered, this, [this]() {
+        if (isEmptyState()) return;
+        tabs_->respawnTabWorker(tabs_->activeIndex());
+        flashStatusMessage(QStringLiteral("Restarted isolated AvsPrismWorker.exe"));
     });
     connect(act_updates, &QAction::triggered, this,
             [this]() { openSettingsDialog(SettingsPage::Updates, /*auto_check_updates=*/true); });
@@ -685,7 +707,19 @@ void MainWindow::connectSignals() {
     });
     connect(preview_, &PreviewPane::contextMenuRequested, this, &MainWindow::showVideoContextMenu);
     connect(preview_, &PreviewPane::errorBannerClicked, this, [this]() {
-        if (auto* tab = tabs_->activeTab(); tab && tab->last_error.has_value()) {
+        auto* tab = tabs_->activeTab();
+        if (tab == nullptr) {
+            return;
+        }
+        if (tab->worker_crashed) {
+            if (tab->worker_auto_respawned) {
+                reloadActiveTab();
+            } else {
+                tabs_->respawnTabWorker(tabs_->activeIndex());
+            }
+            return;
+        }
+        if (tab->last_error.has_value()) {
             if (tab->last_error->line > 0) {
                 editor_->gotoLineColumn(tab->last_error->line, std::max(1, tab->last_error->column));
             } else {
@@ -901,6 +935,9 @@ void MainWindow::connectSignals() {
                 if (active == nullptr || active->id != tab_id) {
                     return;
                 }
+                if (active->worker_crashed) {
+                    return;
+                }
                 QString msg = QString::fromUtf8(err.message);
                 if (err.line > 0) {
                     msg = QStringLiteral("Line %1: %2").arg(err.line).arg(msg);
@@ -929,6 +966,9 @@ void MainWindow::connectSignals() {
     connect(tabs_, &TabManager::tabFrameError, this,
             [this](int tab_id, int frame, const avs::ScriptError& err) {
                 if (auto* active = tabs_->activeTab(); active && active->id == tab_id) {
+                    if (active->worker_crashed) {
+                        return;
+                    }
                     preview_->viewport()->showErrorBanner(
                         QStringLiteral("Frame %1 error: %2")
                             .arg(frame)
@@ -936,6 +976,22 @@ void MainWindow::connectSignals() {
                     diagnostics_->setScriptError(err);
                     drawer_->setPageAlertBadge(page_diagnostics_, true);
                 }
+            });
+
+    connect(tabs_, &TabManager::tabWorkerCrashed, this,
+            [this](int tab_id, const engine::WorkerCrashEvent& ev) {
+                const QString detail = QString::fromUtf8(ev.detail);
+                flashStatusMessage(QStringLiteral("Isolated worker crashed \u2014 host UI safe"),
+                                   4000);
+                auto* active = tabs_->activeTab();
+                if (active == nullptr || active->id != tab_id) {
+                    return;
+                }
+                const QString btn_txt = ev.auto_respawned ? QStringLiteral("Reload Tab")
+                                                          : QStringLiteral("Respawn Worker");
+                preview_->viewport()->showErrorBanner(detail, /*show_jump_button=*/true, btn_txt);
+                diagnostics_->setScriptError(avs::ScriptError{.message = ev.detail});
+                drawer_->setPageAlertBadge(page_diagnostics_, true);
             });
 
     connect(tabs_, &TabManager::tabCacheUpdated, this, [this](int tab_id) {
@@ -1058,7 +1114,16 @@ void MainWindow::onActiveTabChanged(int index) {
         inspector_->setClipInfo(std::nullopt);
         inspector_->setFrame(nullptr);
     }
-    if (tab->last_error.has_value()) {
+    if (tab->worker_crashed) {
+        const QString btn_txt = tab->worker_auto_respawned ? QStringLiteral("Reload Tab")
+                                                           : QStringLiteral("Respawn Worker");
+        preview_->viewport()->showErrorBanner(tab->worker_crash_detail, /*show_jump_button=*/true,
+                                              btn_txt);
+        editor_->clearErrorSquiggle();
+        diagnostics_->setScriptError(
+            avs::ScriptError{.message = tab->worker_crash_detail.toStdString()});
+        drawer_->setPageAlertBadge(page_diagnostics_, true);
+    } else if (tab->last_error.has_value()) {
         const QString msg = QString::fromUtf8(tab->last_error->message);
         preview_->viewport()->showErrorBanner(msg);
         editor_->setErrorSquiggle(tab->last_error->line, tab->last_error->column, msg);
@@ -1069,6 +1134,13 @@ void MainWindow::onActiveTabChanged(int index) {
         editor_->clearErrorSquiggle();
         diagnostics_->clearDiagnostics();
         drawer_->setPageAlertBadge(page_diagnostics_, false);
+    }
+    if (act_isolate_tab_ != nullptr && act_respawn_worker_ != nullptr) {
+        const bool isolated = (tab->isolation_mode == engine::PluginIsolationMode::OutOfProcess);
+        const QSignalBlocker b(act_isolate_tab_);
+        act_isolate_tab_->setEnabled(true);
+        act_isolate_tab_->setChecked(isolated);
+        act_respawn_worker_->setEnabled(isolated);
     }
     if (tab->scheduler) {
         preview_->setCachedRanges(tab->scheduler->cachedRanges());
@@ -1164,6 +1236,12 @@ void MainWindow::enterEmptyState() {
     workspace_stack_->setCurrentWidget(empty_state_);
     btn_reload_->setEnabled(false);
     btn_split_->setEnabled(false);
+    if (act_isolate_tab_ != nullptr && act_respawn_worker_ != nullptr) {
+        const QSignalBlocker b(act_isolate_tab_);
+        act_isolate_tab_->setChecked(false);
+        act_isolate_tab_->setEnabled(false);
+        act_respawn_worker_->setEnabled(false);
+    }
     status_pixel_->hide();
     status_cursor_->clear();
     status_focus_btn_->hide();

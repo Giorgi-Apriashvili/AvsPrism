@@ -181,6 +181,9 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
 
     tabs_->applyCacheSettings(settings_.video.frame_cache_mb, settings_.video.prefetch_ahead,
                               settings_.video.prefetch_behind);
+    tabs_->setDefaultIsolationMode(settings_.paths.plugin_isolation);
+    tabs_->setAutoRespawnWorker(settings_.paths.auto_respawn_worker);
+    tabs_->setAvsDllPath(settings_.paths.avisynth_dll_path);
     if (autoload_changed || !settings_.paths.autoload_dirs.empty()) {
         tabs_->setAutoloadDirs(settings_.paths.autoload_dirs);
     }
@@ -676,6 +679,33 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
                 tabs_->clearAllCaches();
                 flashStatusMessage(QStringLiteral("Released all cached frames"));
             });
+    if (auto* active_tab = tabs_->activeTab()) {
+        const bool is_isolated =
+            (active_tab->isolation_mode == engine::PluginIsolationMode::OutOfProcess);
+        auto* act_iso = menu->addAction(QStringLiteral("Isolate Tab in Worker Process"));
+        act_iso->setCheckable(true);
+        act_iso->setChecked(is_isolated);
+        connect(act_iso, &QAction::triggered, this, [this](bool on) {
+            if (isEmptyState()) return;
+            tabs_->setTabIsolationMode(tabs_->activeIndex(),
+                                       on ? engine::PluginIsolationMode::OutOfProcess
+                                          : engine::PluginIsolationMode::InProcess);
+            if (act_isolate_tab_ != nullptr && act_respawn_worker_ != nullptr) {
+                const QSignalBlocker b(act_isolate_tab_);
+                act_isolate_tab_->setChecked(on);
+                act_respawn_worker_->setEnabled(on);
+            }
+            updateStatusClipInfo();
+        });
+        if (is_isolated) {
+            connect(menu->addAction(QStringLiteral("Restart Isolated Worker")), &QAction::triggered,
+                    this, [this]() {
+                        if (!isEmptyState()) {
+                            tabs_->respawnTabWorker(tabs_->activeIndex());
+                        }
+                    });
+        }
+    }
 
     menu->addSeparator();
 
@@ -885,15 +915,18 @@ void MainWindow::updateStatusClipInfo() {
     const auto& ci = *tab->clip_info;
     const QString hdr =
         preview_->viewport()->isHdrOutputActive() ? QStringLiteral(" \u2022 HDR10") : QString();
+    const QString iso = (tab->isolation_mode == engine::PluginIsolationMode::OutOfProcess)
+                            ? QStringLiteral(" \u2022 Isolated")
+                            : QString();
     status_clip_->setText(
-        QStringLiteral("  \u2022  %1\u00D7%2 \u2022 %3 \u2022 %4 fps \u2022 %5 frames%6")
+        QStringLiteral("  \u2022  %1\u00D7%2 \u2022 %3 \u2022 %4 fps \u2022 %5 frames%6%7")
             .arg(ci.width)
             .arg(ci.height)
             .arg(QString::fromUtf8(ci.format.name.data(),
                                    static_cast<qsizetype>(ci.format.name.size())))
             .arg(ci.fps(), 0, 'f', 3)
             .arg(ci.num_frames)
-            .arg(hdr));
+            .arg(hdr, iso));
 }
 
 void MainWindow::updateTelemetryDisplay() {

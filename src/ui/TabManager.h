@@ -1,8 +1,10 @@
 #pragma once
 
 #include "avs/AvsLibrary.h"
+#include "engine/AppSettings.h"
 #include "engine/FrameCache.h"
 #include "engine/FrameScheduler.h"
+#include "engine/OutOfProcessSession.h"
 
 #include <QObject>
 #include <QString>
@@ -22,6 +24,11 @@ struct ScriptTab {
     QString script_text;
     bool dirty = false;
     bool script_modified_since_compile = false;
+    engine::PluginIsolationMode isolation_mode = engine::PluginIsolationMode::InProcess;
+    std::uint32_t worker_crash_count = 0;
+    bool worker_crashed = false;
+    bool worker_auto_respawned = false;
+    QString worker_crash_detail;
     int current_frame = 0;
     engine::SchedulerActivity activity = engine::SchedulerActivity::Idle;
     int busy_frame = -1;
@@ -60,6 +67,13 @@ public:
     void clearActiveCache();
     void clearAllCaches();
     void applyCacheSettings(int frame_cache_mb, int prefetch_ahead, int prefetch_behind);
+    void setDefaultIsolationMode(engine::PluginIsolationMode mode) noexcept {
+        default_isolation_ = mode;
+    }
+    void setAutoRespawnWorker(bool enabled) noexcept { auto_respawn_worker_ = enabled; }
+    void setAvsDllPath(std::filesystem::path path) { avs_dll_path_ = std::move(path); }
+    void setTabIsolationMode(int index, engine::PluginIsolationMode mode);
+    void respawnTabWorker(int index);
     void addAutoloadDir(std::filesystem::path dir);
     void setAutoloadDirs(std::vector<std::filesystem::path> dirs);
     [[nodiscard]] const std::vector<std::filesystem::path>& autoloadDirs() const noexcept {
@@ -73,11 +87,16 @@ signals:
     void tabFrameError(int tab_id, int frame, const avsprism::avs::ScriptError& error);
     void tabCacheUpdated(int tab_id);
     void tabActivityChanged(int tab_id, avsprism::engine::SchedulerActivity activity, int frame);
+    void tabWorkerCrashed(int tab_id, const avsprism::engine::WorkerCrashEvent& ev);
 
 private:
+    void attachScheduler(ScriptTab& tab);
     [[nodiscard]] ScriptTab* findById(int tab_id) noexcept;
 
     std::shared_ptr<avs::AvsLibrary> library_;
+    std::filesystem::path avs_dll_path_;
+    engine::PluginIsolationMode default_isolation_ = engine::PluginIsolationMode::InProcess;
+    bool auto_respawn_worker_ = true;
     std::vector<std::filesystem::path> autoload_dirs_;
     int cache_mb_ = 512;
     engine::FrameSchedulerConfig sched_config_{};

@@ -1,5 +1,6 @@
 #include "ui/TabManager.h"
 #include "engine/InProcessSession.h"
+#include "engine/OutOfProcessSession.h"
 
 #include <QMetaObject>
 
@@ -28,90 +29,11 @@ int TabManager::createTab(const QString& title, const QString& initial_script,
     tab->title = title;
     tab->file_path = file_path;
     tab->script_text = initial_script;
+    tab->isolation_mode = default_isolation_;
     tab->cache = std::make_shared<engine::FrameCache>(
         static_cast<std::size_t>(std::clamp(cache_mb_, 64, 8192)) * 1024ULL * 1024ULL);
 
-    if (library_) {
-        tab->scheduler = std::make_shared<engine::FrameScheduler>(
-            std::make_unique<engine::InProcessSession>(library_), tab->cache, sched_config_);
-        if (!autoload_dirs_.empty()) {
-            tab->scheduler->setAutoloadDirs(autoload_dirs_);
-        }
-
-        const int tid = tab->id;
-        tab->scheduler->setCallbacks({
-            .on_compiled =
-                [this, tid](std::uint64_t,
-                            std::expected<engine::CompileOutcome, avs::ScriptError> res) {
-                    QMetaObject::invokeMethod(
-                        this,
-                        [this, tid, res = std::move(res)]() mutable {
-                            auto* t = findById(tid);
-                            if (t == nullptr) {
-                                return;
-                            }
-                            if (res.has_value()) {
-                                t->clip_info = res->clip_info;
-                                t->last_error.reset();
-                                emit tabCompiled(tid, *res);
-                            } else {
-                                t->clip_info.reset();
-                                t->last_error = res.error();
-                                emit tabCompileFailed(tid, res.error());
-                            }
-                        },
-                        Qt::QueuedConnection);
-                },
-            .on_frame_ready =
-                [this, tid](engine::FrameDelivery delivery) {
-                    QMetaObject::invokeMethod(
-                        this,
-                        [this, tid, delivery = std::move(delivery)]() mutable {
-                            auto* t = findById(tid);
-                            if (t == nullptr) {
-                                return;
-                            }
-                            t->current_frame = delivery.frame_number;
-                            t->last_frame = delivery.frame;
-                            t->last_error.reset();
-                            emit tabFrameReady(tid, delivery);
-                        },
-                        Qt::QueuedConnection);
-                },
-            .on_frame_error =
-                [this, tid](std::uint64_t, std::uint64_t, int frame, avs::ScriptError err) {
-                    QMetaObject::invokeMethod(
-                        this,
-                        [this, tid, frame, err = std::move(err)]() mutable {
-                            auto* t = findById(tid);
-                            if (t == nullptr) {
-                                return;
-                            }
-                            t->last_error = err;
-                            emit tabFrameError(tid, frame, err);
-                        },
-                        Qt::QueuedConnection);
-                },
-            .on_cache_updated =
-                [this, tid](std::uint64_t) {
-                    QMetaObject::invokeMethod(
-                        this, [this, tid]() { emit tabCacheUpdated(tid); }, Qt::QueuedConnection);
-                },
-            .on_activity =
-                [this, tid](engine::SchedulerActivityEvent ev) {
-                    QMetaObject::invokeMethod(
-                        this,
-                        [this, tid, ev]() {
-                            if (auto* t = findById(tid)) {
-                                t->activity = ev.kind;
-                                t->busy_frame = ev.frame_number;
-                                emit tabActivityChanged(tid, ev.kind, ev.frame_number);
-                            }
-                        },
-                        Qt::QueuedConnection);
-                },
-        });
-    }
+    attachScheduler(*tab);
 
     tabs_.push_back(std::move(tab));
     const int new_index = static_cast<int>(tabs_.size()) - 1;
@@ -119,6 +41,118 @@ int TabManager::createTab(const QString& title, const QString& initial_script,
         active_index_ = new_index;
     }
     return new_index;
+}
+
+void TabManager::attachScheduler(ScriptTab& tab) {
+    std::unique_ptr<engine::ISessionBackend> backend;
+    const int tid = tab.id;
+    if (tab.isolation_mode == engine::PluginIsolationMode::OutOfProcess) {
+        engine::OutOfProcessSessionConfig cfg;
+        cfg.avs_dll_path = avs_dll_path_;
+        cfg.auto_respawn = auto_respawn_worker_;
+        cfg.on_worker_crashed = [this, tid](const engine::WorkerCrashEvent& ev) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, tid, ev]() {
+                    if (auto* t = findById(tid)) {
+                        t->worker_crash_count = ev.crash_count;
+                        t->worker_crashed = true;
+                        t->worker_auto_respawned = ev.auto_respawned;
+                        t->worker_crash_detail = QString::fromUtf8(ev.detail);
+                        emit tabWorkerCrashed(tid, ev);
+                    }
+                },
+                Qt::QueuedConnection);
+        };
+        backend = std::make_unique<engine::OutOfProcessSession>(std::move(cfg));
+    } else if (library_) {
+        backend = std::make_unique<engine::InProcessSession>(library_);
+    }
+
+    if (!backend) {
+        return;
+    }
+
+    tab.scheduler =
+        std::make_shared<engine::FrameScheduler>(std::move(backend), tab.cache, sched_config_);
+    if (!autoload_dirs_.empty()) {
+        tab.scheduler->setAutoloadDirs(autoload_dirs_);
+    }
+
+    tab.scheduler->setCallbacks({
+        .on_compiled =
+            [this, tid](std::uint64_t,
+                        std::expected<engine::CompileOutcome, avs::ScriptError> res) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, tid, res = std::move(res)]() mutable {
+                        auto* t = findById(tid);
+                        if (t == nullptr) {
+                            return;
+                        }
+                        if (res.has_value()) {
+                            t->clip_info = res->clip_info;
+                            t->last_error.reset();
+                            t->worker_crashed = false;
+                            t->worker_crash_detail.clear();
+                            emit tabCompiled(tid, *res);
+                        } else {
+                            t->clip_info.reset();
+                            t->last_error = res.error();
+                            emit tabCompileFailed(tid, res.error());
+                        }
+                    },
+                    Qt::QueuedConnection);
+            },
+        .on_frame_ready =
+            [this, tid](engine::FrameDelivery delivery) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, tid, delivery = std::move(delivery)]() mutable {
+                        auto* t = findById(tid);
+                        if (t == nullptr) {
+                            return;
+                        }
+                        t->current_frame = delivery.frame_number;
+                        t->last_frame = delivery.frame;
+                        t->last_error.reset();
+                        emit tabFrameReady(tid, delivery);
+                    },
+                    Qt::QueuedConnection);
+            },
+        .on_frame_error =
+            [this, tid](std::uint64_t, std::uint64_t, int frame, avs::ScriptError err) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, tid, frame, err = std::move(err)]() mutable {
+                        auto* t = findById(tid);
+                        if (t == nullptr) {
+                            return;
+                        }
+                        t->last_error = err;
+                        emit tabFrameError(tid, frame, err);
+                    },
+                    Qt::QueuedConnection);
+            },
+        .on_cache_updated =
+            [this, tid](std::uint64_t) {
+                QMetaObject::invokeMethod(
+                    this, [this, tid]() { emit tabCacheUpdated(tid); }, Qt::QueuedConnection);
+            },
+        .on_activity =
+            [this, tid](engine::SchedulerActivityEvent ev) {
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, tid, ev]() {
+                        if (auto* t = findById(tid)) {
+                            t->activity = ev.kind;
+                            t->busy_frame = ev.frame_number;
+                            emit tabActivityChanged(tid, ev.kind, ev.frame_number);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            },
+    });
 }
 
 void TabManager::closeTab(int index) {
@@ -187,6 +221,8 @@ void TabManager::compileTab(int index, const QString& script_text) {
     }
     tab->script_text = script_text;
     tab->script_modified_since_compile = false;
+    tab->worker_crashed = false;
+    tab->worker_crash_detail.clear();
     if (tab->scheduler) {
         tab->activity = engine::SchedulerActivity::Compiling;
         tab->busy_frame = -1;
@@ -238,6 +274,51 @@ void TabManager::applyCacheSettings(int frame_cache_mb, int prefetch_ahead, int 
             t->scheduler->setConfig(sched_config_);
         }
     }
+}
+
+void TabManager::setTabIsolationMode(int index, engine::PluginIsolationMode mode) {
+    auto* tab = tabAt(index);
+    if (tab == nullptr || tab->isolation_mode == mode) {
+        return;
+    }
+    if (auto doomed = std::move(tab->scheduler)) {
+        doomed->setCallbacks({});
+        closing_workers_.emplace_back([sched = std::move(doomed)]() mutable {
+            sched->shutdown();
+            sched.reset();
+        });
+    }
+    tab->isolation_mode = mode;
+    tab->worker_crashed = false;
+    tab->worker_crash_detail.clear();
+    tab->last_error.reset();
+    if (tab->cache) {
+        tab->cache->clear();
+    }
+    attachScheduler(*tab);
+    compileTab(index, tab->script_text);
+}
+
+void TabManager::respawnTabWorker(int index) {
+    auto* tab = tabAt(index);
+    if (tab == nullptr || tab->isolation_mode != engine::PluginIsolationMode::OutOfProcess) {
+        return;
+    }
+    if (auto doomed = std::move(tab->scheduler)) {
+        doomed->setCallbacks({});
+        closing_workers_.emplace_back([sched = std::move(doomed)]() mutable {
+            sched->shutdown();
+            sched.reset();
+        });
+    }
+    tab->worker_crashed = false;
+    tab->worker_crash_detail.clear();
+    tab->last_error.reset();
+    if (tab->cache) {
+        tab->cache->clear();
+    }
+    attachScheduler(*tab);
+    compileTab(index, tab->script_text);
 }
 
 void TabManager::addAutoloadDir(std::filesystem::path dir) {

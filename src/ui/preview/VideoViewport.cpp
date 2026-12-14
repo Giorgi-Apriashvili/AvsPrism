@@ -521,9 +521,11 @@ void VideoViewport::zoomByFactor(double factor) {
     canvas_->zoomByFactor(factor);
 }
 
-void VideoViewport::showErrorBanner(const QString& message, bool show_jump_button) {
+void VideoViewport::showErrorBanner(const QString& message, bool show_jump_button,
+                                    const QString& button_text) {
     error_label_->setText(message);
     if (error_jump_btn_ != nullptr) {
+        error_jump_btn_->setText(button_text);
         error_jump_btn_->setVisible(show_jump_button);
     }
     error_strip_->show();

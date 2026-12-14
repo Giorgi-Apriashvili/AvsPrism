@@ -178,6 +178,8 @@ private:
     QToolButton* btn_theme_ = nullptr;
     QToolButton* btn_palette_ = nullptr;
     QToolButton* btn_settings_ = nullptr;
+    QAction* act_isolate_tab_ = nullptr;
+    QAction* act_respawn_worker_ = nullptr;
 
     QStackedWidget* workspace_stack_ = nullptr;
     EmptyStateWidget* empty_state_ = nullptr;

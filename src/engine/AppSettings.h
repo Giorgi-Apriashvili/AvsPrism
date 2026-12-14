@@ -20,6 +20,11 @@ enum class StartupZoom : std::uint8_t {
     RememberLast,
 };
 
+enum class PluginIsolationMode : std::uint8_t {
+    InProcess = 0,
+    OutOfProcess = 1,
+};
+
 struct VideoSettings {
     bool update_while_dragging = true;
     bool focus_preview_on_refresh = false;
@@ -77,6 +82,8 @@ struct PathsSettings {
     std::filesystem::path quick_save_dir;
     bool restore_session_on_startup = true;
     int autosave_interval_sec = 30;
+    PluginIsolationMode plugin_isolation = PluginIsolationMode::InProcess;
+    bool auto_respawn_worker = true;
 };
 
 struct UpdateSettings {

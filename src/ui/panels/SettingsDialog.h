@@ -115,6 +115,8 @@ private:
 
     // Paths & Session
     QLineEdit* path_avs_dll_ = nullptr;
+    QComboBox* path_isolation_mode_ = nullptr;
+    QCheckBox* path_auto_respawn_ = nullptr;
     QListWidget* path_autoload_list_ = nullptr;
     QLineEdit* path_filter_db_ = nullptr;
     QLineEdit* path_quick_save_ = nullptr;

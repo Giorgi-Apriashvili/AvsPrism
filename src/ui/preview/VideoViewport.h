@@ -57,13 +57,17 @@ public:
     void setFitToWindow();
     void setZoomPercent(double percent);
     void zoomByFactor(double factor);
-    void showErrorBanner(const QString& message, bool show_jump_button = true);
+    void showErrorBanner(const QString& message, bool show_jump_button = true,
+                         const QString& button_text = QStringLiteral("Go to Error"));
     void clearErrorBanner();
     [[nodiscard]] bool isErrorBannerVisible() const noexcept {
         return error_strip_ != nullptr && error_strip_->isVisible();
     }
     [[nodiscard]] bool isErrorJumpButtonVisible() const noexcept {
         return error_jump_btn_ != nullptr && error_jump_btn_->isVisible();
+    }
+    [[nodiscard]] QString errorBannerButtonText() const {
+        return error_jump_btn_ != nullptr ? error_jump_btn_->text() : QString();
     }
 
     void focusPreview();

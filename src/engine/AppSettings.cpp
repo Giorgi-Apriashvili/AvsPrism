@@ -147,6 +147,11 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "restore_session_on_startup=" << (s.paths.restore_session_on_startup ? 1 : 0)
             << '\n';
         out << "autosave_interval_sec=" << s.paths.autosave_interval_sec << '\n';
+        out << "plugin_isolation="
+            << (s.paths.plugin_isolation == PluginIsolationMode::OutOfProcess ? "out_of_process"
+                                                                              : "in_process")
+            << '\n';
+        out << "auto_respawn_worker=" << (s.paths.auto_respawn_worker ? 1 : 0) << '\n';
         for (const auto& dir : s.paths.autoload_dirs) {
             out << "autoload_dir=" << pathToUtf8(dir) << '\n';
         }
@@ -248,7 +253,13 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "quick_save_dir" && !val.empty()) s.paths.quick_save_dir = utf8ToPath(val);
             else if (key == "restore_session_on_startup") s.paths.restore_session_on_startup = parseBool(val, true);
             else if (key == "autosave_interval_sec") s.paths.autosave_interval_sec = parseInt(val, 30, 5, 600);
-            else if (key == "autoload_dir" && !val.empty()) s.paths.autoload_dirs.push_back(utf8ToPath(val));
+            else if (key == "plugin_isolation") {
+                s.paths.plugin_isolation =
+                    (val == "out_of_process" || val == "1") ? PluginIsolationMode::OutOfProcess
+                                                            : PluginIsolationMode::InProcess;
+            } else if (key == "auto_respawn_worker") {
+                s.paths.auto_respawn_worker = parseBool(val, true);
+            } else if (key == "autoload_dir" && !val.empty()) s.paths.autoload_dirs.push_back(utf8ToPath(val));
         } else if (section == "updates") {
             if (key == "auto_check_on_startup") s.updates.auto_check_on_startup = parseBool(val, true);
             else if (key == "skipped_version") s.updates.skipped_version = val;
