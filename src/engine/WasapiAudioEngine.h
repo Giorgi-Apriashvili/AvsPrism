@@ -27,6 +27,14 @@ public:
 
     void setVolume(float linear_gain) noexcept override;
     void setMuted(bool muted) noexcept override;
+    void setLoopWindow(std::int64_t start_sample, std::int64_t end_sample,
+                       std::int64_t pause_gap_samples = 0);
+    void clearLoopWindow() noexcept;
+    [[nodiscard]] bool isLooping() const noexcept {
+        const auto ls = loop_start_sample_.load(std::memory_order_acquire);
+        const auto le = loop_end_sample_.load(std::memory_order_acquire);
+        return ls >= 0 && le > ls;
+    }
 
     [[nodiscard]] float volume() const noexcept override {
         return volume_.load(std::memory_order_relaxed);
@@ -57,6 +65,9 @@ private:
     std::atomic<bool> muted_{false};
     std::atomic<std::int64_t> producer_sample_{0};
     std::atomic<std::int64_t> seek_epoch_{0};
+    std::atomic<std::int64_t> loop_start_sample_{-1};
+    std::atomic<std::int64_t> loop_end_sample_{-1};
+    std::atomic<std::int64_t> loop_gap_samples_{0};
     std::atomic<double> anchor_seconds_{0.0};
     std::atomic<double> clock_seconds_{-1.0};
 

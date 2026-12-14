@@ -121,6 +121,25 @@ void WasapiAudioEngine::setMuted(bool muted) noexcept {
     muted_.store(muted, std::memory_order_relaxed);
 }
 
+void WasapiAudioEngine::setLoopWindow(std::int64_t start_sample, std::int64_t end_sample,
+                                      std::int64_t pause_gap_samples) {
+    const std::int64_t s = std::max<std::int64_t>(0, start_sample);
+    const std::int64_t e = std::max<std::int64_t>(s, end_sample);
+    loop_gap_samples_.store(std::max<std::int64_t>(0, pause_gap_samples),
+                            std::memory_order_release);
+    loop_start_sample_.store(s, std::memory_order_release);
+    loop_end_sample_.store(e, std::memory_order_release);
+    if (running_.load(std::memory_order_acquire) && e > s) {
+        seekSamples(s);
+    }
+}
+
+void WasapiAudioEngine::clearLoopWindow() noexcept {
+    loop_start_sample_.store(-1, std::memory_order_release);
+    loop_end_sample_.store(-1, std::memory_order_release);
+    loop_gap_samples_.store(0, std::memory_order_release);
+}
+
 void WasapiAudioEngine::producerLoop(std::stop_token stop_token) {
     const int bytes_per_sample = std::max(1, avs::audioSampleByteSize(spec_.avs_sample_type));
     const int chunk_frames = std::max(256, spec_.sample_rate / 50);  // ~20 ms chunks
@@ -143,15 +162,24 @@ void WasapiAudioEngine::producerLoop(std::stop_token stop_token) {
             continue;
         }
 
-        const std::int64_t pos = producer_sample_.load(std::memory_order_acquire);
-        if (spec_.total_samples > 0 && pos >= spec_.total_samples) {
+        const std::int64_t ls = loop_start_sample_.load(std::memory_order_acquire);
+        const std::int64_t le = loop_end_sample_.load(std::memory_order_acquire);
+        const bool looping = (ls >= 0 && le > ls);
+
+        std::int64_t pos = producer_sample_.load(std::memory_order_acquire);
+        if (looping && (pos < ls || pos >= le)) {
+            pos = ls;
+            producer_sample_.store(ls, std::memory_order_release);
+        }
+
+        const std::int64_t limit = looping ? le : spec_.total_samples;
+        if (limit > 0 && pos >= limit) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
             continue;
         }
 
         const std::int64_t remaining =
-            (spec_.total_samples > 0) ? std::min<std::int64_t>(chunk_frames, spec_.total_samples - pos)
-                                      : chunk_frames;
+            (limit > 0) ? std::min<std::int64_t>(chunk_frames, limit - pos) : chunk_frames;
         if (remaining <= 0 || !pull_cb_(raw_buf.data(), pos, remaining)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
             continue;
@@ -175,7 +203,35 @@ void WasapiAudioEngine::producerLoop(std::stop_token stop_token) {
             }
         }
         if (seek_epoch_.load(std::memory_order_acquire) == seen_epoch) {
-            producer_sample_.fetch_add(remaining, std::memory_order_acq_rel);
+            const std::int64_t next_pos = pos + remaining;
+            if (looping && next_pos >= le) {
+                // Append configurable silence pause between loop iterations for clear cut auditioning
+                const std::int64_t gap_src = loop_gap_samples_.load(std::memory_order_acquire);
+                if (gap_src > 0 && spec_.sample_rate > 0) {
+                    const std::size_t gap_dev_frames = static_cast<std::size_t>(
+                        (gap_src * device_rate_) / spec_.sample_rate);
+                    const std::size_t total_zeros = gap_dev_frames * static_cast<std::size_t>(device_channels_);
+                    std::vector<float> zeros(std::min<std::size_t>(total_zeros, 4096U), 0.0f);
+                    std::size_t z_written = 0;
+                    while (z_written < total_zeros && !stop_token.stop_requested() &&
+                           running_.load(std::memory_order_acquire)) {
+                        if (seek_epoch_.load(std::memory_order_acquire) != seen_epoch) {
+                            break;
+                        }
+                        const std::size_t chunk = std::min(zeros.size(), total_zeros - z_written);
+                        const std::size_t n = ring_.write(std::span<const float>(zeros.data(), chunk));
+                        z_written += n;
+                        if (n == 0) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                        }
+                    }
+                }
+                if (seek_epoch_.load(std::memory_order_acquire) == seen_epoch) {
+                    producer_sample_.store(ls, std::memory_order_release);
+                }
+            } else {
+                producer_sample_.store(next_pos, std::memory_order_release);
+            }
         }
     }
 }

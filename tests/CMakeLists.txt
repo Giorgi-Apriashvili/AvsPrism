@@ -11,6 +11,7 @@ add_executable(avsprism_tests
     avs/plugin_compat_test.cpp
     engine/app_settings_test.cpp
     engine/audio_test.cpp
+    engine/audio_trim_test.cpp
     engine/autocomplete_test.cpp
     engine/bookmark_test.cpp
     engine/crop_analyzer_test.cpp
