@@ -28,6 +28,8 @@ add_library(avsprism_engine STATIC
     SliderParser.cpp
     ThreadPool.h
     ThreadPool.cpp
+    Updater.h
+    Updater.cpp
     WasapiAudioEngine.h
     WasapiAudioEngine.cpp
 )
@@ -46,4 +48,5 @@ target_link_libraries(avsprism_engine
     PRIVATE
         $<$<PLATFORM_ID:Windows>:ole32>
         $<$<PLATFORM_ID:Windows>:avrt>
+        $<$<PLATFORM_ID:Windows>:bcrypt>
 )
