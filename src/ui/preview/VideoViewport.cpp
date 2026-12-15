@@ -1119,8 +1119,8 @@ void VideoViewport::syncCompareStrip() {
 
     if (is_diff) {
         cmp_side_a_->setText(
-            QStringLiteral("Diff Heatmap  |A \u2212 B|   A: %1").arg(primary_label_));
-        cmp_side_b_->setText(QStringLiteral("B: %1").arg(compare_label_));
+            QStringLiteral("Diff Heatmap  |A \u2212 B|  \u2022  A: %1").arg(primary_label_));
+        cmp_side_b_->setText(QStringLiteral("\u2022  B: %1").arg(compare_label_));
     } else {
         cmp_side_a_->setText(first_tag);
         cmp_side_b_->setText(second_tag);

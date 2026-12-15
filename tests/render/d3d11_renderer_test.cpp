@@ -219,6 +219,17 @@ TEST_CASE("D3D11 crop overlay tints cropped pixels cleanly with 1-screen-pixel h
     CHECK(bot_hairline[1] > 175);
     CHECK(bot_hairline[2] > 230);
 
+    // At zoomed-out 1x framing (zoom < 4.0), active corner L-bracket sits strictly on the cropped
+    // side of (left=20, top=16) without touching active pixel (20, 16).
+    const auto tl_corner_bracket = sampleRgba(*rgba, 128, 19, 18);
+    CHECK(tl_corner_bracket[0] < 90);
+    CHECK(tl_corner_bracket[1] > 175);
+    CHECK(tl_corner_bracket[2] > 230);
+    const auto tl_active_pixel = sampleRgba(*rgba, 128, 20, 16);
+    CHECK(std::abs(tl_active_pixel[0] - 0x20) <= 3);
+    CHECK(std::abs(tl_active_pixel[1] - 0xB0) <= 3);
+    CHECK(std::abs(tl_active_pixel[2] - 0x40) <= 3);
+
     // 1600% zoomed-in pixel inspection: 16x16 frame -> 256x256 viewport (16 screen px per source px)
     auto small_clip = (*env)->evalClip(
         "BlankClip(length=1, width=16, height=16, pixel_type=\"RGB32\", color=$B08050)");
