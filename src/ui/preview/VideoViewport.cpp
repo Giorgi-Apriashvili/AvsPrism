@@ -138,6 +138,7 @@ public:
 
     void setViewportState(const render::ViewportState& st) {
         auto clamped = st;
+        clamped.dpi_scale = static_cast<float>(std::max(1.0, devicePixelRatioF()));
         clampPanForState(clamped);
         renderer_.setViewportState(clamped);
         if (attached_) {
@@ -150,6 +151,8 @@ public:
             presentNow();
         }
     }
+
+    [[nodiscard]] bool hasCompareFrame() const noexcept { return compare_frame_ != nullptr; }
 
     [[nodiscard]] const render::ViewportState& viewportState() const noexcept {
         return renderer_.viewportState();
@@ -252,6 +255,12 @@ public:
             ensureAttached();
         }
         if (attached_) {
+            auto st = renderer_.viewportState();
+            const float dpr = static_cast<float>(std::max(1.0, devicePixelRatioF()));
+            if (std::abs(st.dpi_scale - dpr) > 0.01f) {
+                st.dpi_scale = dpr;
+                renderer_.setViewportState(st);
+            }
             (void)renderer_.renderAndPresent(/*vsync=*/false);
         }
     }
@@ -357,7 +366,8 @@ protected:
                 coord.has_value()) {
                 dragging_crop_edge_ = pickClosestCropEdge(coord->first, coord->second);
                 const bool snap_even = (event->modifiers() & Qt::ShiftModifier) != 0;
-                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even);
+                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even,
+                                   /*dragging=*/true);
                 setCursor(cursorForCropEdge(dragging_crop_edge_));
                 event->accept();
                 return;
@@ -368,10 +378,19 @@ protected:
         }
         if (event->button() == Qt::LeftButton &&
             st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
-            const double split_x = static_cast<double>(st.split_pos) * width();
-            if (std::abs(event->position().x() - split_x) <= 8.0) {
+            const auto hit = hitTestSplitHandle(event->position());
+            if (hit != SplitHit::None) {
                 dragging_split_ = true;
-                setCursor(Qt::SplitHCursor);
+                dragging_split_knob_ = (hit == SplitHit::Knob);
+                auto next = st;
+                next.split_hovered = true;
+                next.split_dragging = true;
+                renderer_.setViewportState(next);
+                presentNow();
+                setCursor(st.split_orientation == render::SplitOrientation::Horizontal
+                              ? Qt::SplitVCursor
+                              : Qt::SplitHCursor);
+                event->accept();
                 return;
             }
         }
@@ -394,17 +413,33 @@ protected:
                     sz.height());
                 coord.has_value()) {
                 const bool snap_even = (event->modifiers() & Qt::ShiftModifier) != 0;
-                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even);
+                applyCropEdgeCoord(dragging_crop_edge_, coord->first, coord->second, snap_even,
+                                   /*dragging=*/true);
             }
             return;
         }
 
         if (dragging_split_) {
             auto st = renderer_.viewportState();
-            st.split_pos = std::clamp(
-                static_cast<float>(event->position().x() / std::max(1, width())), 0.0f, 1.0f);
+            const bool horiz = (st.split_orientation == render::SplitOrientation::Horizontal);
+            const double primary_dim = static_cast<double>(std::max(1, horiz ? height() : width()));
+            const double cross_dim = static_cast<double>(std::max(1, horiz ? width() : height()));
+            double next_pos = (horiz ? event->position().y() : event->position().x()) / primary_dim;
+            next_pos = std::clamp(next_pos, 0.0, 1.0);
+            if ((event->modifiers() & Qt::ShiftModifier) != 0) {
+                next_pos = std::clamp(std::round(next_pos * 20.0) / 20.0, 0.0, 1.0);
+            }
+            st.split_pos = static_cast<float>(next_pos);
+            if (dragging_split_knob_) {
+                const double cross =
+                    (horiz ? event->position().x() : event->position().y()) / cross_dim;
+                st.split_handle_pos = static_cast<float>(std::clamp(cross, 0.08, 0.92));
+            }
+            st.split_hovered = true;
+            st.split_dragging = true;
             renderer_.setViewportState(st);
             presentNow();
+            owner_->syncCompareStrip();
             emit owner_->splitPositionChanged(st.split_pos);
             return;
         }
@@ -450,11 +485,26 @@ protected:
                 }
             }
         } else if (st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr) {
-            const double split_x = static_cast<double>(st.split_pos) * width();
-            setCursor(std::abs(event->position().x() - split_x) <= 8.0 ? Qt::SplitHCursor
-                                                                       : Qt::ArrowCursor);
+            const bool hit = (hitTestSplitHandle(event->position()) != SplitHit::None);
+            setCursor(hit ? (st.split_orientation == render::SplitOrientation::Horizontal
+                                 ? Qt::SplitVCursor
+                                 : Qt::SplitHCursor)
+                          : Qt::ArrowCursor);
+            if (st.split_hovered != hit) {
+                auto next = st;
+                next.split_hovered = hit;
+                renderer_.setViewportState(next);
+                presentNow();
+            }
         } else {
             setCursor(Qt::ArrowCursor);
+            if (st.split_hovered || st.split_dragging) {
+                auto next = st;
+                next.split_hovered = false;
+                next.split_dragging = false;
+                renderer_.setViewportState(next);
+                presentNow();
+            }
         }
 
         if (primary_frame_) {
@@ -471,20 +521,51 @@ protected:
         }
     }
 
-    void mouseReleaseEvent(QMouseEvent*) override {
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        const bool was_split = dragging_split_;
+        const bool was_crop = (dragging_crop_edge_ != render::CropEdge::None);
         panning_ = false;
         dragging_split_ = false;
+        dragging_split_knob_ = false;
         dragging_crop_edge_ = render::CropEdge::None;
+
+        if (was_split || was_crop) {
+            auto st = renderer_.viewportState();
+            if (was_split) {
+                st.split_dragging = false;
+                st.split_hovered = (event != nullptr &&
+                                    hitTestSplitHandle(event->position()) != SplitHit::None);
+            }
+            if (was_crop) {
+                st.crop_overlay.dragging = false;
+            }
+            renderer_.setViewportState(st);
+            presentNow();
+        }
         if (!crop_interactive_) {
-            setCursor(Qt::ArrowCursor);
+            const auto& st = renderer_.viewportState();
+            if (st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr &&
+                st.split_hovered) {
+                setCursor(st.split_orientation == render::SplitOrientation::Horizontal
+                              ? Qt::SplitVCursor
+                              : Qt::SplitHCursor);
+            } else {
+                setCursor(Qt::ArrowCursor);
+            }
         }
     }
 
-    void mouseDoubleClickEvent(QMouseEvent*) override {
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
         if (crop_interactive_) {
             return;
         }
         auto st = renderer_.viewportState();
+        if (st.compare_mode == render::CompareMode::SplitWipe && compare_frame_ != nullptr &&
+            event != nullptr && hitTestSplitHandle(event->position()) != SplitHit::None) {
+            owner_->resetSplitWipeCenter();
+            event->accept();
+            return;
+        }
         if (st.fit_to_window) {
             st.fit_to_window = false;
             st.zoom = 1.0f;
@@ -505,13 +586,20 @@ protected:
 
     void leaveEvent(QEvent*) override {
         emit owner_->pixelHoverLeft();
-        if (crop_interactive_ && dragging_crop_edge_ == render::CropEdge::None) {
-            auto st = renderer_.viewportState();
-            if (st.crop_overlay.highlight_edge != render::CropEdge::None) {
-                st.crop_overlay.highlight_edge = render::CropEdge::None;
-                renderer_.setViewportState(st);
-                presentNow();
-            }
+        auto st = renderer_.viewportState();
+        bool changed = false;
+        if (crop_interactive_ && dragging_crop_edge_ == render::CropEdge::None &&
+            st.crop_overlay.highlight_edge != render::CropEdge::None) {
+            st.crop_overlay.highlight_edge = render::CropEdge::None;
+            changed = true;
+        }
+        if (!dragging_split_ && st.split_hovered) {
+            st.split_hovered = false;
+            changed = true;
+        }
+        if (changed) {
+            renderer_.setViewportState(st);
+            presentNow();
         }
     }
 
@@ -522,12 +610,47 @@ protected:
     }
 
 private:
-    static Qt::CursorShape cursorForCropEdge(render::CropEdge edge) noexcept {
-        if (edge == render::CropEdge::Left || edge == render::CropEdge::Right) {
-            return Qt::SizeHorCursor;
+    enum class SplitHit : std::uint8_t {
+        None = 0,
+        Line,
+        Knob,
+    };
+
+    [[nodiscard]] SplitHit hitTestSplitHandle(const QPointF& pos) const noexcept {
+        const auto& st = renderer_.viewportState();
+        if (st.compare_mode != render::CompareMode::SplitWipe || compare_frame_ == nullptr) {
+            return SplitHit::None;
         }
-        if (edge == render::CropEdge::Top || edge == render::CropEdge::Bottom) {
-            return Qt::SizeVerCursor;
+        const bool horiz = (st.split_orientation == render::SplitOrientation::Horizontal);
+        const double w = static_cast<double>(std::max(1, width()));
+        const double h = static_cast<double>(std::max(1, height()));
+        const double cx = horiz ? (static_cast<double>(st.split_handle_pos) * w)
+                                : (static_cast<double>(st.split_pos) * w);
+        const double cy = horiz ? (static_cast<double>(st.split_pos) * h)
+                                : (static_cast<double>(st.split_handle_pos) * h);
+        const double dx = pos.x() - cx;
+        const double dy = pos.y() - cy;
+        if (std::hypot(dx, dy) <= 18.0) {
+            return SplitHit::Knob;
+        }
+        const double line_dist = horiz ? std::abs(dy) : std::abs(dx);
+        if (line_dist <= 8.0) {
+            return SplitHit::Line;
+        }
+        return SplitHit::None;
+    }
+
+    static Qt::CursorShape cursorForCropEdge(render::CropEdge edge) noexcept {
+        switch (edge) {
+            case render::CropEdge::Left:
+            case render::CropEdge::Right: return Qt::SizeHorCursor;
+            case render::CropEdge::Top:
+            case render::CropEdge::Bottom: return Qt::SizeVerCursor;
+            case render::CropEdge::TopLeft:
+            case render::CropEdge::BottomRight: return Qt::SizeFDiagCursor;
+            case render::CropEdge::TopRight:
+            case render::CropEdge::BottomLeft: return Qt::SizeBDiagCursor;
+            case render::CropEdge::None: break;
         }
         return Qt::ArrowCursor;
     }
@@ -539,10 +662,40 @@ private:
         const auto& ov = renderer_.viewportState().crop_overlay;
         const double w = static_cast<double>(primary_frame_->width);
         const double h = static_cast<double>(primary_frame_->height);
-        const double dl = std::abs(img_x - static_cast<double>(ov.left));
-        const double dt = std::abs(img_y - static_cast<double>(ov.top));
-        const double dr = std::abs(img_x - (w - static_cast<double>(ov.right)));
-        const double db = std::abs(img_y - (h - static_cast<double>(ov.bottom)));
+        const double cl = static_cast<double>(ov.left);
+        const double ct = static_cast<double>(ov.top);
+        const double cr_x = w - static_cast<double>(ov.right);
+        const double cb_y = h - static_cast<double>(ov.bottom);
+
+        // Prioritize corner handles when pointer is close to an active crop rectangle corner
+        const double corner_thresh =
+            std::max(8.0, 16.0 / std::max<double>(effectiveZoom(), 0.25));
+        struct Corner {
+            render::CropEdge edge;
+            double dist;
+        };
+        const Corner corners[4] = {
+            {render::CropEdge::TopLeft, std::hypot(img_x - cl, img_y - ct)},
+            {render::CropEdge::TopRight, std::hypot(img_x - cr_x, img_y - ct)},
+            {render::CropEdge::BottomLeft, std::hypot(img_x - cl, img_y - cb_y)},
+            {render::CropEdge::BottomRight, std::hypot(img_x - cr_x, img_y - cb_y)},
+        };
+        render::CropEdge best_corner = render::CropEdge::None;
+        double best_corner_d = corner_thresh;
+        for (const auto& c : corners) {
+            if (c.dist <= best_corner_d) {
+                best_corner = c.edge;
+                best_corner_d = c.dist;
+            }
+        }
+        if (best_corner != render::CropEdge::None) {
+            return best_corner;
+        }
+
+        const double dl = std::abs(img_x - cl);
+        const double dt = std::abs(img_y - ct);
+        const double dr = std::abs(img_x - cr_x);
+        const double db = std::abs(img_y - cb_y);
 
         render::CropEdge best = render::CropEdge::Top;
         double best_d = dt;
@@ -560,7 +713,8 @@ private:
         return best;
     }
 
-    void applyCropEdgeCoord(render::CropEdge edge, double img_x, double img_y, bool snap_even) {
+    void applyCropEdgeCoord(render::CropEdge edge, double img_x, double img_y, bool snap_even,
+                            bool dragging = false) {
         if (!primary_frame_ || primary_frame_->width <= 0 || primary_frame_->height <= 0) {
             return;
         }
@@ -575,30 +729,52 @@ private:
             return c;
         };
 
+        auto applyLeft = [&]() {
+            st.crop_overlay.left =
+                snap(static_cast<int>(std::lround(img_x)), w - 1 - st.crop_overlay.right);
+        };
+        auto applyTop = [&]() {
+            st.crop_overlay.top =
+                snap(static_cast<int>(std::lround(img_y)), h - 1 - st.crop_overlay.bottom);
+        };
+        auto applyRight = [&]() {
+            st.crop_overlay.right =
+                snap(static_cast<int>(std::lround(static_cast<double>(w) - img_x)),
+                     w - 1 - st.crop_overlay.left);
+        };
+        auto applyBottom = [&]() {
+            st.crop_overlay.bottom =
+                snap(static_cast<int>(std::lround(static_cast<double>(h) - img_y)),
+                     h - 1 - st.crop_overlay.top);
+        };
+
         switch (edge) {
-            case render::CropEdge::Left:
-                st.crop_overlay.left =
-                    snap(static_cast<int>(std::lround(img_x)), w - 1 - st.crop_overlay.right);
+            case render::CropEdge::Left: applyLeft(); break;
+            case render::CropEdge::Top: applyTop(); break;
+            case render::CropEdge::Right: applyRight(); break;
+            case render::CropEdge::Bottom: applyBottom(); break;
+            case render::CropEdge::TopLeft:
+                applyLeft();
+                applyTop();
                 break;
-            case render::CropEdge::Top:
-                st.crop_overlay.top =
-                    snap(static_cast<int>(std::lround(img_y)), h - 1 - st.crop_overlay.bottom);
+            case render::CropEdge::TopRight:
+                applyRight();
+                applyTop();
                 break;
-            case render::CropEdge::Right:
-                st.crop_overlay.right =
-                    snap(static_cast<int>(std::lround(static_cast<double>(w) - img_x)),
-                         w - 1 - st.crop_overlay.left);
+            case render::CropEdge::BottomLeft:
+                applyLeft();
+                applyBottom();
                 break;
-            case render::CropEdge::Bottom:
-                st.crop_overlay.bottom =
-                    snap(static_cast<int>(std::lround(static_cast<double>(h) - img_y)),
-                         h - 1 - st.crop_overlay.top);
+            case render::CropEdge::BottomRight:
+                applyRight();
+                applyBottom();
                 break;
             case render::CropEdge::None:
                 return;
         }
         st.crop_overlay.enabled = true;
         st.crop_overlay.highlight_edge = edge;
+        st.crop_overlay.dragging = dragging;
         renderer_.setViewportState(st);
         presentNow();
         emit owner_->cropMarginsChanged(st.crop_overlay.left, st.crop_overlay.top,
@@ -638,6 +814,7 @@ private:
     bool attached_ = false;
     bool panning_ = false;
     bool dragging_split_ = false;
+    bool dragging_split_knob_ = false;
     bool crop_interactive_ = false;
     render::CropEdge dragging_crop_edge_ = render::CropEdge::None;
     engine::WheelFunction wheel_fn_ = engine::WheelFunction::Zoom;
@@ -654,6 +831,67 @@ VideoViewport::VideoViewport(std::shared_ptr<render::D3D11Device> device, QWidge
     focus_bar_ = new QWidget(this);
     focus_bar_->setFixedHeight(2);
     layout->addWidget(focus_bar_);
+
+    // Sleek Compare HUD Strip above the D3D11 HWND (auto-shown when comparing A vs B)
+    compare_strip_ = new QFrame(this);
+    compare_strip_->setObjectName(QStringLiteral("CompareStrip"));
+    compare_strip_->setFixedHeight(28);
+    auto* cmp_lay = new QHBoxLayout(compare_strip_);
+    cmp_lay->setContentsMargins(10, 2, 8, 2);
+    cmp_lay->setSpacing(6);
+
+    cmp_side_a_ = new QLabel(compare_strip_);
+    cmp_side_a_->setFont(ThemeManager::makeMonoFont(8.5));
+    cmp_swap_btn_ = new QToolButton(compare_strip_);
+    cmp_swap_btn_->setProperty("compact", true);
+    cmp_swap_btn_->setText(QStringLiteral("\u21C4 Swap"));
+    cmp_swap_btn_->setToolTip(QStringLiteral("Swap Compare A and B sides"));
+    cmp_side_b_ = new QLabel(compare_strip_);
+    cmp_side_b_->setFont(ThemeManager::makeMonoFont(8.5));
+
+    cmp_orient_btn_ = new QToolButton(compare_strip_);
+    cmp_orient_btn_->setProperty("compact", true);
+    cmp_orient_btn_->setToolTip(QStringLiteral("Toggle Vertical vs Horizontal Split-Wipe"));
+
+    cmp_pos_btn_ = new QToolButton(compare_strip_);
+    cmp_pos_btn_->setProperty("compact", true);
+    cmp_pos_btn_->setFont(ThemeManager::makeMonoFont(8.5));
+    cmp_pos_btn_->setToolTip(QStringLiteral("Split position (click or double-click handle to center at 50%)"));
+
+    cmp_gain_btn_ = new QToolButton(compare_strip_);
+    cmp_gain_btn_->setProperty("compact", true);
+    cmp_gain_btn_->setFont(ThemeManager::makeMonoFont(8.5));
+    cmp_gain_btn_->setToolTip(QStringLiteral("Cycle Difference Heatmap gain (4x / 8x / 16x / 32x)"));
+
+    cmp_clear_btn_ = new QToolButton(compare_strip_);
+    cmp_clear_btn_->setProperty("compact", true);
+    cmp_clear_btn_->setText(QStringLiteral("Clear"));
+    cmp_clear_btn_->setToolTip(QStringLiteral("Clear Compare B and return to Single view"));
+
+    cmp_lay->addWidget(cmp_side_a_);
+    cmp_lay->addWidget(cmp_swap_btn_);
+    cmp_lay->addWidget(cmp_side_b_);
+    cmp_lay->addStretch(1);
+    cmp_lay->addWidget(cmp_orient_btn_);
+    cmp_lay->addWidget(cmp_pos_btn_);
+    cmp_lay->addWidget(cmp_gain_btn_);
+    cmp_lay->addWidget(cmp_clear_btn_);
+    compare_strip_->hide();
+    layout->addWidget(compare_strip_);
+
+    connect(cmp_swap_btn_, &QToolButton::clicked, this, &VideoViewport::toggleSplitSwap);
+    connect(cmp_orient_btn_, &QToolButton::clicked, this, &VideoViewport::toggleSplitOrientation);
+    connect(cmp_pos_btn_, &QToolButton::clicked, this, &VideoViewport::resetSplitWipeCenter);
+    connect(cmp_gain_btn_, &QToolButton::clicked, this, [this]() {
+        const float cur = canvas_->viewportState().diff_gain;
+        float next = 8.0f;
+        if (cur < 6.0f) next = 8.0f;
+        else if (cur < 12.0f) next = 16.0f;
+        else if (cur < 24.0f) next = 32.0f;
+        else next = 4.0f;
+        setDiffGain(next);
+    });
+    connect(cmp_clear_btn_, &QToolButton::clicked, this, &VideoViewport::clearCompareRequested);
 
     // Dedicated layout-managed error strip above the D3D11 HWND so DXGI never clips it
     error_strip_ = new QFrame(this);
@@ -696,11 +934,65 @@ void VideoViewport::clearPrimaryFrame() {
 
 void VideoViewport::setCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame) {
     canvas_->setCompareFrame(std::move(frame));
+    syncCompareStrip();
 }
 
-void VideoViewport::clearCompareFrame() { canvas_->clearCompareFrame(); }
+void VideoViewport::clearCompareFrame() {
+    canvas_->clearCompareFrame();
+    auto st = canvas_->viewportState();
+    st.split_hovered = false;
+    st.split_dragging = false;
+    st.split_swap = false;
+    canvas_->setViewportState(st);
+    syncCompareStrip();
+}
+
+bool VideoViewport::hasCompareFrame() const noexcept {
+    return canvas_->hasCompareFrame();
+}
+
+void VideoViewport::setCompareLabels(const QString& primary_label, const QString& compare_label) {
+    primary_label_ = primary_label.isEmpty() ? QStringLiteral("Tab A") : primary_label;
+    compare_label_ = compare_label.isEmpty() ? QStringLiteral("Compare B") : compare_label;
+    syncCompareStrip();
+}
+
+void VideoViewport::resetSplitWipeCenter() {
+    auto st = canvas_->viewportState();
+    st.split_pos = 0.5f;
+    st.split_handle_pos = 0.5f;
+    canvas_->setViewportState(st);
+    syncCompareStrip();
+    emit splitPositionChanged(st.split_pos);
+}
+
+void VideoViewport::toggleSplitOrientation() {
+    auto st = canvas_->viewportState();
+    st.split_orientation = (st.split_orientation == render::SplitOrientation::Vertical)
+                               ? render::SplitOrientation::Horizontal
+                               : render::SplitOrientation::Vertical;
+    st.split_handle_pos = 0.5f;
+    canvas_->setViewportState(st);
+    syncCompareStrip();
+}
+
+void VideoViewport::toggleSplitSwap() {
+    auto st = canvas_->viewportState();
+    st.split_swap = !st.split_swap;
+    canvas_->setViewportState(st);
+    syncCompareStrip();
+}
+
+void VideoViewport::setDiffGain(float gain) {
+    auto st = canvas_->viewportState();
+    st.diff_gain = std::clamp(gain, 1.0f, 64.0f);
+    canvas_->setViewportState(st);
+    syncCompareStrip();
+}
+
 void VideoViewport::setViewportState(const render::ViewportState& state) {
     canvas_->setViewportState(state);
+    syncCompareStrip();
 }
 const render::ViewportState& VideoViewport::viewportState() const noexcept {
     return canvas_->viewportState();
@@ -780,6 +1072,75 @@ void VideoViewport::setWheelFunction(engine::WheelFunction fn) noexcept {
 void VideoViewport::applyTheme(AppTheme theme) {
     theme_ = theme;
     updateFocusIndicator(focused_);
+    styleCompareStrip();
+}
+
+void VideoViewport::styleCompareStrip() {
+    if (compare_strip_ == nullptr) {
+        return;
+    }
+    const auto c = ThemeManager::colors(theme_);
+    compare_strip_->setStyleSheet(
+        QStringLiteral("#CompareStrip { background: %1; border-bottom: 1px solid %2; }")
+            .arg(c.panel_bg.name(), c.border.name()));
+    cmp_side_a_->setStyleSheet(
+        QStringLiteral("color: %1; font-weight: 600; background: transparent;")
+            .arg(c.accent.name()));
+    cmp_side_b_->setStyleSheet(
+        QStringLiteral("color: %1; font-weight: 600; background: transparent;")
+            .arg(c.text_primary.name()));
+}
+
+void VideoViewport::syncCompareStrip() {
+    if (compare_strip_ == nullptr) {
+        return;
+    }
+    const auto& st = canvas_->viewportState();
+    const bool active =
+        canvas_->hasCompareFrame() && st.compare_mode != render::CompareMode::Single;
+    compare_strip_->setVisible(active);
+    if (!active) {
+        return;
+    }
+
+    const bool is_wipe = (st.compare_mode == render::CompareMode::SplitWipe);
+    const bool is_sbs = (st.compare_mode == render::CompareMode::SideBySide);
+    const bool is_diff = (st.compare_mode == render::CompareMode::DiffHeatmap);
+    const bool horiz = (is_wipe && st.split_orientation == render::SplitOrientation::Horizontal);
+
+    const QString first_side = horiz ? QStringLiteral("Top") : QStringLiteral("Left");
+    const QString second_side = horiz ? QStringLiteral("Bottom") : QStringLiteral("Right");
+    const QString first_tag = st.split_swap
+                                  ? QStringLiteral("%1 (B): %2").arg(first_side, compare_label_)
+                                  : QStringLiteral("%1 (A): %2").arg(first_side, primary_label_);
+    const QString second_tag = st.split_swap
+                                   ? QStringLiteral("%1 (A): %2").arg(second_side, primary_label_)
+                                   : QStringLiteral("%1 (B): %2").arg(second_side, compare_label_);
+
+    if (is_diff) {
+        cmp_side_a_->setText(
+            QStringLiteral("Diff Heatmap  |A \u2212 B|   A: %1").arg(primary_label_));
+        cmp_side_b_->setText(QStringLiteral("B: %1").arg(compare_label_));
+    } else {
+        cmp_side_a_->setText(first_tag);
+        cmp_side_b_->setText(second_tag);
+    }
+
+    cmp_swap_btn_->setVisible(is_wipe || is_sbs);
+    cmp_orient_btn_->setVisible(is_wipe);
+    cmp_pos_btn_->setVisible(is_wipe);
+    cmp_gain_btn_->setVisible(is_diff);
+
+    if (is_wipe) {
+        cmp_orient_btn_->setText(horiz ? QStringLiteral("\u2014 Horizontal")
+                                       : QStringLiteral("| Vertical"));
+        cmp_pos_btn_->setText(
+            QStringLiteral("%1%").arg(static_cast<int>(std::lround(st.split_pos * 100.0f))));
+    }
+    if (is_diff) {
+        cmp_gain_btn_->setText(
+            QStringLiteral("Gain %1\u00D7").arg(static_cast<int>(std::lround(st.diff_gain))));
+    }
 }
 
 void VideoViewport::updateFocusIndicator(bool focused) {

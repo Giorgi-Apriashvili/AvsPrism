@@ -57,6 +57,7 @@ signals:
     void previewClicked();
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
+    void clearCompareRequested();
     void filesDropped(const QStringList& paths);
 
 private:

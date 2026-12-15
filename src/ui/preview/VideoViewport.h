@@ -47,6 +47,23 @@ public:
     void clearPrimaryFrame();
     void setCompareFrame(std::shared_ptr<const avs::FrameBuffer> frame);
     void clearCompareFrame();
+    [[nodiscard]] bool hasCompareFrame() const noexcept;
+    void setCompareLabels(const QString& primary_label, const QString& compare_label);
+    void resetSplitWipeCenter();
+    void toggleSplitOrientation();
+    void toggleSplitSwap();
+    void setDiffGain(float gain);
+
+    [[nodiscard]] bool isCompareStripVisible() const noexcept {
+        return compare_strip_ != nullptr && compare_strip_->isVisible();
+    }
+    [[nodiscard]] QToolButton* compareSwapButton() noexcept { return cmp_swap_btn_; }
+    [[nodiscard]] QToolButton* compareOrientationButton() noexcept { return cmp_orient_btn_; }
+    [[nodiscard]] QToolButton* compareSplitPosButton() noexcept { return cmp_pos_btn_; }
+    [[nodiscard]] QToolButton* compareGainButton() noexcept { return cmp_gain_btn_; }
+    [[nodiscard]] QToolButton* compareClearButton() noexcept { return cmp_clear_btn_; }
+    [[nodiscard]] QLabel* compareSideALabel() noexcept { return cmp_side_a_; }
+    [[nodiscard]] QLabel* compareSideBLabel() noexcept { return cmp_side_b_; }
 
     void setViewportState(const render::ViewportState& state);
     [[nodiscard]] const render::ViewportState& viewportState() const noexcept;
@@ -94,14 +111,27 @@ signals:
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
     void cropMarginsChanged(int left, int top, int right, int bottom);
+    void clearCompareRequested();
     void filesDropped(const QStringList& paths);
 
 private:
     class NativeD3DCanvas;
 
     void updateFocusIndicator(bool focused);
+    void syncCompareStrip();
+    void styleCompareStrip();
 
     QWidget* focus_bar_ = nullptr;
+    QFrame* compare_strip_ = nullptr;
+    QLabel* cmp_side_a_ = nullptr;
+    QLabel* cmp_side_b_ = nullptr;
+    QToolButton* cmp_swap_btn_ = nullptr;
+    QToolButton* cmp_orient_btn_ = nullptr;
+    QToolButton* cmp_pos_btn_ = nullptr;
+    QToolButton* cmp_gain_btn_ = nullptr;
+    QToolButton* cmp_clear_btn_ = nullptr;
+    QString primary_label_ = QStringLiteral("Tab A");
+    QString compare_label_ = QStringLiteral("Compare B");
     QFrame* error_strip_ = nullptr;
     QLabel* error_label_ = nullptr;
     QToolButton* error_jump_btn_ = nullptr;

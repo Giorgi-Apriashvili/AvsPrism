@@ -66,6 +66,8 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
     connect(viewport_, &VideoViewport::errorBannerClicked, this, &PreviewPane::errorBannerClicked);
     connect(viewport_, &VideoViewport::contextMenuRequested, this,
             &PreviewPane::contextMenuRequested);
+    connect(viewport_, &VideoViewport::clearCompareRequested, this,
+            &PreviewPane::clearCompareRequested);
     connect(viewport_, &VideoViewport::filesDropped, this, &PreviewPane::filesDropped);
     connect(viewport_, &VideoViewport::wheelStepRequested, this, &PreviewPane::stepFrames);
 
