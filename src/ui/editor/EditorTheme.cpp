@@ -140,6 +140,7 @@ void configureScintillaControl(void* sci_hwnd, double dpr) noexcept {
     sciSend(hwnd, SCI_MARKERDEFINE, SC_MARKNUM_FOLDERMIDTAIL, SC_MARK_TCORNER);
 
     sciSend(hwnd, SCI_INDICSETSTYLE, kIndicatorError, INDIC_SQUIGGLEPIXMAP);
+    sciSend(hwnd, SCI_INDICSETSTYLE, kIndicatorLink, INDIC_PLAIN);
 }
 
 void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr,
@@ -193,6 +194,7 @@ void applyScintillaPalette(void* sci_hwnd, AppTheme theme, double dpr,
     sciSend(hwnd, SCI_MARKERSETFORE, kMarkerError, toBgr(p.error));
     sciSend(hwnd, SCI_MARKERSETBACK, kMarkerError, toBgr(p.error));
     sciSend(hwnd, SCI_INDICSETFORE, kIndicatorError, toBgr(p.error));
+    sciSend(hwnd, SCI_INDICSETFORE, kIndicatorLink, toBgr(p.caret));
 
     sciSend(hwnd, SCI_SETMARGINWIDTHN, kMarginError, scaledPx(14, dpr));
     sciSend(hwnd, SCI_SETMARGINWIDTHN, kMarginFold, scaledPx(14, dpr));

@@ -44,6 +44,7 @@ inline constexpr int kMarginError = 1;
 inline constexpr int kMarginFold = 2;
 inline constexpr int kMarkerError = 1;
 inline constexpr int kIndicatorError = 8;
+inline constexpr int kIndicatorLink = 9;
 
 [[nodiscard]] SyntaxPalette syntaxPaletteForTheme(AppTheme theme) noexcept;
 

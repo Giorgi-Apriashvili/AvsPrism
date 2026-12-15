@@ -26,6 +26,8 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    editor/HoverTooltipWidget.h
+    editor/HoverTooltipWidget.cpp
     editor/ScintillaDropTarget.h
     editor/ScintillaDropTarget.cpp
     panels/AudioTrimDialog.h
