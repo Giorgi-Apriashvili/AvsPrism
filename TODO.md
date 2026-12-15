@@ -8,7 +8,7 @@
 - [x] **Settings toggle & Crash Recovery UI**: Global default in **Settings → Paths & Session**, live per-tab isolation toggle in **Tools** and the video context menu, automatic worker respawn on fatal crash, and interactive recovery banner.
 
 ## Future Polish Backlog
-- [ ] Direct3D 11 interactive on-canvas drag handles for visual Crop & Split-Wipe overlay refinement.
+- [x] Direct3D 11 interactive on-canvas drag handles for visual Crop & Split-Wipe overlay refinement.
 - [ ] Custom keybinding editor.
 - [ ] Multi-file `.avsi` / `Import()` go-to-definition (`F12`) and hover documentation tooltips.
 - [ ] Batch encoding queue in CLI Tool Runner with progress percentage parsing from FFmpeg stderr.

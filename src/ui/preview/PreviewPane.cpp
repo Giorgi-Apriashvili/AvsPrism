@@ -94,6 +94,7 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
         auto st = viewport_->viewportState();
         st.compare_mode = mode;
         viewport_->setViewportState(st);
+        emit compareModeRequested(mode);
     });
     connect(transport_, &TransportBar::channelViewChanged, this, [this](render::ChannelView ch) {
         auto st = viewport_->viewportState();

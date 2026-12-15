@@ -58,6 +58,7 @@ signals:
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
     void clearCompareRequested();
+    void compareModeRequested(avsprism::render::CompareMode mode);
     void filesDropped(const QStringList& paths);
 
 private:

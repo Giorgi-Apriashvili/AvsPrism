@@ -156,6 +156,10 @@ private:
     void quickSaveFramePng();
     void copyFrameToClipboard();
     void showVideoContextMenu(const QPoint& global_pos);
+    void pinActiveTabAsCompare();
+    void clearCompareTab();
+    void setCompareMode(render::CompareMode mode);
+    void syncCompareLabels();
     void runGpuAutocrop(int mod_align);
     void startAsyncAutocrop(int mod_align, int sample_count);
     void cancelAsyncAutocrop();

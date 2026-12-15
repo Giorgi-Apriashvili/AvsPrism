@@ -403,18 +403,34 @@ void MainWindow::buildMenus() {
     });
 
     auto* cmp_menu = menuBar()->addMenu(QStringLiteral("&Compare"));
-    auto* act_pin = cmp_menu->addAction(QStringLiteral("Pin Active Tab as Compare B"));
-    auto* act_clr = cmp_menu->addAction(QStringLiteral("Clear Compare B"));
-    connect(act_pin, &QAction::triggered, this, [this]() {
-        tabs_->setCompareIndex(tabs_->activeIndex());
-        if (auto* cmp = tabs_->compareTab(); cmp && cmp->last_frame) {
-            preview_->presentCompareFrame(cmp->last_frame);
-        }
-    });
-    connect(act_clr, &QAction::triggered, this, [this]() {
-        tabs_->setCompareIndex(-1);
-        preview_->clearCompareFrame();
-    });
+    auto* act_pin = cmp_menu->addAction(QStringLiteral("Pin Active Tab as Compare &B"));
+    auto* act_clr = cmp_menu->addAction(QStringLiteral("&Clear Compare B"));
+    cmp_menu->addSeparator();
+    auto* act_cmp_single = cmp_menu->addAction(QStringLiteral("Single View"));
+    auto* act_cmp_wipe = cmp_menu->addAction(QStringLiteral("Split &Wipe"));
+    auto* act_cmp_sbs = cmp_menu->addAction(QStringLiteral("Side-by-&Side"));
+    auto* act_cmp_diff = cmp_menu->addAction(QStringLiteral("&Difference Heatmap"));
+    cmp_menu->addSeparator();
+    auto* act_cmp_orient = cmp_menu->addAction(QStringLiteral("Toggle &Vertical / Horizontal Wipe"));
+    auto* act_cmp_swap = cmp_menu->addAction(QStringLiteral("Swap Compare A && B"));
+    auto* act_cmp_center = cmp_menu->addAction(QStringLiteral("Center Split Wipe (50%)"));
+
+    connect(act_pin, &QAction::triggered, this, &MainWindow::pinActiveTabAsCompare);
+    connect(act_clr, &QAction::triggered, this, &MainWindow::clearCompareTab);
+    connect(act_cmp_single, &QAction::triggered, this,
+            [this]() { setCompareMode(render::CompareMode::Single); });
+    connect(act_cmp_wipe, &QAction::triggered, this,
+            [this]() { setCompareMode(render::CompareMode::SplitWipe); });
+    connect(act_cmp_sbs, &QAction::triggered, this,
+            [this]() { setCompareMode(render::CompareMode::SideBySide); });
+    connect(act_cmp_diff, &QAction::triggered, this,
+            [this]() { setCompareMode(render::CompareMode::DiffHeatmap); });
+    connect(act_cmp_orient, &QAction::triggered, this,
+            [this]() { preview_->viewport()->toggleSplitOrientation(); });
+    connect(act_cmp_swap, &QAction::triggered, this,
+            [this]() { preview_->viewport()->toggleSplitSwap(); });
+    connect(act_cmp_center, &QAction::triggered, this,
+            [this]() { preview_->viewport()->resetSplitWipeCenter(); });
 
     auto* tools_menu = menuBar()->addMenu(QStringLiteral("&Tools"));
     auto* act_palette = tools_menu->addAction(QStringLiteral("&Command Palette..."),
@@ -736,6 +752,8 @@ void MainWindow::connectSignals() {
         }
     });
     connect(preview_, &PreviewPane::contextMenuRequested, this, &MainWindow::showVideoContextMenu);
+    connect(preview_, &PreviewPane::clearCompareRequested, this, &MainWindow::clearCompareTab);
+    connect(preview_, &PreviewPane::compareModeRequested, this, &MainWindow::setCompareMode);
     connect(preview_, &PreviewPane::filesDropped, this, [this](const QStringList& paths) {
         handleDroppedFiles(paths, FileDropTarget::Workspace);
     });
@@ -1246,6 +1264,7 @@ void MainWindow::onActiveTabChanged(int index) {
     syncCropEditorContext();
     syncResizeCalculatorContext();
     syncAudioTrimContext();
+    syncCompareLabels();
     updateStatusClipInfo();
     updateTelemetryDisplay();
 }
@@ -1255,7 +1274,7 @@ void MainWindow::onTabCloseRequested(int index) {
         return;
     }
     if (tabs_->compareIndex() == index) {
-        preview_->clearCompareFrame();
+        clearCompareTab();
     }
     tabs_->closeTab(index);
     {

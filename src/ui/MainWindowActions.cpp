@@ -637,17 +637,9 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
     // Compare submenu
     auto* cmp = menu->addMenu(QStringLiteral("Compare"));
     connect(cmp->addAction(QStringLiteral("Pin Active Tab as Compare B")), &QAction::triggered,
-            this, [this]() {
-                tabs_->setCompareIndex(tabs_->activeIndex());
-                if (auto* ctab = tabs_->compareTab(); ctab && ctab->last_frame) {
-                    preview_->presentCompareFrame(ctab->last_frame);
-                    flashStatusMessage(QStringLiteral("Pinned %1 as Compare B").arg(ctab->title));
-                }
-            });
-    connect(cmp->addAction(QStringLiteral("Clear Compare B")), &QAction::triggered, this, [this]() {
-        tabs_->setCompareIndex(-1);
-        preview_->clearCompareFrame();
-    });
+            this, &MainWindow::pinActiveTabAsCompare);
+    connect(cmp->addAction(QStringLiteral("Clear Compare B")), &QAction::triggered, this,
+            &MainWindow::clearCompareTab);
     cmp->addSeparator();
     auto* cmp_grp = new QActionGroup(cmp);
     for (const auto& [lbl, val] : std::initializer_list<std::pair<const char*, render::CompareMode>>{
@@ -659,11 +651,30 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
         a->setCheckable(true);
         a->setChecked(st.compare_mode == val);
         cmp_grp->addAction(a);
-        connect(a, &QAction::triggered, this, [this, val]() {
-            auto cur = preview_->viewport()->viewportState();
-            cur.compare_mode = val;
-            preview_->applyViewportState(cur);
-        });
+        connect(a, &QAction::triggered, this, [this, val]() { setCompareMode(val); });
+    }
+    cmp->addSeparator();
+    auto* act_horiz = cmp->addAction(QStringLiteral("Horizontal Split Wipe"));
+    act_horiz->setCheckable(true);
+    act_horiz->setChecked(st.split_orientation == render::SplitOrientation::Horizontal);
+    connect(act_horiz, &QAction::triggered, this,
+            [this]() { preview_->viewport()->toggleSplitOrientation(); });
+    auto* act_swap = cmp->addAction(QStringLiteral("Swap Compare A && B"));
+    act_swap->setCheckable(true);
+    act_swap->setChecked(st.split_swap);
+    connect(act_swap, &QAction::triggered, this,
+            [this]() { preview_->viewport()->toggleSplitSwap(); });
+    connect(cmp->addAction(QStringLiteral("Center Split Wipe (50%)")), &QAction::triggered, this,
+            [this]() { preview_->viewport()->resetSplitWipeCenter(); });
+    auto* gain_menu = cmp->addMenu(QStringLiteral("Difference Gain"));
+    auto* gain_grp = new QActionGroup(gain_menu);
+    for (int g : {4, 8, 16, 32}) {
+        auto* ga = gain_menu->addAction(QStringLiteral("%1\u00D7").arg(g));
+        ga->setCheckable(true);
+        ga->setChecked(static_cast<int>(std::lround(st.diff_gain)) == g);
+        gain_grp->addAction(ga);
+        connect(ga, &QAction::triggered, this,
+                [this, g]() { preview_->viewport()->setDiffGain(static_cast<float>(g)); });
     }
 
     menu->addSeparator();
@@ -749,6 +760,57 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
 void MainWindow::showVideoContextMenu(const QPoint& global_pos) {
     auto menu = buildVideoContextMenu();
     menu->exec(global_pos);
+}
+
+void MainWindow::pinActiveTabAsCompare() {
+    if (isEmptyState()) {
+        return;
+    }
+    tabs_->setCompareIndex(tabs_->activeIndex());
+    if (auto* ctab = tabs_->compareTab()) {
+        if (ctab->last_frame) {
+            preview_->presentCompareFrame(ctab->last_frame);
+        }
+        syncCompareLabels();
+        flashStatusMessage(QStringLiteral("Pinned %1 as Compare B").arg(ctab->title));
+    }
+}
+
+void MainWindow::clearCompareTab() {
+    tabs_->setCompareIndex(-1);
+    preview_->clearCompareFrame();
+    auto cur = preview_->viewport()->viewportState();
+    cur.compare_mode = render::CompareMode::Single;
+    cur.split_swap = false;
+    preview_->applyViewportState(cur);
+    syncCompareLabels();
+    flashStatusMessage(QStringLiteral("Cleared Compare B"));
+}
+
+void MainWindow::setCompareMode(render::CompareMode mode) {
+    if (mode != render::CompareMode::Single && tabs_->compareTab() == nullptr) {
+        if (tabs_->count() >= 2) {
+            const int other = (tabs_->activeIndex() == 0) ? 1 : 0;
+            tabs_->setCompareIndex(other);
+            if (auto* ctab = tabs_->compareTab(); ctab && ctab->last_frame) {
+                preview_->presentCompareFrame(ctab->last_frame);
+            }
+            syncCompareLabels();
+        } else {
+            flashStatusMessage(QStringLiteral("Open a second tab or pin Compare B to compare"));
+        }
+    }
+    auto cur = preview_->viewport()->viewportState();
+    cur.compare_mode = mode;
+    preview_->applyViewportState(cur);
+    syncCompareLabels();
+}
+
+void MainWindow::syncCompareLabels() {
+    const auto* active = tabs_->activeTab();
+    const auto* cmp = tabs_->compareTab();
+    preview_->viewport()->setCompareLabels(active ? active->title : QStringLiteral("Tab A"),
+                                           cmp ? cmp->title : QStringLiteral("Compare B"));
 }
 
 void MainWindow::copyFrameToClipboard() {
