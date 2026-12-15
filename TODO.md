@@ -10,6 +10,6 @@
 ## Future Polish Backlog
 - [x] Direct3D 11 interactive on-canvas drag handles for visual Crop & Split-Wipe overlay refinement.
 - [ ] Custom keybinding editor.
-- [ ] Multi-file `.avsi` / `Import()` go-to-definition (`F12`) and hover documentation tooltips.
+- [x] Multi-file `.avsi` / `Import()` go-to-definition (`F12`) and hover documentation tooltips.
 - [ ] Batch encoding queue in CLI Tool Runner with progress percentage parsing from FFmpeg stderr.
 - [ ] Hardware-accelerated HDR10 / scRGB calibration test patterns and 3D LUT (`.cube`) preview support.

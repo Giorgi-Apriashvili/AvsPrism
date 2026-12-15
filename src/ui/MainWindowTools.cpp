@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "avs/AvsPixelFormat.h"
 #include "engine/ExtensionTemplates.h"
+#include "engine/SymbolNavigator.h"
 #include "ui/panels/ExtensionTemplatesDialog.h"
 
 #include <QApplication>
@@ -11,6 +12,7 @@
 #include <QScreen>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <system_error>
 #include <vector>
@@ -360,7 +362,170 @@ bool isAvsScriptExtension(const std::filesystem::path& p) {
     return ext == "avs" || ext == "avsi";
 }
 
+std::string normalizedPathKey(const std::filesystem::path& p) {
+    if (p.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    auto norm = std::filesystem::weakly_canonical(p, ec);
+    if (ec) {
+        norm = p.lexically_normal();
+    }
+    norm.make_preferred();
+    std::string key = pathToUtf8Str(norm);
+    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    return key;
+}
+
 }  // namespace
+
+void MainWindow::syncEditorAutoloadDirs() {
+    std::vector<std::filesystem::path> merged;
+    std::vector<std::string> seen;
+    auto append = [&](const std::vector<std::filesystem::path>& list) {
+        for (const auto& d : list) {
+            const std::string key = normalizedPathKey(d);
+            if (!key.empty() && std::find(seen.begin(), seen.end(), key) == seen.end()) {
+                seen.push_back(key);
+                merged.push_back(d);
+            }
+        }
+    };
+    if (tabs_ != nullptr) {
+        append(tabs_->autoloadDirs());
+    }
+    append(system_autoload_dirs_);
+    editor_->setAutoloadDirs(std::move(merged));
+}
+
+int MainWindow::findOpenTabByPath(const std::filesystem::path& path) const {
+    if (tabs_ == nullptr || path.empty()) {
+        return -1;
+    }
+    const std::string target = normalizedPathKey(path);
+    if (target.empty()) {
+        return -1;
+    }
+    for (int i = 0; i < tabs_->count(); ++i) {
+        const auto* t = tabs_->tabAt(i);
+        if (t != nullptr && !t->file_path.empty() && normalizedPathKey(t->file_path) == target) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void MainWindow::gotoDefinitionAtCursor() {
+    if (isEmptyState()) {
+        return;
+    }
+    gotoDefinitionAt(editor_->editor()->cursorByteOffset());
+}
+
+void MainWindow::gotoDefinitionAt(std::size_t byte_offset) {
+    if (isEmptyState()) {
+        return;
+    }
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr) {
+        return;
+    }
+
+    const std::string src = editor_->utf8Text();
+    const auto nav_ctx = editor_->buildNavigationContext(src);
+    const auto def = engine::SymbolNavigator::resolveDefinition(nav_ctx, byte_offset);
+    if (!def.has_value()) {
+        if (const auto hover = engine::SymbolNavigator::resolveHover(nav_ctx, byte_offset)) {
+            (void)editor_->triggerHoverAtOffset(byte_offset);
+            flashStatusMessage(QStringLiteral("%1 (%2) has no script source file")
+                                   .arg(QString::fromUtf8(hover->title),
+                                        QString::fromUtf8(hover->badge)));
+        } else {
+            flashStatusMessage(QStringLiteral("No definition found at cursor"));
+        }
+        return;
+    }
+
+    const NavLocation origin{
+        .tab_id = tab->id,
+        .file_path = tab->file_path,
+        .line = editor_->editor()->currentLine1Based(),
+        .column = editor_->editor()->currentColumn1Based(),
+    };
+    if (nav_back_stack_.empty() || nav_back_stack_.back().tab_id != origin.tab_id ||
+        nav_back_stack_.back().line != origin.line ||
+        nav_back_stack_.back().column != origin.column) {
+        if (nav_back_stack_.size() >= 64) {
+            nav_back_stack_.erase(nav_back_stack_.begin());
+        }
+        nav_back_stack_.push_back(origin);
+    }
+
+    editor_->hidePopups();
+    if (def->is_current_file) {
+        editor_->gotoLineColumn(def->line, def->column);
+        flashStatusMessage(QStringLiteral("Jumped to %1 (line %2)")
+                               .arg(QString::fromUtf8(def->symbol_name))
+                               .arg(def->line));
+        return;
+    }
+
+    const int existing_idx = findOpenTabByPath(def->file_path);
+    if (existing_idx >= 0) {
+        if (tab_bar_->currentIndex() != existing_idx) {
+            tab_bar_->setCurrentIndex(existing_idx);
+        }
+    } else {
+        openScriptFile(def->file_path);
+    }
+    editor_->gotoLineColumn(def->line, def->column);
+    flashStatusMessage(QStringLiteral("Jumped to %1 (%2:%3)")
+                           .arg(QString::fromUtf8(def->symbol_name),
+                                QString::fromUtf8(pathToUtf8Str(def->file_path.filename())))
+                           .arg(def->line));
+}
+
+void MainWindow::navigateBack() {
+    if (nav_back_stack_.empty()) {
+        flashStatusMessage(QStringLiteral("Navigation history is empty"));
+        return;
+    }
+    const NavLocation target = std::move(nav_back_stack_.back());
+    nav_back_stack_.pop_back();
+
+    int target_idx = -1;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (const auto* t = tabs_->tabAt(i); t != nullptr && t->id == target.tab_id) {
+            target_idx = i;
+            break;
+        }
+    }
+    if (target_idx < 0 && !target.file_path.empty()) {
+        target_idx = findOpenTabByPath(target.file_path);
+        if (target_idx < 0) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(target.file_path, ec) && !ec) {
+                openScriptFile(target.file_path);
+                target_idx = tabs_->activeIndex();
+            }
+        }
+    }
+    if (target_idx < 0) {
+        flashStatusMessage(QStringLiteral("Previous location is no longer available"));
+        return;
+    }
+
+    editor_->hidePopups();
+    if (tab_bar_->currentIndex() != target_idx) {
+        tab_bar_->setCurrentIndex(target_idx);
+    }
+    editor_->gotoLineColumn(target.line, target.column);
+    if (const auto* t = tabs_->activeTab()) {
+        flashStatusMessage(QStringLiteral("Navigated back to %1:%2").arg(t->title).arg(target.line));
+    }
+}
 
 void MainWindow::openExtensionTemplatesDialog() {
     ExtensionTemplatesDialog dlg(settings_.extension_templates, theme_, this);

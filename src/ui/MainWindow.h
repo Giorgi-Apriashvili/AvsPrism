@@ -70,6 +70,12 @@ public:
                             std::size_t editor_offset = std::string::npos);
     void openExtensionTemplatesDialog();
     void insertSourceFileDialog();
+    void gotoDefinitionAtCursor();
+    void gotoDefinitionAt(std::size_t byte_offset);
+    void navigateBack();
+    [[nodiscard]] std::size_t navigationBackDepth() const noexcept {
+        return nav_back_stack_.size();
+    }
     void applyTheme(AppTheme theme);
     void applySettings(const engine::AppSettings& settings, bool persist = true);
     void openSettingsDialog(SettingsPage page = SettingsPage::Video,
@@ -146,6 +152,8 @@ private:
     void updateFocusBadge(bool video_focused);
     void handleEditorShortcut(EditorAppShortcut shortcut);
     void gotoFrameDialog();
+    void syncEditorAutoloadDirs();
+    [[nodiscard]] int findOpenTabByPath(const std::filesystem::path& path) const;
 
     void rescanPluginCatalogAsync();
     void checkUpdatesOnStartupAsync();
@@ -187,6 +195,13 @@ private:
         int delay_ms = 0;
         int progress_pct = -1;
         std::uint64_t order = 0;
+    };
+
+    struct NavLocation {
+        int tab_id = 0;
+        std::filesystem::path file_path;
+        int line = 1;
+        int column = 1;
     };
 
     MainWindowOptions options_;
@@ -258,6 +273,8 @@ private:
     std::unordered_map<std::string, ActiveTask> active_tasks_;
     std::uint64_t next_task_order_ = 1;
     QString flash_message_;
+    std::vector<NavLocation> nav_back_stack_;
+    std::vector<std::filesystem::path> system_autoload_dirs_;
 
     QLabel* status_avs_ = nullptr;
     QLabel* status_gpu_ = nullptr;

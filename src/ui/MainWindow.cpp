@@ -264,6 +264,10 @@ void MainWindow::buildMenus() {
         {QKeySequence(Qt::CTRL | Qt::Key_Q), QKeySequence(Qt::CTRL | Qt::Key_Slash)});
     auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
                                               QKeySequence(Qt::CTRL | Qt::Key_Space));
+    auto* act_goto_def = edit_menu->addAction(QStringLiteral("Go to &Definition"),
+                                              QKeySequence(Qt::Key_F12));
+    auto* act_nav_back = edit_menu->addAction(QStringLiteral("Navigate &Back"),
+                                              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left));
     auto* act_insert_src = edit_menu->addAction(QStringLiteral("Insert &Source..."),
                                                 QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     edit_menu->addSeparator();
@@ -286,6 +290,8 @@ void MainWindow::buildMenus() {
     connect(act_complete, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->triggerCompletion();
     });
+    connect(act_goto_def, &QAction::triggered, this, &MainWindow::gotoDefinitionAtCursor);
+    connect(act_nav_back, &QAction::triggered, this, &MainWindow::navigateBack);
     connect(act_insert_src, &QAction::triggered, this, &MainWindow::insertSourceFileDialog);
     connect(act_zin, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->editor()->adjustZoom(1);
@@ -575,6 +581,20 @@ void MainWindow::buildLayout() {
     editor_ = new EditorPane(splitter_);
     editor_->setAutocompleteEngine(&autocomplete_);
     editor_->setFunctionDocs(&function_docs_);
+    editor_->setOpenBufferReader(
+        [this](const std::filesystem::path& path) -> std::optional<std::string> {
+            const int idx = findOpenTabByPath(path);
+            if (idx < 0) {
+                return std::nullopt;
+            }
+            if (idx == tabs_->activeIndex()) {
+                return editor_->utf8Text();
+            }
+            if (const auto* t = tabs_->tabAt(idx)) {
+                return t->script_text.toStdString();
+            }
+            return std::nullopt;
+        });
     preview_ = new PreviewPane(d3d_device_, splitter_);
 
     splitter_->addWidget(editor_);
@@ -732,6 +752,7 @@ void MainWindow::connectSignals() {
             [this](const QStringList& paths, std::size_t off) {
                 handleDroppedFiles(paths, FileDropTarget::Editor, off);
             });
+    connect(editor_, &EditorPane::gotoDefinitionRequested, this, &MainWindow::gotoDefinitionAt);
     connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
         status_cursor_->setText(QStringLiteral("Ln %1, Col %2").arg(line).arg(col));
     });
@@ -1177,8 +1198,7 @@ void MainWindow::onActiveTabChanged(int index) {
     }
 
     syncing_editor_ = true;
-    editor_->setScriptDirectory(tab->file_path.empty() ? std::filesystem::path{}
-                                                       : tab->file_path.parent_path());
+    editor_->setCurrentFilePath(tab->file_path);
     editor_->setText(tab->script_text);
     slider_panel_->syncFromScript(tab->script_text, true);
     if (settings_.sliders.auto_open_drawer &&
@@ -1309,7 +1329,7 @@ void MainWindow::enterEmptyState() {
     endActivity("tab_decode");
 
     syncing_editor_ = true;
-    editor_->setScriptDirectory({});
+    editor_->setCurrentFilePath({});
     editor_->setText(QString());
     editor_->clearErrorSquiggle();
     slider_panel_->syncFromScript(QString(), true);
@@ -1436,7 +1456,7 @@ void MainWindow::saveActiveTab(bool save_as) {
     out.write(utf8.constData(), utf8.size());
     tab->dirty = false;
     refreshTabTitle(tabs_->activeIndex());
-    editor_->setScriptDirectory(tab->file_path.parent_path());
+    editor_->setCurrentFilePath(tab->file_path);
 }
 
 void MainWindow::reloadActiveTab() {
@@ -1518,16 +1538,24 @@ void MainWindow::rescanPluginCatalogAsync() {
         }
         avs::PluginCatalog catalog;
         catalog.populateFromEnvironment(**env_res);
+        std::vector<std::filesystem::path> sys_dirs;
+        for (const auto& dir_str : (*env_res)->listAutoloadDirs()) {
+            sys_dirs.emplace_back(std::u8string(
+                reinterpret_cast<const char8_t*>(dir_str.data()), dir_str.size()));
+        }
         const std::size_t plugins = catalog.pluginCount();
         const std::size_t internals = catalog.internalCount();
 
         QMetaObject::invokeMethod(
             this,
-            [this, catalog = std::move(catalog), plugins, internals]() mutable {
+            [this, catalog = std::move(catalog), sys_dirs = std::move(sys_dirs), plugins,
+             internals]() mutable {
                 const auto prior = autocomplete_.snapshotCatalog();
                 autocomplete_.setCatalog(std::move(catalog));
                 autocomplete_.mergeSignatures(prior);
                 editor_->setCatalogFunctions(autocomplete_.snapshotCatalog());
+                system_autoload_dirs_ = std::move(sys_dirs);
+                syncEditorAutoloadDirs();
                 last_plugin_count_ = plugins;
                 last_internal_count_ = internals;
                 updateStatusAvsLabel(plugins, internals);

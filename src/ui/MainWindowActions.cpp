@@ -154,6 +154,8 @@ void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
         case EditorAppShortcut::ResizeCalculator: openResizeCalculator(); break;
         case EditorAppShortcut::AudioTrimHelper: openAudioTrimHelper(); break;
         case EditorAppShortcut::InsertSource: insertSourceFileDialog(); break;
+        case EditorAppShortcut::GotoDefinition: gotoDefinitionAtCursor(); break;
+        case EditorAppShortcut::NavigateBack: navigateBack(); break;
     }
 }
 
@@ -192,6 +194,7 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
     tabs_->setAvsDllPath(settings_.paths.avisynth_dll_path);
     if (autoload_changed || !settings_.paths.autoload_dirs.empty()) {
         tabs_->setAutoloadDirs(settings_.paths.autoload_dirs);
+        syncEditorAutoloadDirs();
     }
     if (filter_db_changed && !settings_.paths.filter_db_path.empty()) {
         std::error_code ec;
@@ -319,6 +322,7 @@ void MainWindow::openPluginManagerDialog() {
     connect(&dlg, &PluginManagerDialog::autoloadDirAdded, this,
             [this, &dlg](const std::filesystem::path& dir) {
                 tabs_->addAutoloadDir(dir);
+                syncEditorAutoloadDirs();
                 dlg.setStatusNote(QStringLiteral("Added autoload directory — rescanning..."));
                 rescanPluginCatalogAsync();
             });
