@@ -68,6 +68,7 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
     connect(editor_, &AvsScintillaEditor::textChanged, this, &EditorPane::textChanged);
     connect(editor_, &AvsScintillaEditor::appShortcutRequested, this,
             &EditorPane::appShortcutRequested);
+    connect(editor_, &AvsScintillaEditor::actionTriggered, this, &EditorPane::actionTriggered);
     connect(editor_, &AvsScintillaEditor::focusGained, this, &EditorPane::focusGained);
     connect(editor_, &AvsScintillaEditor::filesDropped, this, &EditorPane::filesDropped);
     connect(editor_, &AvsScintillaEditor::completionRequested, this,

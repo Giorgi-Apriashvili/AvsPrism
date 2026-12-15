@@ -1,4 +1,5 @@
 #include "ui/preview/VideoViewport.h"
+#include "ui/KeybindingQt.h"
 
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
@@ -23,59 +24,6 @@
 #endif
 
 namespace avsprism::ui {
-
-namespace {
-
-std::optional<PreviewKeyAction> mapPreviewKey(const QKeyEvent* e) noexcept {
-    const auto mods = e->modifiers();
-    const bool ctrl = (mods & Qt::ControlModifier) != 0;
-    const bool shift = (mods & Qt::ShiftModifier) != 0;
-    const bool alt = (mods & Qt::AltModifier) != 0;
-    if (alt) {
-        return std::nullopt;
-    }
-    switch (e->key()) {
-        case Qt::Key_Space:
-            if (!ctrl && !shift) return PreviewKeyAction::TogglePlay;
-            break;
-        case Qt::Key_Left:
-            if (ctrl) return PreviewKeyAction::StepPrev100;
-            if (shift) return PreviewKeyAction::StepPrevSecond;
-            return PreviewKeyAction::StepPrevFrame;
-        case Qt::Key_Right:
-            if (ctrl) return PreviewKeyAction::StepNext100;
-            if (shift) return PreviewKeyAction::StepNextSecond;
-            return PreviewKeyAction::StepNextFrame;
-        case Qt::Key_Home: return PreviewKeyAction::JumpFirstFrame;
-        case Qt::Key_End: return PreviewKeyAction::JumpLastFrame;
-        case Qt::Key_PageUp:
-            if (!ctrl) return PreviewKeyAction::StepPrev50;
-            break;
-        case Qt::Key_PageDown:
-            if (!ctrl) return PreviewKeyAction::StepNext50;
-            break;
-        case Qt::Key_Plus:
-        case Qt::Key_Equal:
-            if (!ctrl) return PreviewKeyAction::ZoomIn;
-            break;
-        case Qt::Key_Minus:
-            if (!ctrl) return PreviewKeyAction::ZoomOut;
-            break;
-        case Qt::Key_0:
-            if (!ctrl) return PreviewKeyAction::Zoom100;
-            break;
-        case Qt::Key_F:
-            if (!ctrl) return PreviewKeyAction::ZoomFit;
-            break;
-        case Qt::Key_Escape:
-        case Qt::Key_F6:
-            return PreviewKeyAction::FocusEditor;
-        default: break;
-    }
-    return std::nullopt;
-}
-
-}  // namespace
 
 class VideoViewport::NativeD3DCanvas final : public QWidget {
 public:
@@ -212,6 +160,7 @@ public:
     }
 
     void setWheelFunction(engine::WheelFunction fn) noexcept { wheel_fn_ = fn; }
+    void setKeybindings(const engine::KeybindingMap* kb) noexcept { keybindings_ = kb; }
 
     void setCropInteractive(bool enabled) {
         crop_interactive_ = enabled;
@@ -330,7 +279,7 @@ protected:
     }
 
     void keyPressEvent(QKeyEvent* event) override {
-        if (const auto act = mapPreviewKey(event); act.has_value()) {
+        if (const auto act = mapPreviewKeyEvent(event, keybindings_); act.has_value()) {
             emit owner_->keyActionRequested(*act);
             event->accept();
             return;
@@ -818,6 +767,7 @@ private:
     bool crop_interactive_ = false;
     render::CropEdge dragging_crop_edge_ = render::CropEdge::None;
     engine::WheelFunction wheel_fn_ = engine::WheelFunction::Zoom;
+    const engine::KeybindingMap* keybindings_ = nullptr;
     QPointF last_drag_pos_;
 };
 
@@ -1067,6 +1017,10 @@ bool VideoViewport::hasPreviewFocus() const noexcept {
 
 void VideoViewport::setWheelFunction(engine::WheelFunction fn) noexcept {
     canvas_->setWheelFunction(fn);
+}
+
+void VideoViewport::setKeybindings(const engine::KeybindingMap* keybindings) noexcept {
+    canvas_->setKeybindings(keybindings);
 }
 
 void VideoViewport::applyTheme(AppTheme theme) {

@@ -1,4 +1,5 @@
 #include "ui/preview/TimelineWidget.h"
+#include "ui/KeybindingQt.h"
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -191,42 +192,10 @@ void TimelineWidget::paintEvent(QPaintEvent*) {
 }
 
 void TimelineWidget::keyPressEvent(QKeyEvent* event) {
-    const auto mods = event->modifiers();
-    const bool ctrl = (mods & Qt::ControlModifier) != 0;
-    const bool shift = (mods & Qt::ShiftModifier) != 0;
-    if ((mods & Qt::AltModifier) == 0) {
-        switch (event->key()) {
-            case Qt::Key_Space: emit keyActionRequested(PreviewKeyAction::TogglePlay); return;
-            case Qt::Key_Left:
-                emit keyActionRequested(ctrl ? PreviewKeyAction::StepPrev100
-                                             : (shift ? PreviewKeyAction::StepPrevSecond
-                                                      : PreviewKeyAction::StepPrevFrame));
-                return;
-            case Qt::Key_Right:
-                emit keyActionRequested(ctrl ? PreviewKeyAction::StepNext100
-                                             : (shift ? PreviewKeyAction::StepNextSecond
-                                                      : PreviewKeyAction::StepNextFrame));
-                return;
-            case Qt::Key_Home: emit keyActionRequested(PreviewKeyAction::JumpFirstFrame); return;
-            case Qt::Key_End: emit keyActionRequested(PreviewKeyAction::JumpLastFrame); return;
-            case Qt::Key_PageUp:
-                if (!ctrl) {
-                    emit keyActionRequested(PreviewKeyAction::StepPrev50);
-                    return;
-                }
-                break;
-            case Qt::Key_PageDown:
-                if (!ctrl) {
-                    emit keyActionRequested(PreviewKeyAction::StepNext50);
-                    return;
-                }
-                break;
-            case Qt::Key_F6:
-            case Qt::Key_Escape:
-                emit keyActionRequested(PreviewKeyAction::FocusEditor);
-                return;
-            default: break;
-        }
+    if (const auto act = mapPreviewKeyEvent(event, keybindings_); act.has_value()) {
+        emit keyActionRequested(*act);
+        event->accept();
+        return;
     }
     QWidget::keyPressEvent(event);
 }

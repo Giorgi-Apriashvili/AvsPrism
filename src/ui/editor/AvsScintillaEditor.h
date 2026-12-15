@@ -2,6 +2,7 @@
 
 #include "engine/AppSettings.h"
 #include "engine/AvsLexer.h"
+#include "engine/Keybindings.h"
 #include "ui/ThemeManager.h"
 
 #include <QPoint>
@@ -93,6 +94,9 @@ public:
     [[nodiscard]] void* nativeScintillaHwnd() const noexcept;
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
+    void setKeybindings(const engine::KeybindingMap* keybindings) noexcept {
+        keybindings_ = keybindings;
+    }
     void applyTheme(AppTheme theme);
     void applyEditorSettings(const engine::EditorSettings& settings);
 
@@ -131,6 +135,7 @@ signals:
     void completionRequested();
     void findRequested(bool show_replace);
     void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
+    void actionTriggered(avsprism::engine::ActionId action);
     void focusGained();
     void focusLost(void* new_focus_hwnd);
     void filesDropped(const QStringList& paths, std::size_t byte_offset);
@@ -167,6 +172,7 @@ private:
 
     engine::AvsLexer lexer_;
     engine::EditorSettings editor_settings_;
+    const engine::KeybindingMap* keybindings_ = nullptr;
     AppTheme theme_ = AppTheme::Dark;
     KeyInterceptor key_interceptor_;
     bool suppress_text_changed_ = false;

@@ -51,6 +51,9 @@ public:
     [[nodiscard]] std::string utf8Text() const;
 
     void setCatalogFunctions(const std::vector<avs::FunctionSignature>& signatures);
+    void setKeybindings(const engine::KeybindingMap* keybindings) noexcept {
+        editor_->setKeybindings(keybindings);
+    }
     void applyTheme(AppTheme theme);
     void applySettings(const engine::EditorSettings& editor_settings,
                        const engine::AutocompleteSettings& ac_settings);
@@ -74,6 +77,7 @@ signals:
     void textChanged();
     void cursorPositionChanged(int line_1based, int column_1based);
     void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
+    void actionTriggered(avsprism::engine::ActionId action);
     void escapeToPreviewRequested();
     void focusGained();
     void filesDropped(const QStringList& paths, std::size_t byte_offset);

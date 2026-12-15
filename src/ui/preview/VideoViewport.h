@@ -96,6 +96,7 @@ public:
     void focusPreview();
     [[nodiscard]] bool hasPreviewFocus() const noexcept;
     void setWheelFunction(engine::WheelFunction fn) noexcept;
+    void setKeybindings(const engine::KeybindingMap* keybindings) noexcept;
     void applyTheme(AppTheme theme);
 
 signals:

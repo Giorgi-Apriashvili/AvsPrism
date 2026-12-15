@@ -71,150 +71,32 @@ std::intptr_t AvsScintillaEditor::send(unsigned int msg, std::uintptr_t wp,
 }
 
 bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool shift, bool alt) {
-    if (!ctrl && !alt && !shift && vk == VK_F5) {
-        emit appShortcutRequested(EditorAppShortcut::Reload);
-        return true;
+    const engine::KeybindingMap default_kb;
+    const engine::KeybindingMap& kb = (keybindings_ != nullptr) ? *keybindings_ : default_kb;
+
+    engine::KeyChord chord;
+    if (ctrl) chord.mods |= engine::kModCtrl;
+    if (shift) chord.mods |= engine::kModShift;
+    if (alt) chord.mods |= engine::kModAlt;
+    chord.key = engine::KeyChord::normalizeVk(vk);
+
+    const auto matched = kb.matchChord(chord, engine::ShortcutScope::Editor);
+    if (!matched.has_value()) {
+        return false;
     }
-    if (!ctrl && !alt && !shift && vk == VK_F6) {
-        emit appShortcutRequested(EditorAppShortcut::ToggleFocus);
-        return true;
+
+    switch (*matched) {
+        case engine::ActionId::EditFind: emit findRequested(false); return true;
+        case engine::ActionId::EditReplace: emit findRequested(true); return true;
+        case engine::ActionId::EditToggleComment: toggleCommentSelection(); return true;
+        case engine::ActionId::EditAutocomplete: emit completionRequested(); return true;
+        case engine::ActionId::EditZoomIn: adjustZoom(1); return true;
+        case engine::ActionId::EditZoomOut: adjustZoom(-1); return true;
+        case engine::ActionId::EditZoomReset: resetZoom(); return true;
+        default:
+            emit actionTriggered(*matched);
+            return true;
     }
-    if (!ctrl && !alt && !shift && vk == VK_F12) {
-        emit appShortcutRequested(EditorAppShortcut::GotoDefinition);
-        return true;
-    }
-    if (!ctrl && !alt && vk == VK_F2) {
-        emit appShortcutRequested(shift ? EditorAppShortcut::PrevBookmark
-                                        : EditorAppShortcut::NextBookmark);
-        return true;
-    }
-    if (!ctrl && alt && (vk == VK_LEFT || vk == VK_RIGHT)) {
-        if (vk == VK_LEFT) {
-            emit appShortcutRequested(shift ? EditorAppShortcut::StepPrevSec
-                                            : EditorAppShortcut::StepPrevFrame);
-        } else {
-            emit appShortcutRequested(shift ? EditorAppShortcut::StepNextSec
-                                            : EditorAppShortcut::StepNextFrame);
-        }
-        return true;
-    }
-    if (ctrl && !alt) {
-        if (!shift && vk == VK_SPACE) {
-            emit completionRequested();
-            return true;
-        }
-        if (!shift && vk == 'F') {
-            emit findRequested(false);
-            return true;
-        }
-        if (!shift && vk == 'H') {
-            emit findRequested(true);
-            return true;
-        }
-        if (!shift && (vk == 'Q' || vk == VK_OEM_2 || vk == VK_DIVIDE)) {
-            toggleCommentSelection();
-            return true;
-        }
-        if (vk == 'S') {
-            emit appShortcutRequested(shift ? EditorAppShortcut::SaveAs : EditorAppShortcut::Save);
-            return true;
-        }
-        if (shift && vk == 'C') {
-            emit appShortcutRequested(EditorAppShortcut::CopyFrame);
-            return true;
-        }
-        if (shift && vk == 'I') {
-            emit appShortcutRequested(EditorAppShortcut::InsertSource);
-            return true;
-        }
-        if (vk == 'P') {
-            emit appShortcutRequested(shift ? EditorAppShortcut::CommandPalette
-                                            : EditorAppShortcut::PlayPause);
-            return true;
-        }
-        if (!shift && vk == 'N') {
-            emit appShortcutRequested(EditorAppShortcut::NewTab);
-            return true;
-        }
-        if (!shift && vk == 'O') {
-            emit appShortcutRequested(EditorAppShortcut::OpenFile);
-            return true;
-        }
-        if (!shift && (vk == 'W' || vk == VK_F4)) {
-            emit appShortcutRequested(EditorAppShortcut::CloseTab);
-            return true;
-        }
-        if (vk == VK_TAB) {
-            emit appShortcutRequested(shift ? EditorAppShortcut::PrevTab
-                                            : EditorAppShortcut::NextTab);
-            return true;
-        }
-        if (!shift && vk == VK_NEXT) {
-            emit appShortcutRequested(EditorAppShortcut::NextTab);
-            return true;
-        }
-        if (!shift && vk == VK_PRIOR) {
-            emit appShortcutRequested(EditorAppShortcut::PrevTab);
-            return true;
-        }
-        if (!shift && vk == 'B') {
-            emit appShortcutRequested(EditorAppShortcut::ToggleBookmark);
-            return true;
-        }
-        if (!shift && vk == 'G') {
-            emit appShortcutRequested(EditorAppShortcut::GotoFrame);
-            return true;
-        }
-        if (!shift && vk == '1') {
-            emit appShortcutRequested(EditorAppShortcut::ZoomFit);
-            return true;
-        }
-        if (!shift && vk == '0') {
-            emit appShortcutRequested(EditorAppShortcut::Zoom100);
-            return true;
-        }
-        if (!shift && vk == VK_OEM_5) {
-            emit appShortcutRequested(EditorAppShortcut::ToggleDrawer);
-            return true;
-        }
-        if (!shift && vk == VK_OEM_COMMA) {
-            emit appShortcutRequested(EditorAppShortcut::OpenSettings);
-            return true;
-        }
-        if (vk == VK_OEM_PLUS || vk == VK_ADD) {
-            adjustZoom(1);
-            return true;
-        }
-        if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) {
-            adjustZoom(-1);
-            return true;
-        }
-    }
-    if (ctrl && alt && !shift && vk == 'S') {
-        emit appShortcutRequested(EditorAppShortcut::SaveSnapshot);
-        return true;
-    }
-    if (ctrl && alt && !shift && vk == 'C') {
-        emit appShortcutRequested(EditorAppShortcut::CropEditor);
-        return true;
-    }
-    if (ctrl && alt && !shift && vk == 'R') {
-        emit appShortcutRequested(EditorAppShortcut::ResizeCalculator);
-        return true;
-    }
-    if (ctrl && alt && !shift && vk == 'T') {
-        emit appShortcutRequested(EditorAppShortcut::AudioTrimHelper);
-        return true;
-    }
-    if (ctrl && alt && !shift && vk == VK_LEFT) {
-        emit appShortcutRequested(EditorAppShortcut::NavigateBack);
-        return true;
-    }
-    if (ctrl && alt && !shift && vk == '0') {
-        resetZoom();
-        return true;
-    }
-    return false;
 }
 
 LRESULT CALLBACK AvsScintillaEditor::subclassProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam,

@@ -25,6 +25,7 @@ public:
     void setLoopRange(int start_frame, int end_frame);
     void clearLoopRange();
     void setUpdateWhileDragging(bool enabled) noexcept { update_while_dragging_ = enabled; }
+    void setKeybindings(const engine::KeybindingMap* kb) noexcept { keybindings_ = kb; }
     void applyTheme(AppTheme theme);
 
     [[nodiscard]] int currentFrame() const noexcept { return current_frame_; }
@@ -60,6 +61,7 @@ private:
     std::vector<engine::FrameRange> cached_ranges_;
     std::vector<int> bookmarks_;
     std::vector<engine::TrimRange> trims_;
+    const engine::KeybindingMap* keybindings_ = nullptr;
     AppTheme theme_ = AppTheme::Dark;
 };
 

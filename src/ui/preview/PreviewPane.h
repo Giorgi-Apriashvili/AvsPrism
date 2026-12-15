@@ -40,6 +40,10 @@ public:
         timeline_->setUpdateWhileDragging(enabled);
     }
     void setWheelFunction(engine::WheelFunction fn) noexcept { viewport_->setWheelFunction(fn); }
+    void setKeybindings(const engine::KeybindingMap* kb) noexcept {
+        viewport_->setKeybindings(kb);
+        timeline_->setKeybindings(kb);
+    }
     void applyTheme(AppTheme theme);
     void focusPreview();
 
