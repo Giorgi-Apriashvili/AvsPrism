@@ -114,4 +114,16 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
     // 6. Release packager deploys AvsPrismWorker.exe alongside AvsPrism.exe
     const std::string pkg_script = readTextFile(root / "scripts/package_release.ps1");
     REQUIRE(pkg_script.find("AvsPrismWorker.exe") != std::string::npos);
+
+    // 7. Release notes provide concise highlights for the current version + full changelog link,
+    //    and the GitHub Actions release workflow publishes RELEASE_NOTES.md on tagged releases.
+    const std::string notes = readTextFile(root / "RELEASE_NOTES.md");
+    REQUIRE(notes.find("## Highlights") != std::string::npos);
+    REQUIRE(notes.find("v" + std::string(avsprism::kVersionString)) != std::string::npos);
+    REQUIRE(notes.find("full changelog") != std::string::npos);
+    REQUIRE(notes.find("/compare/") != std::string::npos);
+
+    const std::string workflow = readTextFile(root / ".github/workflows/build.yml");
+    REQUIRE(workflow.find("body_path: RELEASE_NOTES.md") != std::string::npos);
+    REQUIRE(workflow.find("generate_release_notes: false") != std::string::npos);
 }

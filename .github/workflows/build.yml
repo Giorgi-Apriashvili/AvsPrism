@@ -27,7 +27,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify release tag matches CMakeLists.txt and version.h
+      - name: Verify release tag matches CMakeLists.txt, version.h, and RELEASE_NOTES.md
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           $tag = "${{ github.ref_name }}".TrimStart('v')
@@ -44,7 +44,14 @@ jobs:
           if ($tag -ne $cmakeVer -or $tag -ne $headerVer) {
             throw "Version mismatch: tag=$tag, CMakeLists.txt=$cmakeVer, src/version.h=$headerVer"
           }
-          Write-Host "Verified release version: v$tag"
+          if (-not (Test-Path RELEASE_NOTES.md)) {
+            throw "RELEASE_NOTES.md is missing"
+          }
+          $notes = Get-Content RELEASE_NOTES.md -Raw
+          if ([string]::IsNullOrWhiteSpace($notes) -or $notes -notmatch [regex]::Escape("v$tag")) {
+            throw "RELEASE_NOTES.md must contain highlights for v$tag"
+          }
+          Write-Host "Verified release version and notes: v$tag"
 
       - name: Setup MSVC x64 developer environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -124,6 +131,11 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout repository for release notes
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - name: Download packaged artifacts
         uses: actions/download-artifact@v4
         with:
@@ -134,6 +146,7 @@ jobs:
         run: |
           ls -la release-assets
           test -f release-assets/SHA256SUMS.txt
+          test -s RELEASE_NOTES.md
           cat release-assets/SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -143,6 +156,7 @@ jobs:
             release-assets/*.exe
             release-assets/*.zip
             release-assets/SHA256SUMS.txt
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
