@@ -423,6 +423,15 @@ std::optional<CalltipInfo> AutocompleteEngine::resolveCalltip(
     return tip;
 }
 
+std::optional<avs::FunctionSignature> AutocompleteEngine::findSignature(
+    std::string_view name) const {
+    std::scoped_lock lock(mutex_);
+    if (const auto* sig = catalog_.find(name)) {
+        return *sig;
+    }
+    return std::nullopt;
+}
+
 std::vector<avs::FunctionSignature> AutocompleteEngine::snapshotCatalog() const {
     std::scoped_lock lock(mutex_);
     return catalog_.all();

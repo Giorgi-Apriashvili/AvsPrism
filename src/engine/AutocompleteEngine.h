@@ -67,6 +67,7 @@ public:
     [[nodiscard]] std::optional<CalltipInfo> resolveCalltip(std::string_view script_utf8,
                                                             std::size_t cursor_byte_offset) const;
 
+    [[nodiscard]] std::optional<avs::FunctionSignature> findSignature(std::string_view name) const;
     [[nodiscard]] std::vector<avs::FunctionSignature> snapshotCatalog() const;
 
 private:

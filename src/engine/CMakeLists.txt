@@ -39,6 +39,8 @@ add_library(avsprism_engine STATIC
     SessionStore.cpp
     SliderParser.h
     SliderParser.cpp
+    SymbolNavigator.h
+    SymbolNavigator.cpp
     ThreadPool.h
     ThreadPool.cpp
     Updater.h
