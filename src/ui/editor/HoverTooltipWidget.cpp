@@ -75,6 +75,7 @@ HoverTooltipWidget::HoverTooltipWidget(QWidget* parent)
     params_label_ = new QLabel(this);
     params_label_->setTextFormat(Qt::RichText);
     params_label_->setWordWrap(true);
+    params_label_->setContentsMargins(0, 0, 0, 3);
     params_label_->hide();
     root->addWidget(params_label_);
 
@@ -109,19 +110,19 @@ void HoverTooltipWidget::applyTheme(AppTheme theme) {
     setStyleSheet(QStringLiteral("QFrame#HoverTooltipWidget { background: %1; border: 1px solid %2; }")
                       .arg(p.popup_bg.name(), p.popup_border.name()));
     sig_label_->setStyleSheet(
-        QStringLiteral("background: transparent; color: %1; "
+        QStringLiteral("background: transparent; color: %1; padding-bottom: 1px; "
                        "font-family: '%2', Consolas, monospace; font-size: 9pt;")
             .arg(p.foreground.name(), mono));
     divider_->setStyleSheet(
         QStringLiteral("background: %1; border: none;").arg(p.popup_border.name()));
     summary_label_->setStyleSheet(
-        QStringLiteral("background: transparent; color: %1; font-size: 8.5pt;")
+        QStringLiteral("background: transparent; color: %1; font-size: 8.5pt; padding-bottom: 1px;")
             .arg(p.foreground.name()));
     params_label_->setStyleSheet(
-        QStringLiteral("background: transparent; color: %1; font-size: 8.2pt;")
+        QStringLiteral("background: transparent; color: %1; font-size: 8.2pt; padding-bottom: 2px;")
             .arg(p.popup_muted_fg.name()));
     footer_label_->setStyleSheet(
-        QStringLiteral("background: transparent; color: %1; font-size: 8pt;")
+        QStringLiteral("background: transparent; color: %1; font-size: 8pt; padding-bottom: 1px;")
             .arg(p.popup_muted_fg.name()));
     styleBadge(last_badge_accent_.isValid() ? last_badge_accent_ : p.caret);
     if (isVisible()) {
@@ -255,8 +256,38 @@ void HoverTooltipWidget::showDiagnostic(const QString& message, const QPoint& gl
 
 void HoverTooltipWidget::positionAndShow(const QPoint& global_top_anchor,
                                          const QPoint& global_bottom_anchor) {
+    ensurePolished();
+    auto naturalWidth = [](QLabel* lbl) -> int {
+        if (lbl->isHidden() || lbl->text().isEmpty()) {
+            return 0;
+        }
+        lbl->setWordWrap(false);
+        const int w = lbl->sizeHint().width();
+        lbl->setWordWrap(true);
+        return w;
+    };
+
+    constexpr int kMinWidth = 240;
+    constexpr int kMaxWidth = 540;
+    const QMargins m = layout()->contentsMargins();
+    const int pad_x = m.left() + m.right() + 8;
+    const int header_w = badge_label_->sizeHint().width() + 10 + naturalWidth(sig_label_) + pad_x;
+    const int body_w = std::max({naturalWidth(summary_label_), naturalWidth(params_label_),
+                                 naturalWidth(footer_label_)}) +
+                       pad_x;
+    const int target_w = std::clamp(std::max(header_w, body_w), kMinWidth, kMaxWidth);
+
+    setMinimumSize(0, 0);
+    setMaximumSize(kMaxWidth, QWIDGETSIZE_MAX);
+    setFixedWidth(target_w);
+    layout()->invalidate();
     layout()->activate();
-    adjustSize();
+    const int target_h = layout()->hasHeightForWidth()
+                             ? layout()->heightForWidth(target_w)
+                             : layout()->sizeHint().height();
+    setFixedHeight(std::max(1, target_h + 2));
+    resize(target_w, std::max(1, target_h + 2));
+
     const QScreen* screen = QGuiApplication::screenAt(global_top_anchor);
     if (screen == nullptr && parentWidget() != nullptr) {
         screen = parentWidget()->screen();

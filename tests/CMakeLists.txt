@@ -159,4 +159,24 @@ if(AVSPRISM_ENABLE_QT AND TARGET Qt6::Test)
             $<$<PLATFORM_ID:Windows>:dwmapi>
     )
     add_test(NAME avsprism_compare_ui_tests COMMAND avsprism_compare_ui_tests)
+
+    add_executable(avsprism_navigation_ui_tests
+        ui/ui_navigation_test.cpp
+    )
+    set_target_properties(avsprism_navigation_ui_tests PROPERTIES
+        AUTOMOC ON
+    )
+    target_include_directories(avsprism_navigation_ui_tests
+        PRIVATE
+            "${CMAKE_SOURCE_DIR}/src"
+    )
+    target_link_libraries(avsprism_navigation_ui_tests
+        PRIVATE
+            AvsPrism::Warnings
+            AvsPrism::Ui
+            AvsPrism::Scintilla5
+            Qt6::Test
+            $<$<PLATFORM_ID:Windows>:dwmapi>
+    )
+    add_test(NAME avsprism_navigation_ui_tests COMMAND avsprism_navigation_ui_tests)
 endif()
