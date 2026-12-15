@@ -377,21 +377,21 @@ void ExtensionTemplatesDialog::applyTheme(AppTheme theme) {
                        "border-radius: 6px; }")
             .arg(c.panel_bg.name(), c.border.name()));
 
-    const QString code_css =
-        QStringLiteral("font-family:'%1',Consolas;color:%2;font-weight:600;")
-            .arg(mono, c.accent.name());
+    const QString tok = QStringLiteral("<font color='%1'><b>").arg(c.accent.name());
     help_label_->setStyleSheet(
         QStringLiteral("color: %1; font-size: 8.5pt; background: transparent;")
             .arg(c.text_secondary.name()));
     help_label_->setText(
         QStringLiteral(
-            "<b>Drag-and-drop &amp; Insert Source placeholders:</b><br>"
-            "<span style='%1'>***</span> &nbsp;Full quoted file path &nbsp;&bull;&nbsp; "
-            "<span style='%1'>[***]</span> &nbsp;Relative path to script (or filename if unsaved)<br>"
-            "<span style='%1'>&gt;*Tc*.mp2&lt;</span> &nbsp;Replaces file extension and searches "
-            "matching files (use <span style='%1'>&gt;[*Tc*.mp2]&lt;</span> for relative) "
-            "&nbsp;&bull;&nbsp; <span style='%1'>*</span> &nbsp;Fallback for unlisted extensions")
-            .arg(code_css));
+            "<div style='line-height:135%;'>"
+            "<b>Placeholders (drag-and-drop &amp; Insert Source):</b><br>"
+            "%1***</b></font> &nbsp;Full quoted path &nbsp;&bull;&nbsp; "
+            "%1[***]</b></font> &nbsp;Relative path to script (or filename if unsaved) "
+            "&nbsp;&bull;&nbsp; %1*</b></font> &nbsp;Fallback for unlisted types<br>"
+            "%1&gt;*Tc*.mp2&lt;</b></font> &nbsp;Replaces file extension and searches "
+            "matching files (use %1&gt;[*Tc*.mp2]&lt;</b></font> for relative)"
+            "</div>")
+            .arg(tok));
 
     applyWin11WindowChrome(this, theme_ == AppTheme::Dark);
 }

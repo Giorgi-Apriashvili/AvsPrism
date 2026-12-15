@@ -82,9 +82,10 @@ TEST_CASE("expandExtensionTemplate expands ***, [***], smart quotes, and preserv
                 "#AudioDub(v, a)");
     }
 
-    SECTION("Already-quoted \"***\" and \"[***]\" avoid duplicate quotes") {
+    SECTION("Already-quoted \"***\" and \"[***]\" avoid duplicate quotes and normalize slashes") {
         const auto r1 = expandExtensionTemplate(
-            "FFVideoSource(\"***\")", TemplateExpandOptions{.file_path = media});
+            "FFVideoSource(\"***\")",
+            TemplateExpandOptions{.file_path = std::filesystem::path(L"E:/Videos/Live/clip 01.mkv")});
         REQUIRE(r1.expanded_text == "FFVideoSource(\"E:\\Videos\\Live\\clip 01.mkv\")");
 
         const auto r2 = expandExtensionTemplate(

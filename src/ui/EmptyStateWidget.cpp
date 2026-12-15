@@ -39,7 +39,7 @@ EmptyStateWidget::EmptyStateWidget(QWidget* parent) : QWidget(parent) {
 
     subtitle_label_ = new QLabel(
         QStringLiteral("Create a new AviSynth+ script, open an existing file,\n"
-                       "or drag and drop a video, image, or .avs script onto this window."),
+                       "or drag and drop any media or .avs file here."),
         card_);
     subtitle_label_->setAlignment(Qt::AlignCenter);
     subtitle_label_->setWordWrap(true);

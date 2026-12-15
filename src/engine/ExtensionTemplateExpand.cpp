@@ -62,6 +62,7 @@ std::string formatPathValue(const std::filesystem::path& file_path,
             }
         }
     }
+    chosen.make_preferred();
     const std::string utf8 = pathToUtf8(chosen);
     if (already_quoted) {
         return utf8;

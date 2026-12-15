@@ -401,6 +401,7 @@ void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget tar
         const QByteArray u8 = qpath.toUtf8();
         std::filesystem::path p(std::u8string(reinterpret_cast<const char8_t*>(u8.constData()),
                                               static_cast<std::size_t>(u8.size())));
+        p.make_preferred();
         std::error_code ec;
         if (std::filesystem::is_regular_file(p, ec) && !ec) {
             files.push_back(std::move(p));
