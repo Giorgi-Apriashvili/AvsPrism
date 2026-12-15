@@ -38,6 +38,8 @@ add_library(avsprism_ui STATIC
     panels/CropTrimPanel.cpp
     panels/DiagnosticsPanel.h
     panels/DiagnosticsPanel.cpp
+    panels/ExtensionTemplatesDialog.h
+    panels/ExtensionTemplatesDialog.cpp
     panels/InspectorPanel.h
     panels/InspectorPanel.cpp
     panels/MacroPanel.h

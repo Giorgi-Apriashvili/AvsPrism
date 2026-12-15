@@ -45,6 +45,10 @@ public:
     void applyTheme(AppTheme theme);
     void startUpdateCheck();
     void resetToDefaults();
+    [[nodiscard]] QPushButton* extensionTemplatesButton() noexcept { return ed_ext_templates_btn_; }
+    [[nodiscard]] QLabel* extensionTemplatesSummaryLabel() noexcept {
+        return ed_ext_templates_summary_;
+    }
 
 signals:
     void settingsApplied(const avsprism::engine::AppSettings& settings);
@@ -58,6 +62,7 @@ private:
     QWidget* buildPathsPage();
     QWidget* buildUpdatesPage();
     void populateFromSettings(const engine::AppSettings& s);
+    void refreshExtensionTemplatesSummary();
     void refreshNavIcons();
     void startUpdateDownload();
     void cancelUpdateWorker();
@@ -99,6 +104,9 @@ private:
     QCheckBox* ed_line_nums_ = nullptr;
     QCheckBox* ed_caret_line_ = nullptr;
     QCheckBox* ed_whitespace_ = nullptr;
+    QLabel* ed_ext_templates_summary_ = nullptr;
+    QPushButton* ed_ext_templates_btn_ = nullptr;
+    engine::ExtensionTemplateSet working_templates_;
 
     // Autocomplete
     QCheckBox* ac_enabled_ = nullptr;

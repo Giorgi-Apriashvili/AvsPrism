@@ -1,5 +1,6 @@
 #include "ui/panels/SettingsDialog.h"
 #include "ui/Win11Dwm.h"
+#include "ui/panels/ExtensionTemplatesDialog.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -350,8 +351,37 @@ QWidget* SettingsDialog::buildEditorPage() {
     lay->addWidget(ed_line_nums_);
     lay->addWidget(ed_caret_line_);
     lay->addWidget(ed_whitespace_);
+
+    addSection(lay, QStringLiteral("Drag & Drop Extension Templates"), page);
+    auto* tmpl_row = new QHBoxLayout();
+    tmpl_row->setSpacing(10);
+    ed_ext_templates_summary_ = new QLabel(page);
+    ed_ext_templates_summary_->setProperty("role", "muted");
+    ed_ext_templates_btn_ = new QPushButton(QStringLiteral("Edit Extension-Based Templates..."), page);
+    connect(ed_ext_templates_btn_, &QPushButton::clicked, this, [this]() {
+        ExtensionTemplatesDialog dlg(working_templates_, theme_, this);
+        if (dlg.exec() == QDialog::Accepted) {
+            working_templates_ = dlg.templates();
+            refreshExtensionTemplatesSummary();
+        }
+    });
+    tmpl_row->addWidget(ed_ext_templates_summary_, 1);
+    tmpl_row->addWidget(ed_ext_templates_btn_);
+    lay->addLayout(tmpl_row);
+
     lay->addStretch(1);
     return page;
+}
+
+void SettingsDialog::refreshExtensionTemplatesSummary() {
+    if (ed_ext_templates_summary_ == nullptr) {
+        return;
+    }
+    ed_ext_templates_summary_->setText(
+        QStringLiteral("%1 file extension templates configured (%2)")
+            .arg(working_templates_.entries.size())
+            .arg(working_templates_.customized ? QStringLiteral("customized")
+                                               : QStringLiteral("defaults")));
 }
 
 void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
@@ -393,6 +423,8 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     ed_line_nums_->setChecked(s.editor.show_line_numbers);
     ed_caret_line_->setChecked(s.editor.highlight_current_line);
     ed_whitespace_->setChecked(s.editor.show_whitespace);
+    working_templates_ = s.extension_templates;
+    refreshExtensionTemplatesSummary();
 
     ac_enabled_->setChecked(s.autocomplete.enabled);
     ac_min_chars_->setValue(s.autocomplete.min_prefix_chars);
@@ -453,6 +485,7 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     s.editor.show_line_numbers = ed_line_nums_->isChecked();
     s.editor.highlight_current_line = ed_caret_line_->isChecked();
     s.editor.show_whitespace = ed_whitespace_->isChecked();
+    s.extension_templates = working_templates_;
 
     s.autocomplete.enabled = ac_enabled_->isChecked();
     s.autocomplete.min_prefix_chars = ac_min_chars_->value();
