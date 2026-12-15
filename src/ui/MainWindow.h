@@ -81,6 +81,7 @@ public:
     void openSettingsDialog(SettingsPage page = SettingsPage::Video,
                             bool auto_check_updates = false);
     [[nodiscard]] const engine::AppSettings& settings() const noexcept { return settings_; }
+    [[nodiscard]] QAction* registeredAction(engine::ActionId id) const noexcept;
 
     [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
     [[nodiscard]] PreviewPane* previewPane() noexcept { return preview_; }
@@ -151,6 +152,9 @@ private:
     void toggleFocusBetweenPanes();
     void updateFocusBadge(bool video_focused);
     void handleEditorShortcut(EditorAppShortcut shortcut);
+    void registerAction(engine::ActionId id, QAction* action);
+    void dispatchAction(engine::ActionId id);
+    void applyKeybindingsToUi();
     void gotoFrameDialog();
     void syncEditorAutoloadDirs();
     [[nodiscard]] int findOpenTabByPath(const std::filesystem::path& path) const;
@@ -271,6 +275,7 @@ private:
     QTimer* activity_timer_ = nullptr;
     QTimer* flash_timer_ = nullptr;
     std::unordered_map<std::string, ActiveTask> active_tasks_;
+    std::unordered_map<engine::ActionId, QAction*> action_registry_;
     std::uint64_t next_task_order_ = 1;
     QString flash_message_;
     std::vector<NavLocation> nav_back_stack_;

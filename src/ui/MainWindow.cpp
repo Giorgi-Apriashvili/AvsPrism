@@ -217,28 +217,31 @@ void MainWindow::showEvent(QShowEvent* event) {
 
 void MainWindow::buildMenus() {
     auto* file_menu = menuBar()->addMenu(QStringLiteral("&File"));
-    auto* act_new = file_menu->addAction(QStringLiteral("&New Script"), QKeySequence::New);
-    auto* act_open = file_menu->addAction(QStringLiteral("&Open Script..."), QKeySequence::Open);
-    auto* act_save = file_menu->addAction(QStringLiteral("&Save"), QKeySequence::Save);
-    auto* act_save_as = file_menu->addAction(QStringLiteral("Save &As..."), QKeySequence::SaveAs);
+    auto* act_new = file_menu->addAction(QStringLiteral("&New Script"));
+    auto* act_open = file_menu->addAction(QStringLiteral("&Open Script..."));
+    auto* act_save = file_menu->addAction(QStringLiteral("&Save"));
+    auto* act_save_as = file_menu->addAction(QStringLiteral("Save &As..."));
     auto* act_close = file_menu->addAction(QStringLiteral("&Close Tab"));
-    act_close->setShortcuts({QKeySequence::Close, QKeySequence(Qt::CTRL | Qt::Key_F4)});
     auto* act_next_tab = file_menu->addAction(QStringLiteral("Next Tab"));
-    act_next_tab->setShortcuts(
-        {QKeySequence(Qt::CTRL | Qt::Key_Tab), QKeySequence(Qt::CTRL | Qt::Key_PageDown)});
     auto* act_prev_tab = file_menu->addAction(QStringLiteral("Previous Tab"));
-    act_prev_tab->setShortcuts({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
-                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab),
-                                QKeySequence(Qt::CTRL | Qt::Key_PageUp)});
     file_menu->addSeparator();
-    auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."),
-                                          QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
-    auto* act_copy_img = file_menu->addAction(QStringLiteral("Copy Frame to &Clipboard"),
-                                              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."));
+    auto* act_copy_img = file_menu->addAction(QStringLiteral("Copy Frame to &Clipboard"));
     file_menu->addSeparator();
-    auto* act_reload = file_menu->addAction(QStringLiteral("&Reload Preview"), QKeySequence(Qt::Key_F5));
+    auto* act_reload = file_menu->addAction(QStringLiteral("&Reload Preview"));
     auto* act_quit = file_menu->addAction(QStringLiteral("E&xit"),
                                           QKeySequence(Qt::ALT | Qt::Key_F4));
+
+    registerAction(engine::ActionId::FileNewTab, act_new);
+    registerAction(engine::ActionId::FileOpen, act_open);
+    registerAction(engine::ActionId::FileSave, act_save);
+    registerAction(engine::ActionId::FileSaveAs, act_save_as);
+    registerAction(engine::ActionId::FileCloseTab, act_close);
+    registerAction(engine::ActionId::FileNextTab, act_next_tab);
+    registerAction(engine::ActionId::FilePrevTab, act_prev_tab);
+    registerAction(engine::ActionId::FileSaveSnapshot, act_snap);
+    registerAction(engine::ActionId::FileCopyFrame, act_copy_img);
+    registerAction(engine::ActionId::FileReload, act_reload);
 
     connect(act_new, &QAction::triggered, this, [this]() {
         newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
@@ -257,27 +260,34 @@ void MainWindow::buildMenus() {
     connect(act_quit, &QAction::triggered, this, &QWidget::close);
 
     auto* edit_menu = menuBar()->addMenu(QStringLiteral("&Edit"));
-    auto* act_find = edit_menu->addAction(QStringLiteral("&Find..."), QKeySequence::Find);
-    auto* act_replace = edit_menu->addAction(QStringLiteral("&Replace..."), QKeySequence::Replace);
+    auto* act_find = edit_menu->addAction(QStringLiteral("&Find..."));
+    auto* act_replace = edit_menu->addAction(QStringLiteral("&Replace..."));
     auto* act_comment = edit_menu->addAction(QStringLiteral("Toggle Line &Comment"));
-    act_comment->setShortcuts(
-        {QKeySequence(Qt::CTRL | Qt::Key_Q), QKeySequence(Qt::CTRL | Qt::Key_Slash)});
-    auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
-                                              QKeySequence(Qt::CTRL | Qt::Key_Space));
-    auto* act_goto_def = edit_menu->addAction(QStringLiteral("Go to &Definition"),
-                                              QKeySequence(Qt::Key_F12));
-    auto* act_nav_back = edit_menu->addAction(QStringLiteral("Navigate &Back"),
-                                              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left));
-    auto* act_insert_src = edit_menu->addAction(QStringLiteral("Insert &Source..."),
-                                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+    auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"));
+    auto* act_goto_def = edit_menu->addAction(QStringLiteral("Go to &Definition"));
+    auto* act_nav_back = edit_menu->addAction(QStringLiteral("Navigate &Back"));
+    auto* act_insert_src = edit_menu->addAction(QStringLiteral("Insert &Source..."));
     edit_menu->addSeparator();
-    auto* act_zin = edit_menu->addAction(QStringLiteral("Editor Zoom In"),
-                                         QKeySequence(Qt::CTRL | Qt::Key_Equal));
-    auto* act_zout = edit_menu->addAction(QStringLiteral("Editor Zoom Out"),
-                                          QKeySequence(Qt::CTRL | Qt::Key_Minus));
+    auto* act_zin = edit_menu->addAction(QStringLiteral("Editor Zoom In"));
+    auto* act_zout = edit_menu->addAction(QStringLiteral("Editor Zoom Out"));
+    auto* act_zreset = edit_menu->addAction(QStringLiteral("Editor Reset Zoom"));
     edit_menu->addSeparator();
-    auto* act_settings =
-        edit_menu->addAction(QStringLiteral("&Settings..."), QKeySequence(Qt::CTRL | Qt::Key_Comma));
+    auto* act_keys = edit_menu->addAction(QStringLiteral("&Keyboard Shortcuts..."));
+    auto* act_settings = edit_menu->addAction(QStringLiteral("&Settings..."));
+
+    registerAction(engine::ActionId::EditFind, act_find);
+    registerAction(engine::ActionId::EditReplace, act_replace);
+    registerAction(engine::ActionId::EditToggleComment, act_comment);
+    registerAction(engine::ActionId::EditAutocomplete, act_complete);
+    registerAction(engine::ActionId::EditGotoDefinition, act_goto_def);
+    registerAction(engine::ActionId::EditNavigateBack, act_nav_back);
+    registerAction(engine::ActionId::EditInsertSource, act_insert_src);
+    registerAction(engine::ActionId::EditZoomIn, act_zin);
+    registerAction(engine::ActionId::EditZoomOut, act_zout);
+    registerAction(engine::ActionId::EditZoomReset, act_zreset);
+    registerAction(engine::ActionId::EditKeybindings, act_keys);
+    registerAction(engine::ActionId::EditSettings, act_settings);
+
     connect(act_find, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->openFindBar(false);
     });
@@ -299,32 +309,38 @@ void MainWindow::buildMenus() {
     connect(act_zout, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->editor()->adjustZoom(-1);
     });
+    connect(act_zreset, &QAction::triggered, this, [this]() {
+        if (!isEmptyState()) editor_->editor()->resetZoom();
+    });
+    connect(act_keys, &QAction::triggered, this,
+            [this]() { openSettingsDialog(SettingsPage::Editor); });
     connect(act_settings, &QAction::triggered, this,
             [this]() { openSettingsDialog(SettingsPage::Video); });
 
     auto* play_menu = menuBar()->addMenu(QStringLiteral("&Video"));
-    auto* act_play =
-        play_menu->addAction(QStringLiteral("Play / Pause"), QKeySequence(Qt::CTRL | Qt::Key_P));
-    auto* act_prev = play_menu->addAction(QStringLiteral("Previous Frame"),
-                                          QKeySequence(Qt::ALT | Qt::Key_Left));
-    auto* act_next =
-        play_menu->addAction(QStringLiteral("Next Frame"), QKeySequence(Qt::ALT | Qt::Key_Right));
-    auto* act_prev_s = play_menu->addAction(QStringLiteral("Back 1 Second"),
-                                            QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Left));
-    auto* act_next_s = play_menu->addAction(QStringLiteral("Forward 1 Second"),
-                                            QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Right));
-    auto* act_goto =
-        play_menu->addAction(QStringLiteral("Go to Frame..."), QKeySequence(Qt::CTRL | Qt::Key_G));
+    auto* act_play = play_menu->addAction(QStringLiteral("Play / Pause"));
+    auto* act_prev = play_menu->addAction(QStringLiteral("Previous Frame"));
+    auto* act_next = play_menu->addAction(QStringLiteral("Next Frame"));
+    auto* act_prev_s = play_menu->addAction(QStringLiteral("Back 1 Second"));
+    auto* act_next_s = play_menu->addAction(QStringLiteral("Forward 1 Second"));
+    auto* act_goto = play_menu->addAction(QStringLiteral("Go to Frame..."));
     play_menu->addSeparator();
-    act_crop_editor_ = play_menu->addAction(QStringLiteral("&Crop Editor..."),
-                                            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
+    act_crop_editor_ = play_menu->addAction(QStringLiteral("&Crop Editor..."));
     play_menu->addSeparator();
-    auto* act_bm_tog = play_menu->addAction(QStringLiteral("Toggle Bookmark"),
-                                            QKeySequence(Qt::CTRL | Qt::Key_B));
-    auto* act_bm_next =
-        play_menu->addAction(QStringLiteral("Next Bookmark"), QKeySequence(Qt::Key_F2));
-    auto* act_bm_prev = play_menu->addAction(QStringLiteral("Previous Bookmark"),
-                                             QKeySequence(Qt::SHIFT | Qt::Key_F2));
+    auto* act_bm_tog = play_menu->addAction(QStringLiteral("Toggle Bookmark"));
+    auto* act_bm_next = play_menu->addAction(QStringLiteral("Next Bookmark"));
+    auto* act_bm_prev = play_menu->addAction(QStringLiteral("Previous Bookmark"));
+
+    registerAction(engine::ActionId::VideoPlayPause, act_play);
+    registerAction(engine::ActionId::VideoPrevFrame, act_prev);
+    registerAction(engine::ActionId::VideoNextFrame, act_next);
+    registerAction(engine::ActionId::VideoPrevSecond, act_prev_s);
+    registerAction(engine::ActionId::VideoNextSecond, act_next_s);
+    registerAction(engine::ActionId::VideoGotoFrame, act_goto);
+    registerAction(engine::ActionId::ToolsCropEditor, act_crop_editor_);
+    registerAction(engine::ActionId::VideoToggleBookmark, act_bm_tog);
+    registerAction(engine::ActionId::VideoNextBookmark, act_bm_next);
+    registerAction(engine::ActionId::VideoPrevBookmark, act_bm_prev);
     connect(act_play, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) preview_->togglePlayback();
     });
@@ -357,13 +373,10 @@ void MainWindow::buildMenus() {
     });
 
     auto* view_menu = menuBar()->addMenu(QStringLiteral("&View"));
-    auto* act_focus = view_menu->addAction(QStringLiteral("Switch Focus: Editor / Video"),
-                                           QKeySequence(Qt::Key_F6));
+    auto* act_focus = view_menu->addAction(QStringLiteral("Switch Focus: Editor / Video"));
     connect(act_focus, &QAction::triggered, this, &MainWindow::toggleFocusBetweenPanes);
-    auto* act_fit =
-        view_menu->addAction(QStringLiteral("Fit to Window"), QKeySequence(Qt::CTRL | Qt::Key_1));
-    auto* act_100 =
-        view_menu->addAction(QStringLiteral("Zoom 100%"), QKeySequence(Qt::CTRL | Qt::Key_0));
+    auto* act_fit = view_menu->addAction(QStringLiteral("Fit to Window"));
+    auto* act_100 = view_menu->addAction(QStringLiteral("Zoom 100%"));
     auto* act_grid = view_menu->addAction(QStringLiteral("Pixel Grid (>= 800%)"));
     act_grid->setCheckable(true);
     act_grid->setChecked(true);
@@ -371,8 +384,7 @@ void MainWindow::buildMenus() {
     act_alpha->setCheckable(true);
     view_menu->addSeparator();
     auto* act_split = view_menu->addAction(QStringLiteral("Toggle Vertical / Horizontal Split"));
-    auto* act_drawer = view_menu->addAction(QStringLiteral("Toggle Tool Drawer"),
-                                            QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    auto* act_drawer = view_menu->addAction(QStringLiteral("Toggle Tool Drawer"));
     auto* act_p_sliders = view_menu->addAction(QStringLiteral("Show Sliders Drawer"));
     auto* act_p_inspect = view_menu->addAction(QStringLiteral("Show Inspector Drawer"));
     auto* act_p_scopes = view_menu->addAction(QStringLiteral("Show GPU Scopes Drawer"));
@@ -381,6 +393,13 @@ void MainWindow::buildMenus() {
     auto* act_p_macros = view_menu->addAction(QStringLiteral("Show Lua Macros & CLI Encoder"));
     view_menu->addSeparator();
     auto* act_theme = view_menu->addAction(QStringLiteral("Toggle Dark / Light Theme"));
+
+    registerAction(engine::ActionId::ViewToggleFocus, act_focus);
+    registerAction(engine::ActionId::ViewZoomFit, act_fit);
+    registerAction(engine::ActionId::ViewZoom100, act_100);
+    registerAction(engine::ActionId::ViewToggleSplit, act_split);
+    registerAction(engine::ActionId::ViewToggleDrawer, act_drawer);
+    registerAction(engine::ActionId::ViewToggleTheme, act_theme);
 
     connect(act_split, &QAction::triggered, this, &MainWindow::toggleSplitOrientation);
     connect(act_drawer, &QAction::triggered, drawer_, &ToolDrawer::toggleCollapsed);
@@ -421,6 +440,9 @@ void MainWindow::buildMenus() {
     auto* act_cmp_swap = cmp_menu->addAction(QStringLiteral("Swap Compare A && B"));
     auto* act_cmp_center = cmp_menu->addAction(QStringLiteral("Center Split Wipe (50%)"));
 
+    registerAction(engine::ActionId::ToolsCompareWipe, act_cmp_wipe);
+    registerAction(engine::ActionId::ToolsCompareSwap, act_cmp_swap);
+
     connect(act_pin, &QAction::triggered, this, &MainWindow::pinActiveTabAsCompare);
     connect(act_clr, &QAction::triggered, this, &MainWindow::clearCompareTab);
     connect(act_cmp_single, &QAction::triggered, this,
@@ -439,15 +461,16 @@ void MainWindow::buildMenus() {
             [this]() { preview_->viewport()->resetSplitWipeCenter(); });
 
     auto* tools_menu = menuBar()->addMenu(QStringLiteral("&Tools"));
-    auto* act_palette = tools_menu->addAction(QStringLiteral("&Command Palette..."),
-                                              QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
+    auto* act_palette = tools_menu->addAction(QStringLiteral("&Command Palette..."));
     tools_menu->addSeparator();
-    act_resize_calc_ = tools_menu->addAction(QStringLiteral("Resize &Calculator..."),
-                                             QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R));
-    act_audio_trim_ = tools_menu->addAction(QStringLiteral("&Audio Trim Helper..."),
-                                            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
+    act_resize_calc_ = tools_menu->addAction(QStringLiteral("Resize &Calculator..."));
+    act_audio_trim_ = tools_menu->addAction(QStringLiteral("&Audio Trim Helper..."));
     auto* act_ext_templates =
         tools_menu->addAction(QStringLiteral("&Extension-Based Templates..."));
+
+    registerAction(engine::ActionId::ToolsCommandPalette, act_palette);
+    registerAction(engine::ActionId::ToolsResizeCalc, act_resize_calc_);
+    registerAction(engine::ActionId::ToolsAudioTrim, act_audio_trim_);
     tools_menu->addSeparator();
     auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
@@ -746,6 +769,7 @@ void MainWindow::connectSignals() {
         }
     });
     connect(editor_, &EditorPane::appShortcutRequested, this, &MainWindow::handleEditorShortcut);
+    connect(editor_, &EditorPane::actionTriggered, this, &MainWindow::dispatchAction);
     connect(editor_, &EditorPane::escapeToPreviewRequested, preview_, &PreviewPane::focusPreview);
     connect(editor_, &EditorPane::focusGained, this, [this]() { updateFocusBadge(false); });
     connect(editor_, &EditorPane::filesDropped, this,

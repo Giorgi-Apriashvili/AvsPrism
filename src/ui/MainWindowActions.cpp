@@ -2,6 +2,7 @@
 #include "engine/Updater.h"
 #include "render/FrameExport.h"
 #include "render/GpuScopes.h"
+#include "ui/KeybindingQt.h"
 #include "ui/Win11Dwm.h"
 #include "ui/panels/CommandPalette.h"
 #include "ui/panels/PluginManagerDialog.h"
@@ -46,49 +47,84 @@ void MainWindow::cycleTab(int delta) {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-    // Intercept tabbing shortcuts globally across every child widget (Video, Timeline,
-    // QTabWidget panels, ToolDrawer, Find bar) before Qt focus traversal or sub-tabs steal them.
+    // Intercept global tabbing/window shortcuts across every child widget (Video, Timeline,
+    // QTabWidget panels, ToolDrawer, Find bar) before Qt focus traversal steals them.
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* w = qobject_cast<QWidget*>(watched);
         if (w != nullptr && (w == this || isAncestorOf(w)) && w->window() == this) {
             const auto* ke = static_cast<QKeyEvent*>(event);
-            const auto mods = ke->modifiers();
-            const bool ctrl = (mods & Qt::ControlModifier) != 0;
-            const bool alt = (mods & Qt::AltModifier) != 0;
-            const bool shift = (mods & Qt::ShiftModifier) != 0;
-            if (ctrl && !alt) {
-                const int key = ke->key();
-                const bool is_next_tab =
-                    (!shift && (key == Qt::Key_Tab || key == Qt::Key_PageDown));
-                const bool is_prev_tab =
-                    (key == Qt::Key_Backtab || (shift && key == Qt::Key_Tab) ||
-                     (!shift && key == Qt::Key_PageUp));
-                const bool is_close_tab = (!shift && (key == Qt::Key_W || key == Qt::Key_F4));
-                const bool is_new_tab = (!shift && key == Qt::Key_N);
-                const bool is_settings = (!shift && key == Qt::Key_Comma);
-                if (is_next_tab || is_prev_tab || is_close_tab || is_new_tab || is_settings) {
+            const auto chord = qtKeyToChord(ke->key(), ke->modifiers());
+            if (const auto act = settings_.keybindings.matchExactScope(
+                    chord, engine::ShortcutScope::Global);
+                act.has_value()) {
+                const bool force_global =
+                    (*act == engine::ActionId::FileNextTab ||
+                     *act == engine::ActionId::FilePrevTab ||
+                     *act == engine::ActionId::FileCloseTab ||
+                     *act == engine::ActionId::FileNewTab ||
+                     *act == engine::ActionId::EditSettings ||
+                     *act == engine::ActionId::EditKeybindings);
+                if (force_global) {
                     if (event->type() == QEvent::ShortcutOverride) {
                         event->accept();
                         return true;
                     }
-                    if (is_next_tab) {
-                        cycleTab(1);
-                    } else if (is_prev_tab) {
-                        cycleTab(-1);
-                    } else if (is_close_tab) {
-                        onTabCloseRequested(tabs_->activeIndex());
-                    } else if (is_new_tab) {
-                        newTab(QStringLiteral("Untitled %1.avs").arg(tabs_->count() + 1),
-                               QStringLiteral("BlankClip(length=240, width=1280, height=720, pixel_type=\"YV12\")\n"));
-                    } else if (is_settings) {
-                        openSettingsDialog(SettingsPage::Video);
-                    }
+                    dispatchAction(*act);
                     return true;
                 }
             }
         }
     }
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::registerAction(engine::ActionId id, QAction* action) {
+    if (action != nullptr) {
+        action_registry_[id] = action;
+    }
+}
+
+QAction* MainWindow::registeredAction(engine::ActionId id) const noexcept {
+    const auto it = action_registry_.find(id);
+    return (it != action_registry_.end()) ? it->second : nullptr;
+}
+
+void MainWindow::dispatchAction(engine::ActionId id) {
+    if (const auto it = action_registry_.find(id);
+        it != action_registry_.end() && it->second != nullptr && it->second->isEnabled()) {
+        it->second->trigger();
+    }
+}
+
+void MainWindow::applyKeybindingsToUi() {
+    for (const auto& [id, act] : action_registry_) {
+        if (act != nullptr) {
+            act->setShortcuts(effectiveQtSequences(settings_.keybindings, id));
+        }
+    }
+    editor_->setKeybindings(&settings_.keybindings);
+    preview_->setKeybindings(&settings_.keybindings);
+
+    auto tipWith = [this](const QString& label, engine::ActionId id) {
+        const QString sc = formatShortcutHint(settings_.keybindings, id);
+        return sc.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, sc);
+    };
+    if (btn_new_tab_ != nullptr) {
+        btn_new_tab_->setToolTip(
+            tipWith(QStringLiteral("New Script Tab"), engine::ActionId::FileNewTab));
+    }
+    if (btn_reload_ != nullptr) {
+        btn_reload_->setToolTip(
+            tipWith(QStringLiteral("Compile & Reload Preview"), engine::ActionId::FileReload));
+    }
+    if (btn_palette_ != nullptr) {
+        btn_palette_->setToolTip(
+            tipWith(QStringLiteral("Command Palette"), engine::ActionId::ToolsCommandPalette));
+    }
+    if (btn_settings_ != nullptr) {
+        btn_settings_->setToolTip(
+            tipWith(QStringLiteral("Settings"), engine::ActionId::EditSettings));
+    }
 }
 
 void MainWindow::toggleFocusBetweenPanes() {
@@ -205,6 +241,7 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
 
     editor_->applySettings(settings_.editor, settings_.autocomplete);
     slider_panel_->applySettings(settings_.sliders);
+    applyKeybindingsToUi();
 
     const Qt::Orientation target_orient =
         settings_.editor.vertical_split ? Qt::Vertical : Qt::Horizontal;
@@ -443,45 +480,52 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
     const bool playing = (preview_->playback().state() == engine::PlaybackState::Playing);
     const int fps_step = std::max(1, static_cast<int>(std::lround(preview_->playback().nominalFps())));
 
+    auto lblWith = [this](const QString& text, engine::ActionId id) {
+        const QString sc = formatShortcutHint(settings_.keybindings, id);
+        return sc.isEmpty() ? text : (text + QLatin1Char('\t') + sc);
+    };
+
     // Playback & Navigation
-    auto* act_play = menu->addAction(playing ? QStringLiteral("Pause Video\tSpace")
-                                             : QStringLiteral("Play Video\tSpace"));
+    auto* act_play = menu->addAction(lblWith(
+        playing ? QStringLiteral("Pause Video") : QStringLiteral("Play Video"),
+        engine::ActionId::PreviewPlayPause));
     connect(act_play, &QAction::triggered, preview_, &PreviewPane::togglePlayback);
 
     auto* nav = menu->addMenu(QStringLiteral("Navigate"));
-    connect(nav->addAction(QStringLiteral("Previous Frame\tLeft")), &QAction::triggered, this,
-            [this]() { preview_->stepFrames(-1); });
-    connect(nav->addAction(QStringLiteral("Next Frame\tRight")), &QAction::triggered, this,
-            [this]() { preview_->stepFrames(1); });
-    connect(nav->addAction(QStringLiteral("Back 1 Second\tShift+Left")), &QAction::triggered, this,
-            [this, fps_step]() { preview_->stepFrames(-fps_step); });
-    connect(nav->addAction(QStringLiteral("Forward 1 Second\tShift+Right")), &QAction::triggered,
-            this, [this, fps_step]() { preview_->stepFrames(fps_step); });
+    connect(nav->addAction(lblWith(QStringLiteral("Previous Frame"), engine::ActionId::PreviewPrevFrame)),
+            &QAction::triggered, this, [this]() { preview_->stepFrames(-1); });
+    connect(nav->addAction(lblWith(QStringLiteral("Next Frame"), engine::ActionId::PreviewNextFrame)),
+            &QAction::triggered, this, [this]() { preview_->stepFrames(1); });
+    connect(nav->addAction(lblWith(QStringLiteral("Back 1 Second"), engine::ActionId::PreviewPrevSecond)),
+            &QAction::triggered, this, [this, fps_step]() { preview_->stepFrames(-fps_step); });
+    connect(nav->addAction(lblWith(QStringLiteral("Forward 1 Second"), engine::ActionId::PreviewNextSecond)),
+            &QAction::triggered, this, [this, fps_step]() { preview_->stepFrames(fps_step); });
     nav->addSeparator();
-    connect(nav->addAction(QStringLiteral("First Frame\tHome")), &QAction::triggered, this,
-            [this]() { preview_->jumpToFrame(0); });
-    connect(nav->addAction(QStringLiteral("Last Frame\tEnd")), &QAction::triggered, this, [this]() {
-        preview_->jumpToFrame(std::max(0, preview_->timeline()->totalFrames() - 1));
-    });
+    connect(nav->addAction(lblWith(QStringLiteral("First Frame"), engine::ActionId::PreviewFirstFrame)),
+            &QAction::triggered, this, [this]() { preview_->jumpToFrame(0); });
+    connect(nav->addAction(lblWith(QStringLiteral("Last Frame"), engine::ActionId::PreviewLastFrame)),
+            &QAction::triggered, this, [this]() {
+                preview_->jumpToFrame(std::max(0, preview_->timeline()->totalFrames() - 1));
+            });
     nav->addSeparator();
-    connect(nav->addAction(QStringLiteral("Go to Frame...\tCtrl+G")), &QAction::triggered, this,
-            &MainWindow::gotoFrameDialog);
+    connect(nav->addAction(lblWith(QStringLiteral("Go to Frame..."), engine::ActionId::VideoGotoFrame)),
+            &QAction::triggered, this, &MainWindow::gotoFrameDialog);
 
     auto* bms = menu->addMenu(QStringLiteral("Bookmarks"));
-    connect(bms->addAction(QStringLiteral("Toggle Bookmark\tCtrl+B")), &QAction::triggered,
-            crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
-    connect(bms->addAction(QStringLiteral("Next Bookmark\tF2")), &QAction::triggered, crop_trim_,
-            &CropTrimPanel::jumpNextBookmark);
-    connect(bms->addAction(QStringLiteral("Previous Bookmark\tShift+F2")), &QAction::triggered,
-            crop_trim_, &CropTrimPanel::jumpPrevBookmark);
+    connect(bms->addAction(lblWith(QStringLiteral("Toggle Bookmark"), engine::ActionId::VideoToggleBookmark)),
+            &QAction::triggered, crop_trim_, &CropTrimPanel::toggleBookmarkAtCurrent);
+    connect(bms->addAction(lblWith(QStringLiteral("Next Bookmark"), engine::ActionId::VideoNextBookmark)),
+            &QAction::triggered, crop_trim_, &CropTrimPanel::jumpNextBookmark);
+    connect(bms->addAction(lblWith(QStringLiteral("Previous Bookmark"), engine::ActionId::VideoPrevBookmark)),
+            &QAction::triggered, crop_trim_, &CropTrimPanel::jumpPrevBookmark);
 
     menu->addSeparator();
-    connect(menu->addAction(QStringLiteral("Crop Editor...\tCtrl+Alt+C")), &QAction::triggered,
-            this, &MainWindow::openCropEditor);
-    connect(menu->addAction(QStringLiteral("Resize Calculator...\tCtrl+Alt+R")), &QAction::triggered,
-            this, &MainWindow::openResizeCalculator);
-    connect(menu->addAction(QStringLiteral("Audio Trim Helper...\tCtrl+Alt+T")), &QAction::triggered,
-            this, &MainWindow::openAudioTrimHelper);
+    connect(menu->addAction(lblWith(QStringLiteral("Crop Editor..."), engine::ActionId::ToolsCropEditor)),
+            &QAction::triggered, this, &MainWindow::openCropEditor);
+    connect(menu->addAction(lblWith(QStringLiteral("Resize Calculator..."), engine::ActionId::ToolsResizeCalc)),
+            &QAction::triggered, this, &MainWindow::openResizeCalculator);
+    connect(menu->addAction(lblWith(QStringLiteral("Audio Trim Helper..."), engine::ActionId::ToolsAudioTrim)),
+            &QAction::triggered, this, &MainWindow::openAudioTrimHelper);
     connect(menu->addAction(QStringLiteral("Trim && Bookmarks...")), &QAction::triggered, this,
             [this]() { drawer_->openPage(page_crop_trim_); });
     connect(menu->addAction(QStringLiteral("GPU Scopes...")), &QAction::triggered, this,
@@ -684,18 +728,18 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
     menu->addSeparator();
 
     // Snapshot & Clipboard
-    connect(menu->addAction(QStringLiteral("Save Frame As...\tCtrl+Alt+S")), &QAction::triggered,
-            this, &MainWindow::saveFrameSnapshotDialog);
+    connect(menu->addAction(lblWith(QStringLiteral("Save Frame As..."), engine::ActionId::FileSaveSnapshot)),
+            &QAction::triggered, this, &MainWindow::saveFrameSnapshotDialog);
     connect(menu->addAction(QStringLiteral("Quick Save PNG")), &QAction::triggered, this,
             &MainWindow::quickSaveFramePng);
-    connect(menu->addAction(QStringLiteral("Copy Frame to Clipboard\tCtrl+Shift+C")),
+    connect(menu->addAction(lblWith(QStringLiteral("Copy Frame to Clipboard"), engine::ActionId::FileCopyFrame)),
             &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
 
     menu->addSeparator();
 
     // Preview & Memory
-    connect(menu->addAction(QStringLiteral("Refresh Preview\tF5")), &QAction::triggered, this,
-            &MainWindow::reloadActiveTab);
+    connect(menu->addAction(lblWith(QStringLiteral("Refresh Preview"), engine::ActionId::FileReload)),
+            &QAction::triggered, this, &MainWindow::reloadActiveTab);
     connect(menu->addAction(QStringLiteral("Clear Frame Cache")), &QAction::triggered, this,
             [this]() {
                 tabs_->clearActiveCache();
@@ -755,8 +799,8 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
             });
 
     menu->addSeparator();
-    connect(menu->addAction(QStringLiteral("Settings...\tCtrl+,")), &QAction::triggered, this,
-            [this]() { openSettingsDialog(SettingsPage::Video); });
+    connect(menu->addAction(lblWith(QStringLiteral("Settings..."), engine::ActionId::EditSettings)),
+            &QAction::triggered, this, [this]() { openSettingsDialog(SettingsPage::Video); });
 
     return menu;
 }
