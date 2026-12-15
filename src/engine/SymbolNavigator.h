@@ -38,6 +38,28 @@ struct DefinitionLocation {
     std::size_t token_end = 0;
 };
 
+struct HoverParamInfo {
+    std::string name;
+    std::string type_display;
+    std::string default_value;
+    std::string range_text;
+    std::string description;
+};
+
+struct HoverInfo {
+    SymbolKind kind = SymbolKind::InternalFilter;
+    std::string title;
+    std::string badge;
+    std::string signature_text;
+    avs::FunctionSignature signature;
+    std::string summary;
+    std::vector<HoverParamInfo> params;
+    std::string location_text;
+    bool navigable = false;
+    std::size_t token_start = 0;
+    std::size_t token_end = 0;
+};
+
 using OpenBufferReader = std::function<std::optional<std::string>(const std::filesystem::path&)>;
 
 struct NavigationContext {
@@ -70,6 +92,9 @@ public:
 
     [[nodiscard]] static std::optional<DefinitionLocation> resolveDefinition(
         const NavigationContext& ctx, std::size_t byte_offset);
+
+    [[nodiscard]] static std::optional<HoverInfo> resolveHover(const NavigationContext& ctx,
+                                                               std::size_t byte_offset);
 
     [[nodiscard]] static std::optional<std::string> readScriptBuffer(
         const std::filesystem::path& path, const OpenBufferReader& open_buffer_reader);
