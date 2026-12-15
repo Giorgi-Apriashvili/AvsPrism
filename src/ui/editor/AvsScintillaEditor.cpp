@@ -10,7 +10,6 @@
 #include <QMetaObject>
 #include <QMimeData>
 #include <QResizeEvent>
-#include <QToolTip>
 #include <QUrl>
 
 #include <algorithm>
@@ -78,6 +77,10 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
     }
     if (!ctrl && !alt && !shift && vk == VK_F6) {
         emit appShortcutRequested(EditorAppShortcut::ToggleFocus);
+        return true;
+    }
+    if (!ctrl && !alt && !shift && vk == VK_F12) {
+        emit appShortcutRequested(EditorAppShortcut::GotoDefinition);
         return true;
     }
     if (!ctrl && !alt && vk == VK_F2) {
@@ -203,6 +206,10 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
         emit appShortcutRequested(EditorAppShortcut::AudioTrimHelper);
         return true;
     }
+    if (ctrl && alt && !shift && vk == VK_LEFT) {
+        emit appShortcutRequested(EditorAppShortcut::NavigateBack);
+        return true;
+    }
     if (ctrl && alt && !shift && vk == '0') {
         resetZoom();
         return true;
@@ -223,7 +230,53 @@ LRESULT CALLBACK AvsScintillaEditor::subclassProc(HWND hwnd, UINT msg, WPARAM wp
         }
         emit self->focusGained();
     } else if (msg == WM_KILLFOCUS) {
+        self->clearLinkIndicator();
+        emit self->hoverDwellEnded();
         emit self->focusLost(reinterpret_cast<void*>(wparam));
+    } else if (msg == WM_MOUSEWHEEL) {
+        self->clearLinkIndicator();
+        emit self->hoverDwellEnded();
+    } else if (msg == WM_KEYUP && wparam == VK_CONTROL) {
+        if (self->has_link_indicator_) {
+            self->clearLinkIndicator();
+        }
+    } else if (msg == WM_MOUSEMOVE) {
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        if (ctrl && !alt) {
+            const int x = static_cast<short>(LOWORD(lparam));
+            const int y = static_cast<short>(HIWORD(lparam));
+            const auto pos = SendMessageW(hwnd, SCI_POSITIONFROMPOINTCLOSE,
+                                          static_cast<WPARAM>(x), static_cast<LPARAM>(y));
+            if (pos >= 0) {
+                emit self->ctrlHoverMoved(static_cast<std::size_t>(pos));
+            } else {
+                self->clearLinkIndicator();
+            }
+        } else if (self->has_link_indicator_) {
+            self->clearLinkIndicator();
+        }
+    } else if (msg == WM_SETCURSOR) {
+        if (self->has_link_indicator_ && (GetKeyState(VK_CONTROL) & 0x8000) != 0 &&
+            LOWORD(lparam) == HTCLIENT) {
+            SetCursor(LoadCursorW(nullptr, IDC_HAND));
+            return TRUE;
+        }
+    } else if (msg == WM_LBUTTONDOWN) {
+        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        if (ctrl && !shift && !alt) {
+            const int x = static_cast<short>(LOWORD(lparam));
+            const int y = static_cast<short>(HIWORD(lparam));
+            const auto pos = SendMessageW(hwnd, SCI_POSITIONFROMPOINTCLOSE,
+                                          static_cast<WPARAM>(x), static_cast<LPARAM>(y));
+            if (pos >= 0) {
+                self->clearLinkIndicator();
+                emit self->gotoDefinitionAtOffsetRequested(static_cast<std::size_t>(pos));
+                return 0;
+            }
+        }
     } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
@@ -643,39 +696,95 @@ void AvsScintillaEditor::clearErrorSquiggle() {
 #endif
 }
 
-QPoint AvsScintillaEditor::caretGlobalBottom() const {
+int AvsScintillaEditor::lineForByteOffset(std::size_t byte_offset) const noexcept {
 #ifdef _WIN32
     if (sci_hwnd_ == nullptr) {
-        return mapToGlobal(QPoint(12, 24));
+        return 1;
     }
-    const auto pos = send(SCI_GETCURRENTPOS);
-    const int x = static_cast<int>(send(SCI_POINTXFROMPOSITION, 0, pos));
-    const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
-    const int lh = static_cast<int>(send(
-        SCI_TEXTHEIGHT,
-        static_cast<std::uintptr_t>(send(SCI_LINEFROMPOSITION, static_cast<std::uintptr_t>(pos)))));
-    const double dpr = devicePixelRatioF();
-    return mapToGlobal(QPoint(static_cast<int>(std::lround(x / dpr)),
-                              static_cast<int>(std::lround((y + lh + 3) / dpr))));
+    return static_cast<int>(send(SCI_LINEFROMPOSITION, byte_offset)) + 1;
 #else
-    return {};
+    (void)byte_offset;
+    return 1;
 #endif
 }
 
-QPoint AvsScintillaEditor::caretGlobalTop() const {
+void AvsScintillaEditor::setLinkIndicator(std::size_t start, std::size_t end) {
+    if (end <= start) {
+        clearLinkIndicator();
+        return;
+    }
+    if (has_link_indicator_ && link_start_ == start && link_end_ == end) {
+        return;
+    }
+#ifdef _WIN32
+    if (sci_hwnd_ != nullptr) {
+        send(SCI_SETINDICATORCURRENT, kIndicatorLink);
+        send(SCI_INDICATORCLEARRANGE, 0, send(SCI_GETTEXTLENGTH));
+        send(SCI_INDICATORFILLRANGE, start, static_cast<std::intptr_t>(end - start));
+    }
+#endif
+    has_link_indicator_ = true;
+    link_start_ = start;
+    link_end_ = end;
+}
+
+void AvsScintillaEditor::clearLinkIndicator() {
+    if (!has_link_indicator_) {
+        return;
+    }
+#ifdef _WIN32
+    if (sci_hwnd_ != nullptr) {
+        send(SCI_SETINDICATORCURRENT, kIndicatorLink);
+        send(SCI_INDICATORCLEARRANGE, 0, send(SCI_GETTEXTLENGTH));
+    }
+#endif
+    has_link_indicator_ = false;
+    link_start_ = 0;
+    link_end_ = 0;
+}
+
+QPoint AvsScintillaEditor::pointGlobalTopForOffset(std::size_t byte_offset) const {
 #ifdef _WIN32
     if (sci_hwnd_ == nullptr) {
         return mapToGlobal(QPoint(12, 0));
     }
-    const auto pos = send(SCI_GETCURRENTPOS);
+    const auto pos = static_cast<std::intptr_t>(byte_offset);
     const int x = static_cast<int>(send(SCI_POINTXFROMPOSITION, 0, pos));
     const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
     const double dpr = devicePixelRatioF();
     return mapToGlobal(QPoint(static_cast<int>(std::lround(x / dpr)),
                               static_cast<int>(std::lround((y - 3) / dpr))));
 #else
+    (void)byte_offset;
     return {};
 #endif
+}
+
+QPoint AvsScintillaEditor::pointGlobalBottomForOffset(std::size_t byte_offset) const {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return mapToGlobal(QPoint(12, 24));
+    }
+    const auto pos = static_cast<std::intptr_t>(byte_offset);
+    const int x = static_cast<int>(send(SCI_POINTXFROMPOSITION, 0, pos));
+    const int y = static_cast<int>(send(SCI_POINTYFROMPOSITION, 0, pos));
+    const int lh = static_cast<int>(send(
+        SCI_TEXTHEIGHT, static_cast<std::uintptr_t>(send(SCI_LINEFROMPOSITION, byte_offset))));
+    const double dpr = devicePixelRatioF();
+    return mapToGlobal(QPoint(static_cast<int>(std::lround(x / dpr)),
+                              static_cast<int>(std::lround((y + lh + 3) / dpr))));
+#else
+    (void)byte_offset;
+    return {};
+#endif
+}
+
+QPoint AvsScintillaEditor::caretGlobalBottom() const {
+    return pointGlobalBottomForOffset(cursorByteOffset());
+}
+
+QPoint AvsScintillaEditor::caretGlobalTop() const {
+    return pointGlobalTopForOffset(cursorByteOffset());
 }
 
 bool AvsScintillaEditor::isCaretInViewport() const noexcept {
@@ -816,17 +925,14 @@ bool AvsScintillaEditor::nativeEvent(const QByteArray& eventType, void* message,
                         }
                         break;
                     case SCN_DWELLSTART:
-                        if (error_line_1based_ > 0 && !error_message_.isEmpty() &&
-                            scn->position >= 0) {
-                            const int hovered_line = static_cast<int>(
-                                send(SCI_LINEFROMPOSITION, static_cast<std::uintptr_t>(scn->position))) + 1;
-                            if (hovered_line == error_line_1based_) {
-                                QToolTip::showText(QCursor::pos(), error_message_, this);
-                            }
+                        if (scn->position >= 0) {
+                            const auto off = static_cast<std::size_t>(scn->position);
+                            emit hoverDwellStarted(off, pointGlobalTopForOffset(off),
+                                                   pointGlobalBottomForOffset(off));
                         }
                         break;
                     case SCN_DWELLEND:
-                        QToolTip::hideText();
+                        emit hoverDwellEnded();
                         break;
                     default: break;
                 }

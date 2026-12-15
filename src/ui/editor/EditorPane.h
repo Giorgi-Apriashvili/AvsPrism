@@ -3,6 +3,7 @@
 #include "engine/AppSettings.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
+#include "engine/SymbolNavigator.h"
 #include "ui/ThemeManager.h"
 #include "ui/editor/AvsScintillaEditor.h"
 
@@ -20,6 +21,7 @@ namespace avsprism::ui {
 class CalltipWidget;
 class CompletionPopup;
 class FindReplaceBar;
+class HoverTooltipWidget;
 
 class EditorPane final : public QWidget {
     Q_OBJECT
@@ -32,6 +34,16 @@ public:
     }
     void setFunctionDocs(const engine::FunctionDocs* docs);
     void setScriptDirectory(const std::filesystem::path& dir) { script_dir_ = dir; }
+    void setCurrentFilePath(const std::filesystem::path& path);
+    void setAutoloadDirs(std::vector<std::filesystem::path> dirs) {
+        autoload_dirs_ = std::move(dirs);
+    }
+    void setOpenBufferReader(engine::OpenBufferReader reader) {
+        open_buffer_reader_ = std::move(reader);
+    }
+    [[nodiscard]] engine::NavigationContext buildNavigationContext(
+        std::string_view script_utf8) const;
+    bool triggerHoverAtOffset(std::size_t byte_offset);
 
     void setText(const QString& text);
     void setTextPreservingState(const QString& text);
@@ -56,6 +68,7 @@ public:
     [[nodiscard]] AvsScintillaEditor* editor() noexcept { return editor_; }
     [[nodiscard]] CompletionPopup* completionPopup() noexcept { return completion_popup_; }
     [[nodiscard]] CalltipWidget* calltipWidget() noexcept { return calltip_widget_; }
+    [[nodiscard]] HoverTooltipWidget* hoverTooltip() noexcept { return hover_tooltip_; }
 
 signals:
     void textChanged();
@@ -64,20 +77,28 @@ signals:
     void escapeToPreviewRequested();
     void focusGained();
     void filesDropped(const QStringList& paths, std::size_t byte_offset);
+    void gotoDefinitionRequested(std::size_t byte_offset);
 
 private:
     void refreshCompletion(bool explicit_trigger);
     void refreshCalltip();
+    bool showHoverAt(std::size_t byte_offset, const QPoint& global_top,
+                     const QPoint& global_bottom);
     void onCompletionAccepted(const engine::CompletionItem& item);
 
     FindReplaceBar* find_bar_ = nullptr;
     AvsScintillaEditor* editor_ = nullptr;
     CompletionPopup* completion_popup_ = nullptr;
     CalltipWidget* calltip_widget_ = nullptr;
+    HoverTooltipWidget* hover_tooltip_ = nullptr;
 
     const engine::AutocompleteEngine* autocomplete_ = nullptr;
+    const engine::FunctionDocs* docs_ = nullptr;
     engine::AutocompleteSettings ac_settings_;
     std::filesystem::path script_dir_;
+    std::filesystem::path current_file_path_;
+    std::vector<std::filesystem::path> autoload_dirs_;
+    engine::OpenBufferReader open_buffer_reader_;
     std::size_t last_replace_start_ = 0;
     std::size_t last_replace_end_ = 0;
     bool explicit_popup_active_ = false;

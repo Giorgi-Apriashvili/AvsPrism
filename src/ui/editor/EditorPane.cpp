@@ -2,6 +2,7 @@
 #include "ui/editor/CalltipWidget.h"
 #include "ui/editor/CompletionPopup.h"
 #include "ui/editor/FindReplaceBar.h"
+#include "ui/editor/HoverTooltipWidget.h"
 
 #include <QVBoxLayout>
 
@@ -37,6 +38,7 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
     editor_ = new AvsScintillaEditor(this);
     completion_popup_ = new CompletionPopup(this);
     calltip_widget_ = new CalltipWidget(this);
+    hover_tooltip_ = new HoverTooltipWidget(this);
 
     layout->addWidget(find_bar_);
     layout->addWidget(editor_, 1);
@@ -77,6 +79,7 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
         hidePopups();
     });
     connect(editor_, &AvsScintillaEditor::charAdded, this, [this](char ch) {
+        hover_tooltip_->hideHover();
         if (ac_settings_.enabled && isCompletionTriggerChar(ch)) {
             refreshCompletion(false);
         } else if (ch == ' ' || ch == ')' || ch == ';' || ch == '\r' || ch == '\n') {
@@ -86,14 +89,39 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
         refreshCalltip();
     });
     connect(editor_, &AvsScintillaEditor::documentModified, this, [this](bool is_deletion) {
+        hover_tooltip_->hideHover();
         if (is_deletion && completion_popup_->isVisible()) {
             refreshCompletion(explicit_popup_active_);
         }
     });
     connect(editor_, &AvsScintillaEditor::cursorMoved, this, [this](std::size_t) {
+        hover_tooltip_->hideHover();
         emit cursorPositionChanged(editor_->currentLine1Based(), editor_->currentColumn1Based());
         refreshCalltip();
     });
+    connect(editor_, &AvsScintillaEditor::hoverDwellStarted, this,
+            [this](std::size_t offset, const QPoint& top, const QPoint& bottom) {
+                if (completion_popup_->isVisible()) {
+                    return;
+                }
+                (void)showHoverAt(offset, top, bottom);
+            });
+    connect(editor_, &AvsScintillaEditor::hoverDwellEnded, hover_tooltip_,
+            &HoverTooltipWidget::hideHover);
+    connect(editor_, &AvsScintillaEditor::ctrlHoverMoved, this, [this](std::size_t offset) {
+        const std::string src = editor_->utf8Text();
+        const auto nav_ctx = buildNavigationContext(src);
+        if (const auto def = engine::SymbolNavigator::resolveDefinition(nav_ctx, offset)) {
+            editor_->setLinkIndicator(def->token_start, def->token_end);
+        } else {
+            editor_->clearLinkIndicator();
+        }
+    });
+    connect(editor_, &AvsScintillaEditor::gotoDefinitionAtOffsetRequested, this,
+            [this](std::size_t offset) {
+                hover_tooltip_->hideHover();
+                emit gotoDefinitionRequested(offset);
+            });
 
     connect(completion_popup_, &CompletionPopup::itemAccepted, this,
             &EditorPane::onCompletionAccepted);
@@ -136,6 +164,10 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
                 return false;
             }
         } else if (vk == VK_ESCAPE) {
+            if (hover_tooltip_->isVisible()) {
+                hover_tooltip_->hideHover();
+                return true;
+            }
             if (calltip_widget_->isVisible()) {
                 calltip_widget_->hideCalltip();
                 return true;
@@ -156,8 +188,47 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
 }
 
 void EditorPane::setFunctionDocs(const engine::FunctionDocs* docs) {
+    docs_ = docs;
     completion_popup_->setFunctionDocs(docs);
     calltip_widget_->setFunctionDocs(docs);
+}
+
+void EditorPane::setCurrentFilePath(const std::filesystem::path& path) {
+    current_file_path_ = path;
+    script_dir_ = path.empty() ? std::filesystem::path{} : path.parent_path();
+}
+
+engine::NavigationContext EditorPane::buildNavigationContext(std::string_view script_utf8) const {
+    return engine::NavigationContext{
+        .script_utf8 = script_utf8,
+        .current_file_path = current_file_path_,
+        .autoload_dirs = autoload_dirs_,
+        .autocomplete = autocomplete_,
+        .docs = docs_,
+        .open_buffer_reader = open_buffer_reader_,
+    };
+}
+
+bool EditorPane::triggerHoverAtOffset(std::size_t byte_offset) {
+    return showHoverAt(byte_offset, editor_->pointGlobalTopForOffset(byte_offset),
+                       editor_->pointGlobalBottomForOffset(byte_offset));
+}
+
+bool EditorPane::showHoverAt(std::size_t byte_offset, const QPoint& global_top,
+                             const QPoint& global_bottom) {
+    if (editor_->errorLine1Based() > 0 && !editor_->errorMessage().isEmpty() &&
+        editor_->lineForByteOffset(byte_offset) == editor_->errorLine1Based()) {
+        hover_tooltip_->showDiagnostic(editor_->errorMessage(), global_top, global_bottom);
+        return true;
+    }
+    const std::string src = editor_->utf8Text();
+    const auto nav_ctx = buildNavigationContext(src);
+    if (const auto info = engine::SymbolNavigator::resolveHover(nav_ctx, byte_offset)) {
+        hover_tooltip_->showHover(*info, global_top, global_bottom);
+        return true;
+    }
+    hover_tooltip_->hideHover();
+    return false;
 }
 
 void EditorPane::setText(const QString& text) {
@@ -180,6 +251,7 @@ void EditorPane::applyTheme(AppTheme theme) {
     editor_->applyTheme(theme);
     completion_popup_->applyTheme(theme);
     calltip_widget_->applyTheme(theme);
+    hover_tooltip_->applyTheme(theme);
     find_bar_->applyTheme(theme);
 }
 
@@ -219,6 +291,8 @@ void EditorPane::hidePopups() {
     explicit_popup_active_ = false;
     completion_popup_->hidePopup();
     calltip_widget_->hideCalltip();
+    hover_tooltip_->hideHover();
+    editor_->clearLinkIndicator();
 }
 
 void EditorPane::refreshCompletion(bool explicit_trigger) {

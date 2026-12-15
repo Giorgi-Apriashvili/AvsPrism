@@ -52,6 +52,8 @@ enum class EditorAppShortcut : std::uint8_t {
     ResizeCalculator,
     AudioTrimHelper,
     InsertSource,
+    GotoDefinition,
+    NavigateBack,
 };
 
 #ifdef _WIN32
@@ -96,6 +98,13 @@ public:
 
     void setErrorSquiggle(int line_1based, int column_1based, const QString& message);
     void clearErrorSquiggle();
+    [[nodiscard]] int errorLine1Based() const noexcept { return error_line_1based_; }
+    [[nodiscard]] const QString& errorMessage() const noexcept { return error_message_; }
+    [[nodiscard]] int lineForByteOffset(std::size_t byte_offset) const noexcept;
+
+    void setLinkIndicator(std::size_t start, std::size_t end);
+    void clearLinkIndicator();
+    [[nodiscard]] bool hasLinkIndicator() const noexcept { return has_link_indicator_; }
 
     bool findNext(const QString& query, bool match_case, bool whole_word, bool regex,
                   bool backwards = false);
@@ -106,6 +115,8 @@ public:
 
     [[nodiscard]] QPoint caretGlobalBottom() const;
     [[nodiscard]] QPoint caretGlobalTop() const;
+    [[nodiscard]] QPoint pointGlobalTopForOffset(std::size_t byte_offset) const;
+    [[nodiscard]] QPoint pointGlobalBottomForOffset(std::size_t byte_offset) const;
     [[nodiscard]] bool isCaretInViewport() const noexcept;
 
     void setKeyInterceptor(KeyInterceptor interceptor) { key_interceptor_ = std::move(interceptor); }
@@ -123,6 +134,11 @@ signals:
     void focusGained();
     void focusLost(void* new_focus_hwnd);
     void filesDropped(const QStringList& paths, std::size_t byte_offset);
+    void hoverDwellStarted(std::size_t byte_offset, const QPoint& global_top,
+                           const QPoint& global_bottom);
+    void hoverDwellEnded();
+    void ctrlHoverMoved(std::size_t byte_offset);
+    void gotoDefinitionAtOffsetRequested(std::size_t byte_offset);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -157,6 +173,9 @@ private:
     QString pending_initial_text_;
     int error_line_1based_ = 0;
     QString error_message_;
+    bool has_link_indicator_ = false;
+    std::size_t link_start_ = 0;
+    std::size_t link_end_ = 0;
 };
 
 }  // namespace avsprism::ui
