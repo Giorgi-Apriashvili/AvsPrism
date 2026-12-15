@@ -50,6 +50,10 @@ struct FunctionSignature {
     std::string raw_params;
     FunctionSource source = FunctionSource::Internal;
     std::string origin_file;
+    std::filesystem::path origin_path;
+    int definition_line = 0;    // 1-based line number (0 = unknown / native binary)
+    int definition_column = 1;  // 1-based column of function name
+    std::string doc_comment;    // Leading '#' doc comment block above definition
     std::vector<FunctionParam> params;
 
     [[nodiscard]] bool acceptsLeadingClip() const noexcept;
@@ -59,7 +63,8 @@ struct FunctionSignature {
 [[nodiscard]] std::string_view paramTypeName(ParamType type) noexcept;
 [[nodiscard]] std::vector<FunctionParam> parseAvsParamString(std::string_view raw_params);
 [[nodiscard]] std::vector<FunctionSignature> parseAvsiFunctions(
-    std::string_view source_text, std::string_view origin_file = {});
+    std::string_view source_text, std::string_view origin_file = {},
+    const std::filesystem::path& origin_path = {});
 
 class PluginCatalog final {
 public:

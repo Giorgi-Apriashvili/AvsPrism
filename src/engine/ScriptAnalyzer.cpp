@@ -136,23 +136,45 @@ ScriptAnalysis ScriptAnalyzer::analyze(std::string_view script_utf8) {
             continue;
         }
 
-        // Check LoadPlugin / LoadCPlugin / Import string paths
+        // Check LoadPlugin / LoadCPlugin / Import string paths (allowing optional whitespace before '(')
         const std::string line_low = toLowerAscii(line);
-        const auto extract_directive = [&](std::string_view prefix,
-                                           std::vector<std::string>& dest) {
-            if (line_low.starts_with(prefix)) {
-                const auto q1 = line.find('"');
-                if (q1 != std::string_view::npos) {
-                    const auto q2 = line.find('"', q1 + 1);
-                    if (q2 != std::string_view::npos && q2 > q1 + 1) {
-                        dest.emplace_back(line.substr(q1 + 1, q2 - q1 - 1));
-                    }
+        const std::size_t line_trimmed_offset =
+            static_cast<std::size_t>(line.data() - script_utf8.data());
+        const auto extract_directive = [&](std::string_view keyword,
+                                           std::vector<std::string>& dest,
+                                           std::vector<ImportDirective>* directives) {
+            if (!line_low.starts_with(keyword)) {
+                return;
+            }
+            std::size_t after_kw = keyword.size();
+            while (after_kw < line.size() &&
+                   std::isspace(static_cast<unsigned char>(line[after_kw]))) {
+                ++after_kw;
+            }
+            if (after_kw >= line.size() || line[after_kw] != '(') {
+                return;
+            }
+            const auto q1 = line.find('"', after_kw + 1);
+            if (q1 == std::string_view::npos) {
+                return;
+            }
+            const auto q2 = line.find('"', q1 + 1);
+            if (q2 != std::string_view::npos && q2 > q1 + 1) {
+                std::string raw(line.substr(q1 + 1, q2 - q1 - 1));
+                if (directives != nullptr) {
+                    directives->push_back(ImportDirective{
+                        .raw_path = raw,
+                        .line = line_no,
+                        .path_start = line_trimmed_offset + q1 + 1,
+                        .path_end = line_trimmed_offset + q2,
+                    });
                 }
+                dest.push_back(std::move(raw));
             }
         };
-        extract_directive("loadplugin(", result.load_plugin_paths);
-        extract_directive("loadcplugin(", result.load_plugin_paths);
-        extract_directive("import(", result.import_paths);
+        extract_directive("loadplugin", result.load_plugin_paths, nullptr);
+        extract_directive("loadcplugin", result.load_plugin_paths, nullptr);
+        extract_directive("import", result.import_paths, &result.import_directives);
 
         // Check variable assignment: [global] ident = expr
         bool is_global = false;
@@ -181,10 +203,13 @@ ScriptAnalysis ScriptAnalyzer::analyze(std::string_view script_utf8) {
                 if (i < scan.size() && scan[i] == '=' &&
                     (i + 1 >= scan.size() || scan[i + 1] != '=')) {
                     if (seen_vars.insert(var_low).second) {
+                        const int var_col =
+                            static_cast<int>(var_name.data() - (script_utf8.data() + line_start)) + 1;
                         result.variables.push_back(LocalVariable{
                             .name = std::string(var_name),
                             .inferred_type = inferRhsType(scan.substr(i + 1)),
                             .line = line_no,
+                            .column = var_col,
                             .is_global = is_global,
                         });
                     }

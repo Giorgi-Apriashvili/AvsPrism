@@ -25,15 +25,28 @@ TEST_CASE("ScriptAnalyzer extracts local functions, variables, and LoadPlugin/Im
     REQUIRE(a.load_plugin_paths[0] == "C:/Plugins/ffms2.dll");
     REQUIRE(a.import_paths.size() == 1);
     REQUIRE(a.import_paths[0] == "helpers.avsi");
+    REQUIRE(a.import_directives.size() == 1);
+    REQUIRE(a.import_directives[0].raw_path == "helpers.avsi");
+    REQUIRE(a.import_directives[0].line == 3);
+    REQUIRE(std::string_view(script).substr(a.import_directives[0].path_start,
+                                            a.import_directives[0].path_end -
+                                                a.import_directives[0].path_start) ==
+            "helpers.avsi");
     REQUIRE(a.local_functions.size() == 1);
     REQUIRE(a.local_functions[0].name == "MyDen");
     REQUIRE(a.local_functions[0].source == FunctionSource::LocalScript);
+    REQUIRE(a.local_functions[0].definition_line == 9);
+    REQUIRE(a.local_functions[0].definition_column == 18);
 
     REQUIRE(a.variables.size() == 4);
     REQUIRE(a.variables[0].name == "g_gain");
     REQUIRE(a.variables[0].is_global);
+    REQUIRE(a.variables[0].line == 4);
+    REQUIRE(a.variables[0].column == 16);
     REQUIRE(a.variables[0].inferred_type == ParamType::Float);
     REQUIRE(a.variables[1].name == "src");
+    REQUIRE(a.variables[1].line == 5);
+    REQUIRE(a.variables[1].column == 9);
     REQUIRE(a.variables[1].inferred_type == ParamType::Clip);
     REQUIRE(a.variables[2].inferred_type == ParamType::Int);
     REQUIRE(a.variables[3].inferred_type == ParamType::String);

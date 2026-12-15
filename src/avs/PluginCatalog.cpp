@@ -114,6 +114,33 @@ std::vector<FunctionParam> parseAvsiParamList(std::string_view list_text) {
     return params;
 }
 
+bool isDocDividerLine(std::string_view text) noexcept {
+    if (text.empty()) {
+        return true;
+    }
+    for (char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isspace(u) == 0 && c != '#' && c != '-' && c != '=' && c != '*' && c != '_' &&
+            c != '~' && c != '/') {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string joinDocLines(const std::vector<std::string>& lines) {
+    constexpr std::size_t kMaxDocLines = 8;
+    const std::size_t start = lines.size() > kMaxDocLines ? (lines.size() - kMaxDocLines) : 0;
+    std::string out;
+    for (std::size_t i = start; i < lines.size(); ++i) {
+        if (!out.empty()) {
+            out.push_back('\n');
+        }
+        out += lines[i];
+    }
+    return out;
+}
+
 }  // namespace
 
 std::string_view paramTypeName(ParamType type) noexcept {
@@ -229,26 +256,57 @@ std::vector<FunctionParam> parseAvsParamString(std::string_view raw_params) {
 }
 
 std::vector<FunctionSignature> parseAvsiFunctions(std::string_view source_text,
-                                                  std::string_view origin_file) {
+                                                  std::string_view origin_file,
+                                                  const std::filesystem::path& origin_path) {
     std::vector<FunctionSignature> results;
-    std::size_t pos = 0;
     const std::size_t n = source_text.size();
 
-    while (pos < n) {
-        // Locate start of line
-        const std::size_t line_start = pos;
-        std::size_t line_end = source_text.find('\n', pos);
-        if (line_end == std::string_view::npos) {
-            line_end = n;
+    // Pre-index line start offsets so line/column calculation stays exact across multi-line headers
+    std::vector<std::size_t> line_starts;
+    line_starts.push_back(0);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (source_text[i] == '\n') {
+            line_starts.push_back(i + 1);
         }
-        pos = (line_end < n) ? (line_end + 1) : n;
+    }
 
-        std::string_view line = trimAscii(source_text.substr(line_start, line_end - line_start));
-        if (line.size() < 9 || line.front() == '#') {
+    const auto offsetToLineCol = [&](std::size_t offset) -> std::pair<int, int> {
+        const auto it = std::upper_bound(line_starts.begin(), line_starts.end(), offset);
+        const std::size_t idx = (it == line_starts.begin())
+                                    ? 0
+                                    : static_cast<std::size_t>(std::distance(line_starts.begin(), it) - 1);
+        return {static_cast<int>(idx) + 1, static_cast<int>(offset - line_starts[idx]) + 1};
+    };
+
+    std::vector<std::string> pending_doc_lines;
+    for (std::size_t line_idx = 0; line_idx < line_starts.size(); ++line_idx) {
+        const std::size_t line_start = line_starts[line_idx];
+        std::size_t line_end =
+            (line_idx + 1 < line_starts.size()) ? (line_starts[line_idx + 1] - 1) : n;
+        if (line_end > line_start && source_text[line_end - 1] == '\r') {
+            --line_end;
+        }
+
+        const std::string_view line = trimAscii(source_text.substr(line_start, line_end - line_start));
+        if (line.empty()) {
+            pending_doc_lines.clear();
             continue;
         }
-        if (toLowerAscii(line.substr(0, 8)) != "function" ||
+        if (line.front() == '#') {
+            std::string_view comment = line;
+            while (!comment.empty() && comment.front() == '#') {
+                comment.remove_prefix(1);
+            }
+            comment = trimAscii(comment);
+            if (!isDocDividerLine(comment)) {
+                pending_doc_lines.emplace_back(comment);
+            }
+            continue;
+        }
+
+        if (line.size() < 9 || toLowerAscii(line.substr(0, 8)) != "function" ||
             !std::isspace(static_cast<unsigned char>(line[8]))) {
+            pending_doc_lines.clear();
             continue;
         }
 
@@ -263,6 +321,7 @@ std::vector<FunctionSignature> parseAvsiFunctions(std::string_view source_text,
 
         const std::size_t name_start = cursor;
         if (cursor >= n || !isIdentStart(source_text[cursor])) {
+            pending_doc_lines.clear();
             continue;
         }
         while (cursor < n && isIdentChar(source_text[cursor])) {
@@ -274,11 +333,13 @@ std::vector<FunctionSignature> parseAvsiFunctions(std::string_view source_text,
             ++cursor;
         }
         if (cursor >= n || source_text[cursor] != '(') {
+            pending_doc_lines.clear();
             continue;
         }
         const std::size_t paren_open = cursor;
         const std::size_t paren_close = source_text.find(')', paren_open + 1);
         if (paren_close == std::string_view::npos) {
+            pending_doc_lines.clear();
             continue;
         }
 
@@ -301,13 +362,23 @@ std::vector<FunctionSignature> parseAvsiFunctions(std::string_view source_text,
             }
         }
 
+        const auto [def_line, def_col] = offsetToLineCol(name_start);
+
         FunctionSignature sig;
         sig.name = std::move(fn_name);
         sig.source = FunctionSource::AutoloadScript;
         sig.origin_file = std::string(origin_file);
+        sig.origin_path = origin_path;
+        sig.definition_line = def_line;
+        sig.definition_column = def_col;
+        sig.doc_comment = joinDocLines(pending_doc_lines);
         sig.params = parseAvsiParamList(cleaned);
         results.push_back(std::move(sig));
-        pos = std::max(pos, paren_close + 1);
+
+        pending_doc_lines.clear();
+        while (line_idx + 1 < line_starts.size() && line_starts[line_idx + 1] <= paren_close) {
+            ++line_idx;
+        }
     }
 
     return results;
@@ -328,10 +399,42 @@ bool PluginCatalog::addOrUpdate(FunctionSignature sig) {
     const std::string key = toLowerAscii(sig.name);
     if (const auto it = name_index_.find(key); it != name_index_.end()) {
         auto& existing = entries_[it->second];
-        // Prefer richer parameter info if existing had none.
+        const bool incoming_has_script_location =
+            !sig.origin_path.empty() || sig.definition_line > 0;
+        // Prefer richer parameter info if existing had none, or if an .avsi script scan
+        // provides named parameters for a function previously indexed from $PluginFunctions$.
         if (existing.params.empty() && !sig.params.empty()) {
             existing.params = std::move(sig.params);
-            existing.raw_params = std::move(sig.raw_params);
+            if (!sig.raw_params.empty()) {
+                existing.raw_params = std::move(sig.raw_params);
+            }
+        } else if (incoming_has_script_location && !sig.params.empty() &&
+                   existing.source == FunctionSource::Plugin) {
+            existing.params = std::move(sig.params);
+        }
+        if (incoming_has_script_location &&
+            (existing.origin_path.empty() || existing.definition_line == 0)) {
+            if (existing.source == FunctionSource::Plugin &&
+                sig.source == FunctionSource::AutoloadScript) {
+                if (plugin_count_ > 0) {
+                    --plugin_count_;
+                }
+                ++script_count_;
+                existing.source = FunctionSource::AutoloadScript;
+            }
+            if (!sig.origin_file.empty()) {
+                existing.origin_file = std::move(sig.origin_file);
+            }
+            if (!sig.origin_path.empty()) {
+                existing.origin_path = std::move(sig.origin_path);
+            }
+            if (sig.definition_line > 0) {
+                existing.definition_line = sig.definition_line;
+                existing.definition_column = sig.definition_column;
+            }
+        }
+        if (existing.doc_comment.empty() && !sig.doc_comment.empty()) {
+            existing.doc_comment = std::move(sig.doc_comment);
         }
         return false;
     }
@@ -442,9 +545,11 @@ void PluginCatalog::scanAvsiFile(const std::filesystem::path& file_path) {
     }
     std::ostringstream ss;
     ss << in.rdbuf();
-    const auto u8_name = file_path.filename().u8string();
+    std::filesystem::path normalized = file_path;
+    normalized.make_preferred();
+    const auto u8_name = normalized.filename().u8string();
     const std::string origin(reinterpret_cast<const char*>(u8_name.data()), u8_name.size());
-    for (auto& sig : parseAvsiFunctions(ss.str(), origin)) {
+    for (auto& sig : parseAvsiFunctions(ss.str(), origin, normalized)) {
         (void)addOrUpdate(std::move(sig));
     }
 }
@@ -455,6 +560,33 @@ const FunctionSignature* PluginCatalog::find(std::string_view name) const noexce
         return nullptr;
     }
     return &entries_[it->second];
+}
+
+bool isDocDividerLine(std::string_view text) noexcept {
+    if (text.empty()) {
+        return true;
+    }
+    for (char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isspace(u) == 0 && c != '#' && c != '-' && c != '=' && c != '*' && c != '_' &&
+            c != '~' && c != '/') {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string joinDocLines(const std::vector<std::string>& lines) {
+    constexpr std::size_t kMaxDocLines = 8;
+    const std::size_t start = lines.size() > kMaxDocLines ? (lines.size() - kMaxDocLines) : 0;
+    std::string out;
+    for (std::size_t i = start; i < lines.size(); ++i) {
+        if (!out.empty()) {
+            out.push_back('\n');
+        }
+        out += lines[i];
+    }
+    return out;
 }
 
 }  // namespace avsprism::avs

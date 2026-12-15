@@ -23,7 +23,15 @@ struct LocalVariable {
     std::string name;
     avs::ParamType inferred_type = avs::ParamType::Any;
     int line = 1;
+    int column = 1;
     bool is_global = false;
+};
+
+struct ImportDirective {
+    std::string raw_path;
+    int line = 1;
+    std::size_t path_start = 0;  // byte offset of first char inside quotes
+    std::size_t path_end = 0;    // byte offset of closing quote
 };
 
 struct ScriptCallContext {
@@ -48,6 +56,7 @@ struct ScriptAnalysis {
     std::vector<LocalVariable> variables;
     std::vector<std::string> load_plugin_paths;
     std::vector<std::string> import_paths;
+    std::vector<ImportDirective> import_directives;
 };
 
 class ScriptAnalyzer final {
