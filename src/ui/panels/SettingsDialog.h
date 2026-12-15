@@ -29,8 +29,11 @@ enum class SettingsPage : int {
     Autocomplete,
     Sliders,
     Paths,
+    Keybindings,
     Updates,
 };
+
+class KeybindingsPage;
 
 class SettingsDialog final : public QDialog {
     Q_OBJECT
@@ -49,6 +52,7 @@ public:
     [[nodiscard]] QLabel* extensionTemplatesSummaryLabel() noexcept {
         return ed_ext_templates_summary_;
     }
+    [[nodiscard]] KeybindingsPage* keybindingsPage() noexcept { return keybindings_page_; }
 
 signals:
     void settingsApplied(const avsprism::engine::AppSettings& settings);
@@ -130,6 +134,9 @@ private:
     QLineEdit* path_quick_save_ = nullptr;
     QCheckBox* path_restore_session_ = nullptr;
     QSpinBox* path_autosave_sec_ = nullptr;
+
+    // Keybindings
+    KeybindingsPage* keybindings_page_ = nullptr;
 
     // Updates & About
     QCheckBox* upd_auto_check_ = nullptr;

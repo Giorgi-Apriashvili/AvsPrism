@@ -313,7 +313,7 @@ void MainWindow::buildMenus() {
         if (!isEmptyState()) editor_->editor()->resetZoom();
     });
     connect(act_keys, &QAction::triggered, this,
-            [this]() { openSettingsDialog(SettingsPage::Editor); });
+            [this]() { openSettingsDialog(SettingsPage::Keybindings); });
     connect(act_settings, &QAction::triggered, this,
             [this]() { openSettingsDialog(SettingsPage::Video); });
 
