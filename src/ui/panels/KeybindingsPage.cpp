@@ -25,6 +25,10 @@ constexpr int kActionIdRole = Qt::UserRole + 3;
 constexpr int kCategoryAll = -1;
 constexpr int kCategoryModified = -2;
 
+QColor selectionRowColor(AppTheme theme) noexcept {
+    return (theme == AppTheme::Dark) ? QColor(0x1F, 0x33, 0x4A) : QColor(0xE0, 0xF2, 0xFE);
+}
+
 class KeycapDelegate final : public QStyledItemDelegate {
 public:
     explicit KeycapDelegate(AppTheme theme, QObject* parent = nullptr)
@@ -43,14 +47,14 @@ public:
         p->save();
         p->setRenderHint(QPainter::Antialiasing, true);
         if (sel) {
-            p->fillRect(opt.rect, c.control_hover);
+            p->fillRect(opt.rect, selectionRowColor(theme_));
         }
 
         if (unbound || text.isEmpty()) {
             QFont f = opt.font;
             f.setItalic(true);
             p->setFont(f);
-            p->setPen(c.text_muted);
+            p->setPen(sel ? c.text_secondary : c.text_muted);
             p->drawText(opt.rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignRight,
                         QStringLiteral("Unbound"));
             p->restore();
@@ -67,13 +71,13 @@ public:
         const QRect pill(opt.rect.right() - pill_w - 8,
                          opt.rect.top() + (opt.rect.height() - pill_h) / 2, pill_w, pill_h);
 
-        QColor bg = c.control_bg;
-        QColor border = c.border;
+        QColor bg = sel ? c.panel_bg : c.control_bg;
+        QColor border = sel ? QColor(c.accent.red(), c.accent.green(), c.accent.blue(), 110)
+                            : c.border;
         QColor fg = c.text_primary;
         if (customized) {
-            bg = QColor(c.accent.red(), c.accent.green(), c.accent.blue(),
-                        theme_ == AppTheme::Dark ? 36 : 26);
-            border = QColor(c.accent.red(), c.accent.green(), c.accent.blue(), 145);
+            bg = (theme_ == AppTheme::Dark) ? QColor(0x16, 0x39, 0x56) : QColor(0xD6, 0xEE, 0xFE);
+            border = QColor(c.accent.red(), c.accent.green(), c.accent.blue(), 170);
             fg = c.accent;
         }
         p->setPen(QPen(border, 1.0));
@@ -234,7 +238,6 @@ KeybindingsPage::KeybindingsPage(AppTheme theme, QWidget* parent)
             &KeybindingsPage::clearPendingConflict);
 
     applyTheme(theme_);
-    rebuildTable();
 }
 
 void KeybindingsPage::setKeybindings(const engine::KeybindingMap& keybindings) {
@@ -251,11 +254,20 @@ void KeybindingsPage::applyTheme(AppTheme theme) {
         del->setTheme(theme_);
     }
     styleRecorderCard();
+    rebuildTable();
     table_->viewport()->update();
 }
 
 void KeybindingsPage::styleRecorderCard() {
     const auto c = ThemeManager::colors(theme_);
+    const QColor sel_bg = selectionRowColor(theme_);
+    table_->setStyleSheet(
+        QStringLiteral("QTableWidget { background: %1; border: 1px solid %2; border-radius: 6px; "
+                       "outline: none; selection-background-color: %3; selection-color: %4; }"
+                       "QTableWidget::item { padding: 0 8px; border: none; }"
+                       "QTableWidget::item:selected { background: %3; color: %4; }"
+                       "QTableWidget::item:focus { outline: none; }")
+            .arg(c.panel_bg.name(), c.border.name(), sel_bg.name(), c.text_primary.name()));
     recorder_card_->setStyleSheet(
         QStringLiteral("QFrame#KeybindingRecorderCard { background: %1; border: 1px solid %2; "
                        "border-radius: 6px; }")
@@ -332,7 +344,7 @@ void KeybindingsPage::rebuildTable() {
 
         auto* scope_item = new QTableWidgetItem(scope);
         scope_item->setTextAlignment(Qt::AlignCenter);
-        scope_item->setForeground(c.text_muted);
+        scope_item->setForeground(c.text_secondary);
         table_->setItem(row, 1, scope_item);
 
         auto* sc_item = new QTableWidgetItem(sc);

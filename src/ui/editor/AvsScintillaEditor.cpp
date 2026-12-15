@@ -61,6 +61,18 @@ AvsScintillaEditor::~AvsScintillaEditor() {
 #endif
 }
 
+bool AvsScintillaEditor::processShortcutKey(unsigned int vk, bool ctrl, bool shift, bool alt) {
+#ifdef _WIN32
+    return handleGlobalShortcut(vk, ctrl, shift, alt);
+#else
+    (void)vk;
+    (void)ctrl;
+    (void)shift;
+    (void)alt;
+    return false;
+#endif
+}
+
 #ifdef _WIN32
 std::intptr_t AvsScintillaEditor::send(unsigned int msg, std::uintptr_t wp,
                                        std::intptr_t lp) const noexcept {

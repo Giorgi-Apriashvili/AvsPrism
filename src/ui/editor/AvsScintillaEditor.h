@@ -97,6 +97,7 @@ public:
     void setKeybindings(const engine::KeybindingMap* keybindings) noexcept {
         keybindings_ = keybindings;
     }
+    bool processShortcutKey(unsigned int vk, bool ctrl, bool shift, bool alt);
     void applyTheme(AppTheme theme);
     void applyEditorSettings(const engine::EditorSettings& settings);
 
