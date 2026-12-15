@@ -179,6 +179,13 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
             }
         }
 
+        if (!s.keybindings.overrides().empty()) {
+            out << "\n[keybindings]\n";
+            for (const auto& [action_key, chord_text] : s.keybindings.overrides()) {
+                out << action_key << '=' << (chord_text.empty() ? "none" : chord_text) << '\n';
+            }
+        }
+
         out.flush();
         if (!out) {
             return std::unexpected("Failed while flushing settings file");
@@ -312,6 +319,8 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
                 const std::string ext = key.substr(4);
                 (void)s.extension_templates.setTemplate(ext, unescapeTemplateFromIni(raw_val));
             }
+        } else if (section == "keybindings") {
+            (void)s.keybindings.setOverrideFromIni(key, val);
         }
     }
     return s;

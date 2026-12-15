@@ -164,5 +164,19 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
             "FFVideoSource([***])");
     REQUIRE(tmpl_loaded->extension_templates.findForExtension("flv") == nullptr);
 
+    // Custom keybindings & explicit unbinds round-trip cleanly through [keybindings]
+    AppSettings kb_out;
+    kb_out.keybindings.setBinding(ActionId::FileReload, {kModNone, vk::F9});
+    kb_out.keybindings.setBinding(ActionId::ViewToggleTheme, {kModCtrl | kModAlt, 'D'});
+    kb_out.keybindings.clearBinding(ActionId::VideoToggleBookmark);
+    REQUIRE(AppSettings::save(path, kb_out).has_value());
+
+    const auto kb_loaded = AppSettings::load(path);
+    REQUIRE(kb_loaded.has_value());
+    REQUIRE(kb_loaded->keybindings.customizedCount() == 3);
+    REQUIRE(kb_loaded->keybindings.displayString(ActionId::FileReload) == "F9");
+    REQUIRE(kb_loaded->keybindings.displayString(ActionId::ViewToggleTheme) == "Ctrl+Alt+D");
+    REQUIRE(kb_loaded->keybindings.effectiveChords(ActionId::VideoToggleBookmark).empty());
+
     std::filesystem::remove_all(dir);
 }

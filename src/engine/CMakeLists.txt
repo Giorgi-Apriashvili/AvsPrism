@@ -27,6 +27,7 @@ add_library(avsprism_engine STATIC
     InProcessSession.h
     InProcessSession.cpp
     Keybindings.h
+    Keybindings.cpp
     KeybindingsDefaults.cpp
     OutOfProcessSession.h
     OutOfProcessSession.cpp

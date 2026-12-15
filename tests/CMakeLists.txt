@@ -18,6 +18,7 @@ add_executable(avsprism_tests
     engine/extension_templates_test.cpp
     engine/frame_cache_test.cpp
     engine/function_docs_test.cpp
+    engine/keybindings_test.cpp
     engine/lexer_test.cpp
     engine/out_of_process_session_test.cpp
     engine/playback_test.cpp

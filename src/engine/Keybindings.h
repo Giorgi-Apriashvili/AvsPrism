@@ -2,10 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace avsprism::engine {
 
@@ -182,5 +184,36 @@ struct ActionMetadata {
 [[nodiscard]] std::string_view scopeDisplayName(ShortcutScope scope) noexcept;
 [[nodiscard]] std::string_view categoryDisplayName(ActionCategory category) noexcept;
 [[nodiscard]] bool scopesConflict(ShortcutScope a, ShortcutScope b) noexcept;
+
+class KeybindingMap final {
+public:
+    [[nodiscard]] KeyChord primaryChord(ActionId id) const noexcept;
+    [[nodiscard]] std::vector<KeyChord> effectiveChords(ActionId id) const;
+    [[nodiscard]] std::string displayString(ActionId id) const;
+
+    [[nodiscard]] bool isCustomized(ActionId id) const;
+    [[nodiscard]] std::size_t customizedCount() const noexcept { return overrides_.size(); }
+
+    void setBinding(ActionId id, KeyChord chord);
+    void clearBinding(ActionId id);
+    void resetAction(ActionId id);
+    void resetAll() noexcept { overrides_.clear(); }
+
+    [[nodiscard]] std::vector<ActionId> findConflicts(ActionId target, KeyChord candidate) const;
+    [[nodiscard]] std::optional<ActionId> matchChord(KeyChord chord,
+                                                     ShortcutScope active_scope) const noexcept;
+    [[nodiscard]] std::optional<ActionId> matchExactScope(KeyChord chord,
+                                                          ShortcutScope scope) const noexcept;
+
+    [[nodiscard]] const std::map<std::string, std::string>& overrides() const noexcept {
+        return overrides_;
+    }
+    bool setOverrideFromIni(std::string_view key_id, std::string_view raw_chord);
+
+    bool operator==(const KeybindingMap&) const noexcept = default;
+
+private:
+    std::map<std::string, std::string> overrides_;
+};
 
 }  // namespace avsprism::engine
