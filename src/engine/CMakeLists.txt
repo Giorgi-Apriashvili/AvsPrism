@@ -15,6 +15,7 @@ add_library(avsprism_engine STATIC
     CropScriptEdit.cpp
     ExtensionTemplates.h
     ExtensionTemplates.cpp
+    ExtensionTemplateExpand.cpp
     FrameCache.h
     FrameCache.cpp
     FrameScheduler.h

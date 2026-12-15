@@ -15,6 +15,7 @@ add_executable(avsprism_tests
     engine/autocomplete_test.cpp
     engine/bookmark_test.cpp
     engine/crop_analyzer_test.cpp
+    engine/extension_templates_test.cpp
     engine/frame_cache_test.cpp
     engine/function_docs_test.cpp
     engine/lexer_test.cpp
