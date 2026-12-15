@@ -48,6 +48,8 @@ add_library(avsprism_ui STATIC
     panels/ExtensionTemplatesDialog.cpp
     panels/InspectorPanel.h
     panels/InspectorPanel.cpp
+    panels/KeyCaptureButton.h
+    panels/KeyCaptureButton.cpp
     panels/MacroPanel.h
     panels/MacroPanel.cpp
     panels/PluginManagerDialog.h
