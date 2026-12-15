@@ -7,6 +7,7 @@
 #include <QPoint>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <cstddef>
@@ -50,7 +51,12 @@ enum class EditorAppShortcut : std::uint8_t {
     CropEditor,
     ResizeCalculator,
     AudioTrimHelper,
+    InsertSource,
 };
+
+#ifdef _WIN32
+class ScintillaDropTarget;
+#endif
 
 class AvsScintillaEditor final : public QWidget {
     Q_OBJECT
@@ -70,6 +76,7 @@ public:
     [[nodiscard]] QString text() const;
     [[nodiscard]] std::string utf8Text() const;
     [[nodiscard]] std::size_t cursorByteOffset() const noexcept;
+    [[nodiscard]] std::size_t byteOffsetAtPoint(const QPoint& local_pos) const noexcept;
     [[nodiscard]] int currentLine1Based() const noexcept;
     [[nodiscard]] int currentColumn1Based() const noexcept;
 
@@ -115,11 +122,14 @@ signals:
     void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
     void focusGained();
     void focusLost(void* new_focus_hwnd);
+    void filesDropped(const QStringList& paths, std::size_t byte_offset);
 
 protected:
     void showEvent(QShowEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private:
@@ -135,6 +145,7 @@ private:
                        std::intptr_t lp = 0) const noexcept;
 
     HWND sci_hwnd_ = nullptr;
+    ScintillaDropTarget* drop_target_ = nullptr;
     bool swallow_next_char_ = false;
 #endif
 

@@ -7,6 +7,7 @@
 #include "ui/editor/AvsScintillaEditor.h"
 
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <cstddef>
@@ -62,6 +63,7 @@ signals:
     void appShortcutRequested(avsprism::ui::EditorAppShortcut shortcut);
     void escapeToPreviewRequested();
     void focusGained();
+    void filesDropped(const QStringList& paths, std::size_t byte_offset);
 
 private:
     void refreshCompletion(bool explicit_trigger);

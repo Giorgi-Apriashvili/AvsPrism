@@ -1,14 +1,18 @@
 #include "ui/MainWindow.h"
 #include "avs/AvsPixelFormat.h"
+#include "engine/ExtensionTemplates.h"
+#include "ui/panels/ExtensionTemplatesDialog.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QFileDialog>
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QScreen>
 
 #include <algorithm>
 #include <cmath>
+#include <system_error>
 #include <vector>
 
 namespace avsprism::ui {
@@ -341,6 +345,191 @@ void MainWindow::applyTrimFromAudioHelper(const QString& trim_command,
     stopAudioTrimLoop();
     reloadActiveTab();
     flashStatusMessage(QStringLiteral("Applied %1").arg(trim_command));
+}
+
+namespace {
+
+std::string pathToUtf8Str(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+bool isAvsScriptExtension(const std::filesystem::path& p) {
+    const std::string ext = engine::ExtensionTemplateSet::normalizeExtension(
+        pathToUtf8Str(p.extension()));
+    return ext == "avs" || ext == "avsi";
+}
+
+}  // namespace
+
+void MainWindow::openExtensionTemplatesDialog() {
+    ExtensionTemplatesDialog dlg(settings_.extension_templates, theme_, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        settings_.extension_templates = dlg.templates();
+        if (options_.enable_session_persistence) {
+            (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
+        }
+        flashStatusMessage(QStringLiteral("Updated extension-based templates"));
+    }
+}
+
+void MainWindow::insertSourceFileDialog() {
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, QStringLiteral("Insert Source File(s)"), QString(),
+        QStringLiteral(
+            "Media & Index Files (*.mkv *.mp4 *.avi *.m2ts *.ts *.mov *.mpg *.mpeg *.vob *.webm "
+            "*.wmv *.flv *.d2v *.dga *.dgi *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.wav *.flac "
+            "*.mp3 *.avs *.avsi *.dll);;All Files (*)"));
+    if (files.isEmpty()) {
+        return;
+    }
+    if (isEmptyState()) {
+        handleDroppedFiles(files, FileDropTarget::Workspace);
+    } else {
+        handleDroppedFiles(files, FileDropTarget::Editor, editor_->editor()->cursorByteOffset());
+    }
+}
+
+void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget target,
+                                    std::size_t editor_offset) {
+    std::vector<std::filesystem::path> files;
+    files.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& qpath : paths) {
+        if (qpath.isEmpty()) {
+            continue;
+        }
+        const QByteArray u8 = qpath.toUtf8();
+        std::filesystem::path p(std::u8string(reinterpret_cast<const char8_t*>(u8.constData()),
+                                              static_cast<std::size_t>(u8.size())));
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(p, ec) && !ec) {
+            files.push_back(std::move(p));
+        }
+    }
+    if (files.empty()) {
+        return;
+    }
+
+    auto openPathAsNewTab = [this](const std::filesystem::path& p) {
+        if (isAvsScriptExtension(p)) {
+            openScriptFile(p);
+            return;
+        }
+        const auto exp = engine::expandTemplateForFile(
+            settings_.extension_templates,
+            engine::TemplateExpandOptions{
+                .file_path = p,
+                .script_dir = {},
+                .search_filesystem = true,
+            });
+        std::string script = exp.expanded_text;
+        if (!script.empty() && script.back() != '\n') {
+            script.push_back('\n');
+        }
+        const QString title = QString::fromUtf8(pathToUtf8Str(p.filename())) + QStringLiteral(".avs");
+        newTab(title, QString::fromUtf8(script));
+        if (auto* t = tabs_->activeTab()) {
+            t->dirty = true;
+            refreshTabTitle(tabs_->activeIndex());
+        }
+    };
+
+    if (target == FileDropTarget::Workspace || isEmptyState()) {
+        for (const auto& p : files) {
+            openPathAsNewTab(p);
+        }
+        if (files.size() == 1) {
+            flashStatusMessage(QStringLiteral("Opened %1")
+                                   .arg(QString::fromUtf8(pathToUtf8Str(files.front().filename()))));
+        } else {
+            flashStatusMessage(QStringLiteral("Opened %1 files").arg(files.size()));
+        }
+        return;
+    }
+
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr) {
+        return;
+    }
+
+    const std::string cur_script = editor_->utf8Text();
+    const bool was_empty = editor_->text().trimmed().isEmpty();
+    const bool all_avs = std::all_of(files.begin(), files.end(), isAvsScriptExtension);
+    if (was_empty && tab->file_path.empty() && all_avs) {
+        const int empty_idx = tabs_->activeIndex();
+        for (const auto& p : files) {
+            openScriptFile(p);
+        }
+        if (empty_idx >= 0 && empty_idx < tabs_->count()) {
+            onTabCloseRequested(empty_idx);
+        }
+        return;
+    }
+
+    const std::filesystem::path script_dir =
+        tab->file_path.empty() ? std::filesystem::path{} : tab->file_path.parent_path();
+    std::string joined;
+    std::string last_matched_ext;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto exp = engine::expandTemplateForFile(
+            settings_.extension_templates,
+            engine::TemplateExpandOptions{
+                .file_path = files[i],
+                .script_dir = script_dir,
+                .search_filesystem = true,
+            });
+        last_matched_ext = exp.matched_extension;
+        if (i > 0 && !joined.empty() && joined.back() != '\n') {
+            joined.push_back('\n');
+        }
+        joined.append(exp.expanded_text);
+    }
+
+    const std::size_t off = (editor_offset == std::string::npos)
+                                ? editor_->editor()->cursorByteOffset()
+                                : std::min(editor_offset, cur_script.size());
+    const auto ins = engine::insertTemplateIntoScript(cur_script, off, joined);
+
+    if (editor_->editor()->nativeScintillaHwnd() == nullptr) {
+        const QString updated = QString::fromUtf8(ins.updated_script);
+        editor_->setText(updated);
+        tab->script_text = updated;
+        tab->script_modified_since_compile = true;
+        if (!tab->dirty) {
+            tab->dirty = true;
+            refreshTabTitle(tabs_->activeIndex());
+        }
+        slider_panel_->syncFromScript(updated);
+    } else if (was_empty) {
+        editor_->editor()->replaceByteRange(0, cur_script.size(), ins.updated_script,
+                                            ins.new_caret_offset);
+    } else {
+        const std::size_t delta_len = ins.updated_script.size() - cur_script.size();
+        const std::string delta = ins.updated_script.substr(off, delta_len);
+        editor_->editor()->replaceByteRange(off, off, delta, delta.size());
+    }
+
+    if (was_empty && tab->file_path.empty() && files.size() == 1 &&
+        tab->title.startsWith(QStringLiteral("Untitled"))) {
+        tab->title =
+            QString::fromUtf8(pathToUtf8Str(files.front().filename())) + QStringLiteral(".avs");
+        refreshTabTitle(tabs_->activeIndex());
+    }
+
+    editor_->focusEditor();
+    if (was_empty) {
+        reloadActiveTab();
+    }
+
+    if (files.size() == 1) {
+        const QString fname = QString::fromUtf8(pathToUtf8Str(files.front().filename()));
+        const QString ext_tag = (last_matched_ext == "*")
+                                    ? QStringLiteral("default")
+                                    : QStringLiteral(".%1").arg(QString::fromStdString(last_matched_ext));
+        flashStatusMessage(QStringLiteral("Inserted %1 (%2 template)").arg(fname, ext_tag));
+    } else {
+        flashStatusMessage(QStringLiteral("Inserted templates for %1 files").arg(files.size()));
+    }
 }
 
 }  // namespace avsprism::ui

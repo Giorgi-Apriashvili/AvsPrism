@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QList>
@@ -263,6 +264,8 @@ void MainWindow::buildMenus() {
         {QKeySequence(Qt::CTRL | Qt::Key_Q), QKeySequence(Qt::CTRL | Qt::Key_Slash)});
     auto* act_complete = edit_menu->addAction(QStringLiteral("Trigger &Autocomplete"),
                                               QKeySequence(Qt::CTRL | Qt::Key_Space));
+    auto* act_insert_src = edit_menu->addAction(QStringLiteral("Insert &Source..."),
+                                                QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     edit_menu->addSeparator();
     auto* act_zin = edit_menu->addAction(QStringLiteral("Editor Zoom In"),
                                          QKeySequence(Qt::CTRL | Qt::Key_Equal));
@@ -283,6 +286,7 @@ void MainWindow::buildMenus() {
     connect(act_complete, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->triggerCompletion();
     });
+    connect(act_insert_src, &QAction::triggered, this, &MainWindow::insertSourceFileDialog);
     connect(act_zin, &QAction::triggered, this, [this]() {
         if (!isEmptyState()) editor_->editor()->adjustZoom(1);
     });
@@ -420,6 +424,8 @@ void MainWindow::buildMenus() {
                                              QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R));
     act_audio_trim_ = tools_menu->addAction(QStringLiteral("&Audio Trim Helper..."),
                                             QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
+    auto* act_ext_templates =
+        tools_menu->addAction(QStringLiteral("&Extension-Based Templates..."));
     tools_menu->addSeparator();
     auto* act_plugins = tools_menu->addAction(QStringLiteral("&Plugin && Function Catalog..."));
     auto* act_rescan = tools_menu->addAction(QStringLiteral("&Rescan AviSynth+ Plugins"));
@@ -435,6 +441,8 @@ void MainWindow::buildMenus() {
     connect(act_palette, &QAction::triggered, this, &MainWindow::openCommandPalette);
     connect(act_resize_calc_, &QAction::triggered, this, &MainWindow::openResizeCalculator);
     connect(act_audio_trim_, &QAction::triggered, this, &MainWindow::openAudioTrimHelper);
+    connect(act_ext_templates, &QAction::triggered, this,
+            &MainWindow::openExtensionTemplatesDialog);
     connect(act_plugins, &QAction::triggered, this, &MainWindow::openPluginManagerDialog);
     connect(act_rescan, &QAction::triggered, this, &MainWindow::rescanPluginCatalogAsync);
     connect(act_graph, &QAction::triggered, this, [this]() {
@@ -668,6 +676,9 @@ void MainWindow::connectSignals() {
     });
     connect(empty_state_, &EmptyStateWidget::openScriptRequested, this,
             &MainWindow::openFileDialog);
+    connect(empty_state_, &EmptyStateWidget::filesDropped, this, [this](const QStringList& paths) {
+        handleDroppedFiles(paths, FileDropTarget::Workspace);
+    });
     connect(btn_reload_, &QToolButton::clicked, this, &MainWindow::reloadActiveTab);
     connect(btn_auto_reload_, &QToolButton::toggled, this, [this](bool on) { auto_reload_ = on; });
     connect(btn_split_, &QToolButton::clicked, this, &MainWindow::toggleSplitOrientation);
@@ -701,6 +712,10 @@ void MainWindow::connectSignals() {
     connect(editor_, &EditorPane::appShortcutRequested, this, &MainWindow::handleEditorShortcut);
     connect(editor_, &EditorPane::escapeToPreviewRequested, preview_, &PreviewPane::focusPreview);
     connect(editor_, &EditorPane::focusGained, this, [this]() { updateFocusBadge(false); });
+    connect(editor_, &EditorPane::filesDropped, this,
+            [this](const QStringList& paths, std::size_t off) {
+                handleDroppedFiles(paths, FileDropTarget::Editor, off);
+            });
     connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
         status_cursor_->setText(QStringLiteral("Ln %1, Col %2").arg(line).arg(col));
     });
@@ -721,6 +736,9 @@ void MainWindow::connectSignals() {
         }
     });
     connect(preview_, &PreviewPane::contextMenuRequested, this, &MainWindow::showVideoContextMenu);
+    connect(preview_, &PreviewPane::filesDropped, this, [this](const QStringList& paths) {
+        handleDroppedFiles(paths, FileDropTarget::Workspace);
+    });
     connect(preview_, &PreviewPane::errorBannerClicked, this, [this]() {
         auto* tab = tabs_->activeTab();
         if (tab == nullptr) {
@@ -1328,12 +1346,9 @@ void MainWindow::exitEmptyState() {
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
     if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
         for (const QUrl& url : event->mimeData()->urls()) {
-            if (url.isLocalFile()) {
-                const QString lp = url.toLocalFile().toLower();
-                if (lp.endsWith(QStringLiteral(".avs")) || lp.endsWith(QStringLiteral(".avsi"))) {
-                    event->acceptProposedAction();
-                    return;
-                }
+            if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+                event->acceptProposedAction();
+                return;
             }
         }
     }
@@ -1342,22 +1357,18 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
 
 void MainWindow::dropEvent(QDropEvent* event) {
     if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
-        bool opened = false;
+        QStringList paths;
         for (const QUrl& url : event->mimeData()->urls()) {
-            if (!url.isLocalFile()) {
-                continue;
-            }
-            const QString local = url.toLocalFile();
-            const QString lower = local.toLower();
-            if (lower.endsWith(QStringLiteral(".avs")) || lower.endsWith(QStringLiteral(".avsi"))) {
-                const QByteArray u8 = local.toUtf8();
-                openScriptFile(std::filesystem::path(
-                    std::u8string(reinterpret_cast<const char8_t*>(u8.constData()), u8.size())));
-                opened = true;
+            if (url.isLocalFile()) {
+                const QString local = url.toLocalFile();
+                if (QFileInfo(local).isFile()) {
+                    paths.push_back(local);
+                }
             }
         }
-        if (opened) {
+        if (!paths.isEmpty()) {
             event->acceptProposedAction();
+            handleDroppedFiles(paths, FileDropTarget::Workspace);
             return;
         }
     }

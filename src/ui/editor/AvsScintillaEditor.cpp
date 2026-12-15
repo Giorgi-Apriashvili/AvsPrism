@@ -1,10 +1,17 @@
 #include "ui/editor/AvsScintillaEditor.h"
 #include "ui/editor/EditorTheme.h"
+#include "ui/editor/ScintillaDropTarget.h"
 
 #include <QCursor>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileInfo>
 #include <QFocusEvent>
+#include <QMetaObject>
+#include <QMimeData>
 #include <QResizeEvent>
 #include <QToolTip>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +20,7 @@
 #ifdef _WIN32
 #include <Scintilla.h>
 #include <commctrl.h>
+#include <ole2.h>
 #endif
 
 namespace avsprism::ui {
@@ -30,6 +38,7 @@ void ensureScintillaRegistered() {
 
 AvsScintillaEditor::AvsScintillaEditor(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_NativeWindow, true);
+    setAcceptDrops(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumHeight(110);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -37,6 +46,14 @@ AvsScintillaEditor::AvsScintillaEditor(QWidget* parent) : QWidget(parent) {
 
 AvsScintillaEditor::~AvsScintillaEditor() {
 #ifdef _WIN32
+    if (drop_target_ != nullptr) {
+        drop_target_->detach();
+        if (sci_hwnd_ != nullptr) {
+            RevokeDragDrop(sci_hwnd_);
+        }
+        drop_target_->Release();
+        drop_target_ = nullptr;
+    }
     if (sci_hwnd_ != nullptr) {
         RemoveWindowSubclass(sci_hwnd_, &AvsScintillaEditor::subclassProc, 1);
         DestroyWindow(sci_hwnd_);
@@ -101,6 +118,10 @@ bool AvsScintillaEditor::handleGlobalShortcut(unsigned int vk, bool ctrl, bool s
         }
         if (shift && vk == 'C') {
             emit appShortcutRequested(EditorAppShortcut::CopyFrame);
+            return true;
+        }
+        if (shift && vk == 'I') {
+            emit appShortcutRequested(EditorAppShortcut::InsertSource);
             return true;
         }
         if (vk == 'P') {
@@ -258,6 +279,18 @@ void AvsScintillaEditor::ensureCreated() {
 
     SetWindowSubclass(sci_hwnd_, &AvsScintillaEditor::subclassProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
+    RevokeDragDrop(sci_hwnd_);
+    drop_target_ = new ScintillaDropTarget(
+        sci_hwnd_, [this](const QStringList& paths, std::size_t offset) {
+            QMetaObject::invokeMethod(
+                this, [this, paths, offset]() { emit filesDropped(paths, offset); },
+                Qt::QueuedConnection);
+        });
+    if (FAILED(RegisterDragDrop(sci_hwnd_, drop_target_))) {
+        drop_target_->detach();
+        drop_target_->Release();
+        drop_target_ = nullptr;
+    }
     configureScintillaControl(sci_hwnd_, dpr);
     applyTheme(theme_);
 
@@ -397,6 +430,23 @@ std::size_t AvsScintillaEditor::cursorByteOffset() const noexcept {
 #ifdef _WIN32
     return static_cast<std::size_t>(std::max<std::intptr_t>(0, send(SCI_GETCURRENTPOS)));
 #else
+    return 0;
+#endif
+}
+
+std::size_t AvsScintillaEditor::byteOffsetAtPoint(const QPoint& local_pos) const noexcept {
+#ifdef _WIN32
+    if (sci_hwnd_ == nullptr) {
+        return 0;
+    }
+    const double dpr = devicePixelRatioF();
+    const int px = static_cast<int>(std::lround(local_pos.x() * dpr));
+    const int py = static_cast<int>(std::lround(local_pos.y() * dpr));
+    const auto pos = send(SCI_POSITIONFROMPOINT, static_cast<std::uintptr_t>(px),
+                          static_cast<std::intptr_t>(py));
+    return static_cast<std::size_t>(std::max<std::intptr_t>(0, pos));
+#else
+    (void)local_pos;
     return 0;
 #endif
 }
@@ -703,6 +753,38 @@ void AvsScintillaEditor::focusInEvent(QFocusEvent* event) {
         SetFocus(sci_hwnd_);
     }
 #endif
+}
+
+void AvsScintillaEditor::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+                event->acceptProposedAction();
+                return;
+            }
+        }
+    }
+    QWidget::dragEnterEvent(event);
+}
+
+void AvsScintillaEditor::dropEvent(QDropEvent* event) {
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        QStringList paths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                const QString local = url.toLocalFile();
+                if (QFileInfo(local).isFile()) {
+                    paths.push_back(local);
+                }
+            }
+        }
+        if (!paths.isEmpty()) {
+            event->acceptProposedAction();
+            emit filesDropped(paths, byteOffsetAtPoint(event->position().toPoint()));
+            return;
+        }
+    }
+    QWidget::dropEvent(event);
 }
 
 bool AvsScintillaEditor::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {

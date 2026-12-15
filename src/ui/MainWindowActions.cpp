@@ -153,6 +153,7 @@ void MainWindow::handleEditorShortcut(EditorAppShortcut sc) {
         case EditorAppShortcut::CropEditor: openCropEditor(); break;
         case EditorAppShortcut::ResizeCalculator: openResizeCalculator(); break;
         case EditorAppShortcut::AudioTrimHelper: openAudioTrimHelper(); break;
+        case EditorAppShortcut::InsertSource: insertSourceFileDialog(); break;
     }
 }
 

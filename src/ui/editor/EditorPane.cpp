@@ -67,6 +67,7 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
     connect(editor_, &AvsScintillaEditor::appShortcutRequested, this,
             &EditorPane::appShortcutRequested);
     connect(editor_, &AvsScintillaEditor::focusGained, this, &EditorPane::focusGained);
+    connect(editor_, &AvsScintillaEditor::filesDropped, this, &EditorPane::filesDropped);
     connect(editor_, &AvsScintillaEditor::completionRequested, this,
             [this]() { refreshCompletion(true); });
     connect(editor_, &AvsScintillaEditor::focusLost, this, [this](void* new_hwnd) {

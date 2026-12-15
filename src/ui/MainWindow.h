@@ -52,6 +52,11 @@ struct MainWindowOptions {
     bool theme_override = false;
 };
 
+enum class FileDropTarget : std::uint8_t {
+    Workspace = 0,
+    Editor,
+};
+
 class MainWindow final : public QMainWindow {
     Q_OBJECT
 
@@ -60,6 +65,11 @@ public:
     ~MainWindow() override;
 
     void openScriptFile(const std::filesystem::path& path);
+    void handleDroppedFiles(const QStringList& paths,
+                            FileDropTarget target = FileDropTarget::Workspace,
+                            std::size_t editor_offset = std::string::npos);
+    void openExtensionTemplatesDialog();
+    void insertSourceFileDialog();
     void applyTheme(AppTheme theme);
     void applySettings(const engine::AppSettings& settings, bool persist = true);
     void openSettingsDialog(SettingsPage page = SettingsPage::Video,
