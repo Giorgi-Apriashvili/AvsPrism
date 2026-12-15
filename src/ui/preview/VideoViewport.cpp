@@ -1,12 +1,17 @@
 #include "ui/preview/VideoViewport.h"
 
 #include <QContextMenuEvent>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileInfo>
 #include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -80,6 +85,7 @@ public:
         setAttribute(Qt::WA_PaintOnScreen, true);
         setAttribute(Qt::WA_NoSystemBackground, true);
         setAttribute(Qt::WA_OpaquePaintEvent, true);
+        setAcceptDrops(true);
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
         setMinimumHeight(140);
@@ -271,6 +277,38 @@ protected:
     }
 
     void paintEvent(QPaintEvent*) override { presentNow(); }
+
+    void dragEnterEvent(QDragEnterEvent* event) override {
+        if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+            for (const QUrl& url : event->mimeData()->urls()) {
+                if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+                    event->acceptProposedAction();
+                    return;
+                }
+            }
+        }
+        QWidget::dragEnterEvent(event);
+    }
+
+    void dropEvent(QDropEvent* event) override {
+        if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+            QStringList paths;
+            for (const QUrl& url : event->mimeData()->urls()) {
+                if (url.isLocalFile()) {
+                    const QString local = url.toLocalFile();
+                    if (QFileInfo(local).isFile()) {
+                        paths.push_back(local);
+                    }
+                }
+            }
+            if (!paths.isEmpty()) {
+                event->acceptProposedAction();
+                emit owner_->filesDropped(paths);
+                return;
+            }
+        }
+        QWidget::dropEvent(event);
+    }
 
     void focusInEvent(QFocusEvent* event) override {
         QWidget::focusInEvent(event);

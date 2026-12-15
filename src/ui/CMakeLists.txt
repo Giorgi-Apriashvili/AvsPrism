@@ -26,6 +26,8 @@ add_library(avsprism_ui STATIC
     editor/EditorTheme.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
+    editor/ScintillaDropTarget.h
+    editor/ScintillaDropTarget.cpp
     panels/AudioTrimDialog.h
     panels/AudioTrimDialog.cpp
     panels/AudioWaveformStrip.h
@@ -108,4 +110,6 @@ target_link_libraries(avsprism_ui
         Qt6::Svg
     PRIVATE
         $<$<PLATFORM_ID:Windows>:dwmapi>
+        $<$<PLATFORM_ID:Windows>:ole32>
+        $<$<PLATFORM_ID:Windows>:shell32>
 )

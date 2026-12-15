@@ -1,13 +1,17 @@
 #include "ui/EmptyStateWidget.h"
 
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QMimeData>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace avsprism::ui {
 
 EmptyStateWidget::EmptyStateWidget(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
+    setAcceptDrops(true);
     setObjectName(QStringLiteral("EmptyStateWorkspace"));
 
     auto* outer = new QVBoxLayout(this);
@@ -35,7 +39,7 @@ EmptyStateWidget::EmptyStateWidget(QWidget* parent) : QWidget(parent) {
 
     subtitle_label_ = new QLabel(
         QStringLiteral("Create a new AviSynth+ script, open an existing file,\n"
-                       "or drag and drop a .avs script onto this window."),
+                       "or drag and drop a video, image, or .avs script onto this window."),
         card_);
     subtitle_label_->setAlignment(Qt::AlignCenter);
     subtitle_label_->setWordWrap(true);
@@ -115,11 +119,10 @@ EmptyStateWidget::EmptyStateWidget(QWidget* parent) : QWidget(parent) {
 }
 
 void EmptyStateWidget::applyTheme(AppTheme theme) {
+    theme_ = theme;
     const auto c = ThemeManager::colors(theme);
     setStyleSheet(QStringLiteral("#EmptyStateWorkspace { background: %1; }").arg(c.window_bg.name()));
-    card_->setStyleSheet(
-        QStringLiteral("#EmptyStateCard { background: %1; border: 1px solid %2; border-radius: 12px; }")
-            .arg(c.panel_bg.name(), c.border.name()));
+    updateCardStyle();
     title_label_->setStyleSheet(
         QStringLiteral("color: %1; font-size: 16pt; font-weight: 600; background: transparent;")
             .arg(c.text_primary.name()));
@@ -143,6 +146,68 @@ void EmptyStateWidget::applyTheme(AppTheme theme) {
     for (auto* lbl : keycap_labels_) {
         lbl->setStyleSheet(key_css);
     }
+}
+
+void EmptyStateWidget::updateCardStyle() {
+    const auto c = ThemeManager::colors(theme_);
+    if (drag_hovered_) {
+        card_->setStyleSheet(
+            QStringLiteral("#EmptyStateCard { background: %1; border: 2px dashed %2; "
+                           "border-radius: 12px; }")
+                .arg(c.panel_bg.name(), c.accent.name()));
+    } else {
+        card_->setStyleSheet(
+            QStringLiteral("#EmptyStateCard { background: %1; border: 1px solid %2; "
+                           "border-radius: 12px; }")
+                .arg(c.panel_bg.name(), c.border.name()));
+    }
+}
+
+void EmptyStateWidget::setDragHover(bool hovering) {
+    if (drag_hovered_ == hovering) {
+        return;
+    }
+    drag_hovered_ = hovering;
+    updateCardStyle();
+}
+
+void EmptyStateWidget::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+                setDragHover(true);
+                event->acceptProposedAction();
+                return;
+            }
+        }
+    }
+    QWidget::dragEnterEvent(event);
+}
+
+void EmptyStateWidget::dragLeaveEvent(QDragLeaveEvent* event) {
+    setDragHover(false);
+    QWidget::dragLeaveEvent(event);
+}
+
+void EmptyStateWidget::dropEvent(QDropEvent* event) {
+    setDragHover(false);
+    if (event->mimeData() != nullptr && event->mimeData()->hasUrls()) {
+        QStringList paths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                const QString local = url.toLocalFile();
+                if (QFileInfo(local).isFile()) {
+                    paths.push_back(local);
+                }
+            }
+        }
+        if (!paths.isEmpty()) {
+            event->acceptProposedAction();
+            emit filesDropped(paths);
+            return;
+        }
+    }
+    QWidget::dropEvent(event);
 }
 
 }  // namespace avsprism::ui

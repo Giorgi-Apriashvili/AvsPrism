@@ -8,6 +8,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPointF>
+#include <QStringList>
 #include <QToolButton>
 #include <QWidget>
 
@@ -93,6 +94,7 @@ signals:
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
     void cropMarginsChanged(int left, int top, int right, int bottom);
+    void filesDropped(const QStringList& paths);
 
 private:
     class NativeD3DCanvas;

@@ -8,6 +8,7 @@
 #include "ui/preview/TransportBar.h"
 #include "ui/preview/VideoViewport.h"
 
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 
@@ -56,6 +57,7 @@ signals:
     void previewClicked();
     void errorBannerClicked();
     void contextMenuRequested(const QPoint& global_pos);
+    void filesDropped(const QStringList& paths);
 
 private:
     VideoViewport* viewport_ = nullptr;
