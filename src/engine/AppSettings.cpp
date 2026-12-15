@@ -171,6 +171,14 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
             << "max_ar_error_pct=" << s.resize_calc.max_ar_error_pct << '\n';
         out << "resize_template=" << s.resize_calc.resize_template << '\n';
 
+        out << "\n[extension_templates]\n";
+        out << "customized=" << (s.extension_templates.customized ? 1 : 0) << '\n';
+        if (s.extension_templates.customized) {
+            for (const auto& entry : s.extension_templates.entries) {
+                out << "ext." << entry.extension << '=' << escapeTemplateForIni(entry.tmpl) << '\n';
+            }
+        }
+
         out.flush();
         if (!out) {
             return std::unexpected("Failed while flushing settings file");
@@ -198,9 +206,13 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
     }
 
     AppSettings s;
+    bool loaded_custom_templates = false;
     std::string section;
     std::string line;
     while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         const std::string t = trim(line);
         if (t.empty() || t[0] == '#' || t[0] == ';') {
             continue;
@@ -209,12 +221,13 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             section = trim(std::string_view(t).substr(1, t.size() - 2));
             continue;
         }
-        const auto eq = t.find('=');
+        const auto eq = line.find('=');
         if (eq == std::string::npos) {
             continue;
         }
-        const std::string key = trim(std::string_view(t).substr(0, eq));
-        const std::string val = trim(std::string_view(t).substr(eq + 1));
+        const std::string key = trim(std::string_view(line).substr(0, eq));
+        const std::string raw_val = line.substr(eq + 1);
+        const std::string val = trim(raw_val);
 
         if (section == "video") {
             if (key == "update_while_dragging") s.video.update_while_dragging = parseBool(val, true);
@@ -283,6 +296,22 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "max_percent") s.resize_calc.max_percent = parseInt(val, 200, 1, 1000);
             else if (key == "max_ar_error_pct") s.resize_calc.max_ar_error_pct = parseDouble(val, 0.3, 0.0, 50.0);
             else if (key == "resize_template" && !val.empty()) s.resize_calc.resize_template = val;
+        } else if (section == "extension_templates") {
+            if (key == "customized") {
+                if (parseBool(val, false)) {
+                    loaded_custom_templates = true;
+                    s.extension_templates.entries.clear();
+                    s.extension_templates.customized = true;
+                }
+            } else if (key.size() > 4 && key.compare(0, 4, "ext.") == 0) {
+                if (!loaded_custom_templates) {
+                    loaded_custom_templates = true;
+                    s.extension_templates.entries.clear();
+                    s.extension_templates.customized = true;
+                }
+                const std::string ext = key.substr(4);
+                (void)s.extension_templates.setTemplate(ext, unescapeTemplateFromIni(raw_val));
+            }
         }
     }
     return s;

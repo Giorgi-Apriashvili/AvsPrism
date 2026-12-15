@@ -142,6 +142,27 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(def.editor.vertical_split);
     REQUIRE(def.paths.plugin_isolation == PluginIsolationMode::InProcess);
     REQUIRE(def.paths.auto_respawn_worker);
+    REQUIRE_FALSE(def.extension_templates.customized);
+    REQUIRE(def.extension_templates.findForExtension("mkv") != nullptr);
+
+    // Custom multi-line extension templates (including deletions & backslashes) round-trip losslessly
+    AppSettings tmpl_out;
+    REQUIRE(tmpl_out.extension_templates.setTemplate(
+        "mkv", "LoadPlugin(\"C:\\Avs\\lsmash.dll\")\nLWLibavVideoSource(***)"));
+    REQUIRE(tmpl_out.extension_templates.setTemplate("hevc", "FFVideoSource([***])"));
+    REQUIRE(tmpl_out.extension_templates.removeExtension("flv"));
+    REQUIRE(AppSettings::save(path, tmpl_out).has_value());
+
+    const auto tmpl_loaded = AppSettings::load(path);
+    REQUIRE(tmpl_loaded.has_value());
+    REQUIRE(tmpl_loaded->extension_templates.customized);
+    REQUIRE(tmpl_loaded->extension_templates.findForExtension("mkv") != nullptr);
+    REQUIRE(tmpl_loaded->extension_templates.findForExtension("mkv")->tmpl ==
+            "LoadPlugin(\"C:\\Avs\\lsmash.dll\")\nLWLibavVideoSource(***)");
+    REQUIRE(tmpl_loaded->extension_templates.findForExtension("hevc") != nullptr);
+    REQUIRE(tmpl_loaded->extension_templates.findForExtension("hevc")->tmpl ==
+            "FFVideoSource([***])");
+    REQUIRE(tmpl_loaded->extension_templates.findForExtension("flv") == nullptr);
 
     std::filesystem::remove_all(dir);
 }

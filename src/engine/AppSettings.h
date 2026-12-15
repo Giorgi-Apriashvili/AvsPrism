@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/ExtensionTemplates.h"
 #include "engine/ResizeCalculator.h"
 
 #include <cstdint>
@@ -101,6 +102,7 @@ struct AppSettings {
     PathsSettings paths;
     UpdateSettings updates;
     ResizeCalcConfig resize_calc;
+    ExtensionTemplateSet extension_templates = ExtensionTemplateSet::defaults();
 
     [[nodiscard]] static std::filesystem::path defaultSettingsPath();
     [[nodiscard]] static AppSettings loadOrDefault(const std::filesystem::path& path);
