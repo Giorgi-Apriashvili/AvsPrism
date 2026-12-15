@@ -22,6 +22,15 @@ enum class CropEdge : std::uint8_t {
     Top = 2,
     Right = 3,
     Bottom = 4,
+    TopLeft = 5,
+    TopRight = 6,
+    BottomLeft = 7,
+    BottomRight = 8,
+};
+
+enum class SplitOrientation : std::uint8_t {
+    Vertical = 0,    // Left = A | Right = B
+    Horizontal = 1,  // Top = A / Bottom = B
 };
 
 struct CropOverlayState {
@@ -31,6 +40,7 @@ struct CropOverlayState {
     int right = 0;
     int bottom = 0;
     CropEdge highlight_edge = CropEdge::None;
+    bool dragging = false;
 
     bool operator==(const CropOverlayState&) const noexcept = default;
 };
@@ -41,8 +51,14 @@ struct ViewportState {
     float pan_x = 0.0f;
     float pan_y = 0.0f;
     CompareMode compare_mode = CompareMode::Single;
+    SplitOrientation split_orientation = SplitOrientation::Vertical;
     float split_pos = 0.5f;
+    float split_handle_pos = 0.5f;
+    bool split_swap = false;
+    bool split_hovered = false;
+    bool split_dragging = false;
     float diff_gain = 8.0f;
+    float dpi_scale = 1.0f;
     bool show_pixel_grid = true;
     bool flip_horizontal = false;
     bool flip_vertical = false;

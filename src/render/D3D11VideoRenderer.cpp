@@ -285,18 +285,28 @@ void D3D11VideoRenderer::drawIntoTarget(ID3D11RenderTargetView* rtv, int target_
     pa.view_params[0] = static_cast<float>(state_.colorimetry.channel_view);
     pa.view_params[2] = static_cast<float>(cmp);
     pa.view_params[3] = std::clamp(state_.split_pos, 0.0f, 1.0f);
-    const int crop_edge_bits =
-        state_.crop_overlay.enabled
-            ? ((static_cast<int>(state_.crop_overlay.highlight_edge) & 7) << 5)
-            : 0;
     const int extra_flags = (state_.show_pixel_grid ? 1 : 0) |
                             (state_.colorimetry.show_alpha_checkerboard ? 2 : 0) |
                             (state_.flip_horizontal ? 4 : 0) |
                             (state_.flip_vertical ? 8 : 0) |
-                            (state_.crop_overlay.enabled ? 16 : 0) |
-                            crop_edge_bits;
+                            (state_.crop_overlay.enabled ? 16 : 0);
+    const int crop_edge_bits =
+        state_.crop_overlay.enabled
+            ? ((static_cast<int>(state_.crop_overlay.highlight_edge) & 15) << 4)
+            : 0;
+    const int overlay_flags =
+        (state_.split_orientation == SplitOrientation::Horizontal ? 1 : 0) |
+        (state_.split_swap ? 2 : 0) |
+        (state_.split_hovered ? 4 : 0) |
+        (state_.split_dragging ? 8 : 0) |
+        crop_edge_bits |
+        ((state_.crop_overlay.enabled && state_.crop_overlay.dragging) ? 256 : 0);
     pa.extra_params = {zoom, state_.diff_gain, static_cast<float>(extra_flags),
                        static_cast<float>(target_w)};
+    pa.overlay_params = {static_cast<float>(target_h),
+                         std::clamp(state_.split_handle_pos, 0.05f, 0.95f),
+                         std::clamp(state_.dpi_scale, 1.0f, 4.0f),
+                         static_cast<float>(overlay_flags)};
     if (state_.crop_overlay.enabled) {
         const int cl = std::clamp(state_.crop_overlay.left, 0, std::max(0, slot_a_.width - 1));
         const int cr =

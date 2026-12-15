@@ -89,7 +89,7 @@ struct ResolvedColorimetry {
     bool is_hdr_source = false;
 };
 
-// Matches HLSL cbuffer FrameParams (16-byte aligned 176-byte layout).
+// Matches HLSL cbuffer FrameParams (16-byte aligned 192-byte layout).
 struct FrameShaderParams {
     std::array<float, 4> yuv_row0 = {1.0f, 0.0f, 0.0f, 0.0f};
     std::array<float, 4> yuv_row1 = {0.0f, 1.0f, 0.0f, 0.0f};
@@ -111,6 +111,8 @@ struct FrameShaderParams {
     std::array<float, 4> extra_params = {1.0f, 8.0f, 0.0f, 1.0f};
     // x: left_px, y: top_px, z: right_edge_px (width - right), w: bottom_edge_px (height - bottom)
     std::array<float, 4> crop_rect = {0.0f, 0.0f, 0.0f, 0.0f};
+    // x: viewport_height, y: split_handle_pos (0..1), z: dpi_scale, w: overlay state bitmask
+    std::array<float, 4> overlay_params = {1.0f, 0.5f, 1.0f, 0.0f};
 };
 static_assert(sizeof(FrameShaderParams) % 16 == 0, "D3D11 cbuffer must be 16-byte aligned");
 

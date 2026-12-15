@@ -276,3 +276,91 @@ TEST_CASE("D3D11 crop overlay tints cropped pixels cleanly with 1-screen-pixel h
     CHECK(outside_br->first == 16.0);
     CHECK(outside_br->second == 16.0);
 }
+
+TEST_CASE("D3D11 Split-Wipe renders horizontal/vertical modes, A/B swap, and SDF drag handle",
+          "[render][d3d11][gpu][compare]") {
+    auto dev = D3D11Device::create(/*prefer_warp=*/true);
+    REQUIRE(dev.has_value());
+    D3D11VideoRenderer renderer(*dev);
+    REQUIRE(renderer.initializePipeline().has_value());
+
+    auto lib = AvsLibrary::load();
+    REQUIRE(lib.has_value());
+    auto env = AvsEnvironment::create(*lib);
+    REQUIRE(env.has_value());
+
+    auto clip_red = (*env)->evalClip(
+        "BlankClip(length=1, width=200, height=120, pixel_type=\"RGB32\", color=$E02020)");
+    auto clip_blue = (*env)->evalClip(
+        "BlankClip(length=1, width=200, height=120, pixel_type=\"RGB32\", color=$2050E0)");
+    REQUIRE(clip_red.has_value());
+    REQUIRE(clip_blue.has_value());
+    auto fb_red = (*clip_red)->getFrame(0);
+    auto fb_blue = (*clip_blue)->getFrame(0);
+    REQUIRE(fb_red.has_value());
+    REQUIRE(fb_blue.has_value());
+    REQUIRE(renderer.uploadPrimaryFrame(**fb_red).has_value());
+    REQUIRE(renderer.uploadCompareFrame(**fb_blue).has_value());
+
+    // 1. Vertical Split-Wipe at 50% with resting circular SDF grip knob at (100, 60)
+    ViewportState st;
+    st.compare_mode = CompareMode::SplitWipe;
+    st.split_orientation = SplitOrientation::Vertical;
+    st.split_pos = 0.5f;
+    st.split_handle_pos = 0.5f;
+    st.show_pixel_grid = false;
+    renderer.setViewportState(st);
+
+    auto vert_rest = renderer.renderOffscreenRgba8(200, 120);
+    REQUIRE(vert_rest.has_value());
+    // Left = red, Right = blue
+    CHECK(sampleRgba(*vert_rest, 200, 30, 60)[0] > 210);
+    CHECK(sampleRgba(*vert_rest, 200, 170, 60)[2] > 210);
+    // Resting circular knob interior (100, 60) is dark frosted glass (distinct from red/blue)
+    const auto knob_rest = sampleRgba(*vert_rest, 200, 100, 60);
+    CHECK(knob_rest[0] < 60);
+    CHECK(knob_rest[1] < 65);
+    CHECK(knob_rest[2] < 80);
+    // Resting right chevron leg near (105, 62) is bright white
+    const auto chev_rest = sampleRgba(*vert_rest, 200, 105, 62);
+    CHECK(chev_rest[0] > 180);
+    CHECK(chev_rest[1] > 180);
+    CHECK(chev_rest[2] > 190);
+
+    // 2. Active dragging state fills the knob with vibrant accent cyan
+    st.split_dragging = true;
+    renderer.setViewportState(st);
+    auto vert_drag = renderer.renderOffscreenRgba8(200, 120);
+    REQUIRE(vert_drag.has_value());
+    const auto knob_drag = sampleRgba(*vert_drag, 200, 100, 60);
+    CHECK(knob_drag[0] < 90);
+    CHECK(knob_drag[1] > 170);
+    CHECK(knob_drag[2] > 230);
+
+    // 3. Horizontal Split-Wipe with A/B swap: Top = B (blue), Bottom = A (red)
+    st.split_orientation = SplitOrientation::Horizontal;
+    st.split_pos = 0.5f;
+    st.split_handle_pos = 0.5f;
+    st.split_swap = true;
+    st.split_dragging = false;
+    st.split_hovered = true;
+    renderer.setViewportState(st);
+
+    auto horiz_swap = renderer.renderOffscreenRgba8(200, 120);
+    REQUIRE(horiz_swap.has_value());
+    CHECK(sampleRgba(*horiz_swap, 200, 40, 20)[2] > 210);   // Top = swapped B (blue)
+    CHECK(sampleRgba(*horiz_swap, 200, 40, 100)[0] > 210);  // Bottom = swapped A (red)
+    // Hovered horizontal divider line at (40, 60) lights up bright cyan
+    const auto hline = sampleRgba(*horiz_swap, 200, 40, 60);
+    CHECK(hline[1] > 175);
+    CHECK(hline[2] > 220);
+
+    // 4. Side-by-Side also respects split_swap (Left = B blue, Right = A red)
+    st.compare_mode = CompareMode::SideBySide;
+    st.split_swap = true;
+    renderer.setViewportState(st);
+    auto sbs_swap = renderer.renderOffscreenRgba8(200, 120);
+    REQUIRE(sbs_swap.has_value());
+    CHECK(sampleRgba(*sbs_swap, 200, 40, 60)[2] > 210);
+    CHECK(sampleRgba(*sbs_swap, 200, 160, 60)[0] > 210);
+}

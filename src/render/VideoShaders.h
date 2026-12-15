@@ -32,6 +32,7 @@ cbuffer FrameParamsA : register(b0) {
     float4 a_viewport_uv;    // x: scale_x, y: scale_y, z: bias_x, w: bias_y
     float4 a_extra_params;   // x: zoom_factor, y: diff_gain, z: bitmask flags, w: viewport_width
     float4 a_crop_rect;      // x: left_px, y: top_px, z: right_edge_px, w: bottom_edge_px
+    float4 a_overlay_params; // x: viewport_height, y: split_handle_pos, z: dpi_scale, w: overlay flags
 };
 
 cbuffer FrameParamsB : register(b1) {
@@ -46,6 +47,7 @@ cbuffer FrameParamsB : register(b1) {
     float4 b_viewport_uv;
     float4 b_extra_params;
     float4 b_crop_rect;
+    float4 b_overlay_params;
 };
 
 Texture2D texA0 : register(t0);
@@ -250,118 +252,265 @@ float3 diffHeatmap(float mag) {
     return lerp(c2, c3, (t - 0.66) / 0.34);
 }
 
+float sdSegment(float2 p, float2 a, float2 b) {
+    float2 pa = p - a;
+    float2 ba = b - a;
+    float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
+    return length(pa - ba * h);
+}
+
+float3 compositeSplitWipeOverlay(float3 rgb, float2 pos_xy, float2 vp_size,
+                                 float split_pos, float handle_pos, float dpi,
+                                 bool horiz, bool hovered, bool dragging, float hdr_scale) {
+    float s = max(dpi, 1.0);
+    float2 center = horiz
+        ? float2(handle_pos * vp_size.x, split_pos * vp_size.y)
+        : float2(split_pos * vp_size.x, handle_pos * vp_size.y);
+
+    float line_d = horiz ? abs(pos_xy.y - center.y) : abs(pos_xy.x - center.x);
+    float2 rel = pos_xy - center;
+    float knob_d = length(rel);
+    float knob_r = 14.0 * s;
+
+    float3 accent = float3(0.22, 0.76, 1.00) * hdr_scale;
+    float3 bright_accent = float3(0.46, 0.90, 1.00) * hdr_scale;
+    float3 dark_bg = float3(0.06, 0.08, 0.12) * hdr_scale;
+
+    // 1. Crisp anti-aliased divider line outside the circular grip knob
+    if (knob_d > knob_r - 0.5) {
+        float core_w = (hovered || dragging) ? (1.05 * s) : (0.80 * s);
+        float halo_w = core_w + 1.1 * s;
+        float halo_a = smoothstep(halo_w + 0.5, halo_w - 0.5, line_d) * 0.55;
+        float core_a = smoothstep(core_w + 0.5, core_w - 0.5, line_d);
+        float3 line_col = (hovered || dragging) ? bright_accent : (float3(0.84, 0.92, 0.99) * hdr_scale);
+        rgb = lerp(rgb, dark_bg, halo_a);
+        rgb = lerp(rgb, line_col, core_a);
+    }
+
+    // 2. Circular SDF grip handle with hover/drag ring + anti-aliased directional chevrons
+    float outer_margin = (hovered || dragging) ? (4.0 * s) : (2.5 * s);
+    if (knob_d <= knob_r + outer_margin) {
+        if (knob_d > knob_r) {
+            float glow_t = 1.0 - saturate((knob_d - knob_r) / max(outer_margin, 0.5));
+            float glow_a = glow_t * glow_t * ((hovered || dragging) ? 0.50 : 0.35);
+            float3 glow_col = (hovered || dragging) ? accent : dark_bg;
+            rgb = lerp(rgb, glow_col, glow_a);
+        } else {
+            float3 fill_col = dragging
+                ? accent
+                : (hovered ? (float3(0.11, 0.17, 0.25) * hdr_scale)
+                           : (float3(0.08, 0.10, 0.15) * hdr_scale));
+            float fill_a = dragging ? 0.96 : (hovered ? 0.92 : 0.86);
+            rgb = lerp(rgb, fill_col, fill_a);
+
+            float ring_d = abs(knob_d - (knob_r - 1.0 * s));
+            float ring_a = smoothstep(1.35 * s, 0.45 * s, ring_d);
+            float3 ring_col = (hovered || dragging)
+                ? bright_accent
+                : (float3(0.74, 0.86, 0.96) * hdr_scale);
+            rgb = lerp(rgb, ring_col, ring_a);
+
+            // Dual mirrored directional chevrons (< > for Vertical, ^ v for Horizontal)
+            float2 q = horiz ? float2(rel.y, rel.x) / s : (rel / s);
+            float2 p = float2(abs(q.x), abs(q.y));
+            float chev_d = sdSegment(p, float2(7.0, 0.0), float2(3.4, 3.6));
+            float chev_a = smoothstep(1.25, 0.50, chev_d);
+            float3 chev_col = dragging
+                ? (float3(0.04, 0.07, 0.11) * hdr_scale)
+                : (hovered ? bright_accent : (float3(0.94, 0.97, 1.00) * hdr_scale));
+            rgb = lerp(rgb, chev_col, chev_a);
+        }
+    }
+    return rgb;
+}
+
 float4 PSMain(float4 pos : SV_Position, float2 screen_uv : TEXCOORD0) : SV_Target {
     int cmp_mode = (int)(a_view_params.z + 0.5);
     int extra_flags = (int)(a_extra_params.z + 0.5);
+    int ov_flags = (int)(a_overlay_params.w + 0.5);
     bool show_grid = (extra_flags & 1) != 0;
     bool show_alpha_chk = (extra_flags & 2) != 0;
     bool flip_h = (extra_flags & 4) != 0;
     bool flip_v = (extra_flags & 8) != 0;
+    bool split_horiz = (ov_flags & 1) != 0;
+    bool split_swap = (ov_flags & 2) != 0;
+    bool split_hovered = (ov_flags & 4) != 0;
+    bool split_dragging = (ov_flags & 8) != 0;
+    int crop_hi = (ov_flags >> 4) & 15;
+    bool crop_dragging = (ov_flags & 256) != 0;
+    float hdr_scale = (a_view_params.y > 0.5) ? 0.58 : 1.0;
+    float2 vp_size = float2(max(a_extra_params.w, 1.0), max(a_overlay_params.x, 1.0));
 
     float2 img_uv = screen_uv * a_viewport_uv.xy + a_viewport_uv.zw;
 
     if (cmp_mode == 2) {
-        // Side-by-side: left half = A, right half = B
+        // Side-by-side: left half = A, right half = B (swappable)
         bool right_side = (screen_uv.x >= 0.5);
+        bool show_b = split_swap ? !right_side : right_side;
         float2 half_uv = float2(right_side ? (screen_uv.x - 0.5) * 2.0 : screen_uv.x * 2.0, screen_uv.y);
         img_uv = half_uv * a_viewport_uv.xy + a_viewport_uv.zw;
-        if (img_uv.x < 0.0 || img_uv.x > 1.0 || img_uv.y < 0.0 || img_uv.y > 1.0) {
-            return float4(0.07, 0.07, 0.09, 1.0);
+        float3 sbs_rgb = float3(0.07, 0.07, 0.09);
+        if (img_uv.x >= 0.0 && img_uv.x <= 1.0 && img_uv.y >= 0.0 && img_uv.y <= 1.0) {
+            if (flip_h) img_uv.x = 1.0 - img_uv.x;
+            if (flip_v) img_uv.y = 1.0 - img_uv.y;
+            float4 col = show_b
+                ? decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
+                               b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x)
+                : decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
+                               a_range_params, a_chroma_params, a_frame_info, a_hdr_params, a_view_params, a_extra_params.x);
+            sbs_rgb = col.rgb;
         }
+        if (abs(screen_uv.x - 0.5) * vp_size.x < 1.0 * max(a_overlay_params.z, 1.0)) {
+            return float4(float3(0.35, 0.72, 1.0) * hdr_scale, 1.0);
+        }
+        return float4(sbs_rgb, 1.0);
+    }
+
+    bool in_image = (img_uv.x >= 0.0 && img_uv.x <= 1.0 && img_uv.y >= 0.0 && img_uv.y <= 1.0);
+    float4 final_col = float4(0.07, 0.07, 0.09, 1.0);
+
+    if (in_image) {
         if (flip_h) img_uv.x = 1.0 - img_uv.x;
         if (flip_v) img_uv.y = 1.0 - img_uv.y;
-        float4 col = right_side
-            ? decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
-                           b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x)
-            : decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
-                           a_range_params, a_chroma_params, a_frame_info, a_hdr_params, a_view_params, a_extra_params.x);
-        if (abs(screen_uv.x - 0.5) * a_extra_params.w < 1.0) {
-            return float4(0.35, 0.72, 1.0, 1.0);
-        }
-        return float4(col.rgb, 1.0);
-    }
 
-    if (img_uv.x < 0.0 || img_uv.x > 1.0 || img_uv.y < 0.0 || img_uv.y > 1.0) {
-        return float4(0.07, 0.07, 0.09, 1.0);
-    }
-    if (flip_h) img_uv.x = 1.0 - img_uv.x;
-    if (flip_v) img_uv.y = 1.0 - img_uv.y;
-
-    float4 colA = decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
+        if (cmp_mode == 1) {
+            bool on_b_side = split_horiz ? (screen_uv.y > a_view_params.w)
+                                         : (screen_uv.x > a_view_params.w);
+            bool show_b = split_swap ? !on_b_side : on_b_side;
+            final_col = show_b
+                ? decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
+                               b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x)
+                : decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
                                a_range_params, a_chroma_params, a_frame_info, a_hdr_params, a_view_params, a_extra_params.x);
-
-    float4 final_col = colA;
-    if (cmp_mode == 1) {
-        // Split-Wipe
-        if (screen_uv.x > a_view_params.w) {
-            final_col = decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
-                                     b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x);
-        }
-        if (abs(screen_uv.x - a_view_params.w) * a_extra_params.w < 1.25) {
-            return float4(0.35, 0.72, 1.0, 1.0);
-        }
-    } else if (cmp_mode == 3) {
-        // Difference Heatmap (|A - B| * gain)
-        float4 colB = decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
-                                   b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x);
-        float diff = length(abs(colA.rgb - colB.rgb)) * a_extra_params.y;
-        final_col = float4(diffHeatmap(diff), 1.0);
-    }
-
-    // Optional checkerboard alpha compositing (opt-in since AviSynth RGB32 leaves alpha=0 by default)
-    if (show_alpha_chk && final_col.a < 0.999) {
-        uint2 cell = uint2(pos.xy) / 8;
-        float chk = ((cell.x + cell.y) & 1) ? 0.28 : 0.18;
-        final_col.rgb = lerp(chk.xxx, final_col.rgb, final_col.a);
-    }
-
-    // Crisp pixel grid overlay at >= 800% zoom
-    if (show_grid && a_extra_params.x >= 8.0) {
-        float2 px_coord = img_uv * a_frame_info.xy;
-        float2 f = frac(px_coord);
-        float thresh = 1.0 / a_extra_params.x;
-        if (f.x < thresh || f.y < thresh) {
-            final_col.rgb = lerp(final_col.rgb, float3(0.45, 0.45, 0.50), 0.35);
-        }
-    }
-
-    // Interactive Crop Editor overlay (AvsPmod-style cool inverted tint + 1-screen-pixel boundary hairline)
-    bool crop_enabled = (extra_flags & 16) != 0;
-    if (crop_enabled) {
-        float2 px = img_uv * a_frame_info.xy;
-        bool out_l = (px.x < a_crop_rect.x);
-        bool out_t = (px.y < a_crop_rect.y);
-        bool out_r = (px.x >= a_crop_rect.z);
-        bool out_b = (px.y >= a_crop_rect.w);
-        if (out_l || out_t || out_r || out_b) {
-            if (a_view_params.y > 0.5) {
-                // Keep HDR10 PQ swapchain overlay comfortable (~SDR paper white)
-                float3 inv_hdr = saturate(0.56 - final_col.rgb * 0.52);
-                final_col.rgb = lerp(inv_hdr, float3(0.35, 0.46, 0.55), 0.34);
-            } else {
-                float3 inv = 1.0 - final_col.rgb;
-                final_col.rgb = lerp(inv, float3(0.62, 0.80, 0.96), 0.32);
+        } else {
+            float4 colA = decodeSample(texA0, texA1, texA2, texA3, img_uv, a_yuv_row0, a_yuv_row1, a_yuv_row2,
+                                       a_range_params, a_chroma_params, a_frame_info, a_hdr_params, a_view_params, a_extra_params.x);
+            final_col = colA;
+            if (cmp_mode == 3) {
+                float4 colB = decodeSample(texB0, texB1, texB2, texB3, img_uv, b_yuv_row0, b_yuv_row1, b_yuv_row2,
+                                           b_range_params, b_chroma_params, b_frame_info, b_hdr_params, a_view_params, a_extra_params.x);
+                float diff = length(abs(colA.rgb - colB.rgb)) * a_extra_params.y;
+                final_col = float4(diffHeatmap(diff), 1.0);
             }
         }
 
-        // Strict 1-screen-pixel hairline on the cropped side of each active boundary so
-        // zoomed-in pixel inspection never obscures any source pixel.
-        float z = max(a_extra_params.x, 0.05);
-        float px_tol = 1.0 / z;
-        bool in_y_span = (px.y >= a_crop_rect.y - px_tol && px.y <= a_crop_rect.w + px_tol);
-        bool in_x_span = (px.x >= a_crop_rect.x - px_tol && px.x <= a_crop_rect.z + px_tol);
-
-        bool on_l = (a_crop_rect.x > 0.5) && out_l && ((a_crop_rect.x - px.x) * z <= 1.0) && in_y_span;
-        bool on_t = (a_crop_rect.y > 0.5) && out_t && ((a_crop_rect.y - px.y) * z <= 1.0) && in_x_span;
-        bool on_r = (a_crop_rect.z < a_frame_info.x - 0.5) && out_r &&
-                    ((px.x - a_crop_rect.z) * z <= 1.0) && in_y_span;
-        bool on_b = (a_crop_rect.w < a_frame_info.y - 0.5) && out_b &&
-                    ((px.y - a_crop_rect.w) * z <= 1.0) && in_x_span;
-
-        if (on_l || on_t || on_r || on_b) {
-            float hdr_scale = (a_view_params.y > 0.5) ? 0.58 : 1.0;
-            final_col.rgb = float3(0.24, 0.78, 1.0) * hdr_scale;
+        // Optional checkerboard alpha compositing (opt-in since AviSynth RGB32 leaves alpha=0 by default)
+        if (show_alpha_chk && final_col.a < 0.999) {
+            uint2 cell = uint2(pos.xy) / 8;
+            float chk = ((cell.x + cell.y) & 1) ? 0.28 : 0.18;
+            final_col.rgb = lerp(chk.xxx, final_col.rgb, final_col.a);
         }
+
+        // Crisp pixel grid overlay at >= 800% zoom
+        if (show_grid && a_extra_params.x >= 8.0) {
+            float2 px_coord = img_uv * a_frame_info.xy;
+            float2 f = frac(px_coord);
+            float thresh = 1.0 / a_extra_params.x;
+            if (f.x < thresh || f.y < thresh) {
+                final_col.rgb = lerp(final_col.rgb, float3(0.45, 0.45, 0.50), 0.35);
+            }
+        }
+
+        // Interactive Crop Editor overlay (cool inverted tint + 1-screen-pixel boundary hairline;
+        // subtle cropped-side edge/corner grip ticks only when zoomed out < 400%).
+        bool crop_enabled = (extra_flags & 16) != 0;
+        if (crop_enabled) {
+            float2 px = img_uv * a_frame_info.xy;
+            bool out_l = (px.x < a_crop_rect.x);
+            bool out_t = (px.y < a_crop_rect.y);
+            bool out_r = (px.x >= a_crop_rect.z);
+            bool out_b = (px.y >= a_crop_rect.w);
+            if (out_l || out_t || out_r || out_b) {
+                if (a_view_params.y > 0.5) {
+                    float3 inv_hdr = saturate(0.56 - final_col.rgb * 0.52);
+                    final_col.rgb = lerp(inv_hdr, float3(0.35, 0.46, 0.55), 0.34);
+                } else {
+                    float3 inv = 1.0 - final_col.rgb;
+                    final_col.rgb = lerp(inv, float3(0.62, 0.80, 0.96), 0.32);
+                }
+            }
+
+            float z = max(a_extra_params.x, 0.05);
+            float px_tol = 1.0 / z;
+            bool in_y_span = (px.y >= a_crop_rect.y - px_tol && px.y <= a_crop_rect.w + px_tol);
+            bool in_x_span = (px.x >= a_crop_rect.x - px_tol && px.x <= a_crop_rect.z + px_tol);
+
+            bool hi_l = (crop_hi == 1 || crop_hi == 5 || crop_hi == 7);
+            bool hi_t = (crop_hi == 2 || crop_hi == 5 || crop_hi == 6);
+            bool hi_r = (crop_hi == 3 || crop_hi == 6 || crop_hi == 8);
+            bool hi_b = (crop_hi == 4 || crop_hi == 7 || crop_hi == 8);
+
+            bool on_l = (a_crop_rect.x > 0.5) && out_l && ((a_crop_rect.x - px.x) * z <= 1.0) && in_y_span;
+            bool on_t = (a_crop_rect.y > 0.5) && out_t && ((a_crop_rect.y - px.y) * z <= 1.0) && in_x_span;
+            bool on_r = (a_crop_rect.z < a_frame_info.x - 0.5) && out_r &&
+                        ((px.x - a_crop_rect.z) * z <= 1.0) && in_y_span;
+            bool on_b = (a_crop_rect.w < a_frame_info.y - 0.5) && out_b &&
+                        ((px.y - a_crop_rect.w) * z <= 1.0) && in_x_span;
+
+            bool on_hi_line = (on_l && hi_l) || (on_t && hi_t) || (on_r && hi_r) || (on_b && hi_b);
+            if (on_l || on_t || on_r || on_b) {
+                float3 seam_col = on_hi_line
+                    ? (crop_dragging ? float3(0.32, 0.94, 1.0) : float3(0.28, 0.88, 1.0))
+                    : float3(0.22, 0.76, 1.0);
+                final_col.rgb = seam_col * hdr_scale;
+            }
+
+            // Compact cropped-side midpoint & corner grip handles when zoomed out (< 400%).
+            // Automatically omitted at >= 400% zoom so pixel-level inspection stays 100% pure.
+            if (z < 4.0) {
+                float s = max(a_overlay_params.z, 1.0);
+                float mid_x = 0.5 * (a_crop_rect.x + a_crop_rect.z);
+                float mid_y = 0.5 * (a_crop_rect.y + a_crop_rect.w);
+                float pill_half = 11.0 * s;
+                float pill_thick = 3.0 * s;
+                float brk_len = 9.0 * s;
+                float brk_thick = 2.0 * s;
+
+                bool grip_l = (a_crop_rect.x * z >= pill_thick + 2.0) && out_l &&
+                              ((a_crop_rect.x - px.x) * z <= pill_thick) &&
+                              (abs(px.y - mid_y) * z <= pill_half);
+                bool grip_r = ((a_frame_info.x - a_crop_rect.z) * z >= pill_thick + 2.0) && out_r &&
+                              ((px.x - a_crop_rect.z) * z <= pill_thick) &&
+                              (abs(px.y - mid_y) * z <= pill_half);
+                bool grip_t = (a_crop_rect.y * z >= pill_thick + 2.0) && out_t &&
+                              ((a_crop_rect.y - px.y) * z <= pill_thick) &&
+                              (abs(px.x - mid_x) * z <= pill_half);
+                bool grip_b = ((a_frame_info.y - a_crop_rect.w) * z >= pill_thick + 2.0) && out_b &&
+                              ((px.y - a_crop_rect.w) * z <= pill_thick) &&
+                              (abs(px.x - mid_x) * z <= pill_half);
+
+                // Subtle L-brackets on the cropped side of active corners
+                bool c_tl = (a_crop_rect.x > 0.5 && a_crop_rect.y > 0.5) && (out_l || out_t) &&
+                            ((out_l && (a_crop_rect.x - px.x) * z <= brk_thick && px.y >= a_crop_rect.y - brk_thick / z && (px.y - a_crop_rect.y) * z <= brk_len) ||
+                             (out_t && (a_crop_rect.y - px.y) * z <= brk_thick && px.x >= a_crop_rect.x - brk_thick / z && (px.x - a_crop_rect.x) * z <= brk_len));
+                bool c_tr = (a_crop_rect.z < a_frame_info.x - 0.5 && a_crop_rect.y > 0.5) && (out_r || out_t) &&
+                            ((out_r && (px.x - a_crop_rect.z) * z <= brk_thick && px.y >= a_crop_rect.y - brk_thick / z && (px.y - a_crop_rect.y) * z <= brk_len) ||
+                             (out_t && (a_crop_rect.y - px.y) * z <= brk_thick && px.x <= a_crop_rect.z + brk_thick / z && (a_crop_rect.z - px.x) * z <= brk_len));
+                bool c_bl = (a_crop_rect.x > 0.5 && a_crop_rect.w < a_frame_info.y - 0.5) && (out_l || out_b) &&
+                            ((out_l && (a_crop_rect.x - px.x) * z <= brk_thick && px.y <= a_crop_rect.w + brk_thick / z && (a_crop_rect.w - px.y) * z <= brk_len) ||
+                             (out_b && (px.y - a_crop_rect.w) * z <= brk_thick && px.x >= a_crop_rect.x - brk_thick / z && (px.x - a_crop_rect.x) * z <= brk_len));
+                bool c_br = (a_crop_rect.z < a_frame_info.x - 0.5 && a_crop_rect.w < a_frame_info.y - 0.5) && (out_r || out_b) &&
+                            ((out_r && (px.x - a_crop_rect.z) * z <= brk_thick && px.y <= a_crop_rect.w + brk_thick / z && (a_crop_rect.w - px.y) * z <= brk_len) ||
+                             (out_b && (px.y - a_crop_rect.w) * z <= brk_thick && px.x <= a_crop_rect.z + brk_thick / z && (a_crop_rect.z - px.x) * z <= brk_len));
+
+                bool on_hi_grip = (grip_l && hi_l) || (grip_r && hi_r) || (grip_t && hi_t) ||
+                                  (grip_b && hi_b) || (c_tl && crop_hi == 5) ||
+                                  (c_tr && crop_hi == 6) || (c_bl && crop_hi == 7) ||
+                                  (c_br && crop_hi == 8);
+                if (grip_l || grip_r || grip_t || grip_b || c_tl || c_tr || c_bl || c_br) {
+                    float3 gcol = on_hi_grip
+                        ? (crop_dragging ? float3(0.32, 0.94, 1.0) : float3(0.28, 0.88, 1.0))
+                        : float3(0.22, 0.76, 1.0);
+                    final_col.rgb = gcol * hdr_scale;
+                }
+            }
+        }
+    }
+
+    if (cmp_mode == 1) {
+        final_col.rgb = compositeSplitWipeOverlay(
+            final_col.rgb, pos.xy, vp_size, a_view_params.w, a_overlay_params.y,
+            a_overlay_params.z, split_horiz, split_hovered, split_dragging, hdr_scale);
     }
 
     return float4(final_col.rgb, 1.0);
