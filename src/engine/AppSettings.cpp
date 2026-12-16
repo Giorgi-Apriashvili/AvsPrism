@@ -56,6 +56,12 @@ double parseDouble(std::string_view s, double fallback, double lo, double hi) no
     }
 }
 
+bool isKnownSection(std::string_view sec) noexcept {
+    return sec == "video" || sec == "editor" || sec == "autocomplete" || sec == "sliders" ||
+           sec == "paths" || sec == "updates" || sec == "resize_calc" ||
+           sec == "extension_templates" || sec == "keybindings";
+}
+
 }  // namespace
 
 std::filesystem::path AppSettings::defaultSettingsPath() {
@@ -80,6 +86,29 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
     if (path.has_parent_path()) {
         std::filesystem::create_directories(path.parent_path(), ec);
     }
+
+    std::vector<PreservedIniEntry> unknown = s.preserved_unknown_ini;
+    if (std::filesystem::exists(path, ec) && !ec) {
+        if (const auto on_disk = load(path); on_disk.has_value()) {
+            for (const auto& entry : on_disk->preserved_unknown_ini) {
+                const bool already = std::any_of(
+                    unknown.begin(), unknown.end(), [&](const PreservedIniEntry& existing) {
+                        return existing.section == entry.section && existing.key == entry.key;
+                    });
+                if (!already) {
+                    unknown.push_back(entry);
+                }
+            }
+        }
+    }
+
+    auto writeUnknownForSection = [&unknown](std::ostream& out_stream, std::string_view sec) {
+        for (const auto& entry : unknown) {
+            if (entry.section == sec) {
+                out_stream << entry.key << '=' << entry.raw_value << '\n';
+            }
+        }
+    };
 
     auto tmp_path = path;
     tmp_path += ".tmp";
@@ -113,6 +142,7 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "frame_cache_mb=" << s.video.frame_cache_mb << '\n';
         out << "prefetch_ahead=" << s.video.prefetch_ahead << '\n';
         out << "prefetch_behind=" << s.video.prefetch_behind << '\n';
+        writeUnknownForSection(out, "video");
 
         out << "\n[editor]\n";
         out << "dark_theme=" << (s.editor.dark_theme ? 1 : 0) << '\n';
@@ -126,6 +156,7 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "show_line_numbers=" << (s.editor.show_line_numbers ? 1 : 0) << '\n';
         out << "highlight_current_line=" << (s.editor.highlight_current_line ? 1 : 0) << '\n';
         out << "show_whitespace=" << (s.editor.show_whitespace ? 1 : 0) << '\n';
+        writeUnknownForSection(out, "editor");
 
         out << "\n[autocomplete]\n";
         out << "enabled=" << (s.autocomplete.enabled ? 1 : 0) << '\n';
@@ -134,11 +165,13 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "insert_parens=" << (s.autocomplete.insert_parens ? 1 : 0) << '\n';
         out << "accept_on_tab=" << (s.autocomplete.accept_on_tab ? 1 : 0) << '\n';
         out << "accept_on_enter=" << (s.autocomplete.accept_on_enter ? 1 : 0) << '\n';
+        writeUnknownForSection(out, "autocomplete");
 
         out << "\n[sliders]\n";
         out << "update_while_dragging=" << (s.sliders.update_while_dragging ? 1 : 0) << '\n';
         out << "compile_debounce_ms=" << s.sliders.compile_debounce_ms << '\n';
         out << "auto_open_drawer=" << (s.sliders.auto_open_drawer ? 1 : 0) << '\n';
+        writeUnknownForSection(out, "sliders");
 
         out << "\n[paths]\n";
         out << "avisynth_dll_path=" << pathToUtf8(s.paths.avisynth_dll_path) << '\n';
@@ -155,10 +188,12 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         for (const auto& dir : s.paths.autoload_dirs) {
             out << "autoload_dir=" << pathToUtf8(dir) << '\n';
         }
+        writeUnknownForSection(out, "paths");
 
         out << "\n[updates]\n";
         out << "auto_check_on_startup=" << (s.updates.auto_check_on_startup ? 1 : 0) << '\n';
         out << "skipped_version=" << s.updates.skipped_version << '\n';
+        writeUnknownForSection(out, "updates");
 
         out << "\n[resize_calc]\n";
         out << "target_par_num=" << s.resize_calc.target_par_num << '\n';
@@ -170,6 +205,7 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << std::fixed << std::setprecision(2)
             << "max_ar_error_pct=" << s.resize_calc.max_ar_error_pct << '\n';
         out << "resize_template=" << s.resize_calc.resize_template << '\n';
+        writeUnknownForSection(out, "resize_calc");
 
         out << "\n[extension_templates]\n";
         out << "customized=" << (s.extension_templates.customized ? 1 : 0) << '\n';
@@ -178,12 +214,30 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
                 out << "ext." << entry.extension << '=' << escapeTemplateForIni(entry.tmpl) << '\n';
             }
         }
+        writeUnknownForSection(out, "extension_templates");
 
-        if (!s.keybindings.overrides().empty()) {
+        const bool has_unknown_kb =
+            std::any_of(unknown.begin(), unknown.end(),
+                        [](const PreservedIniEntry& e) { return e.section == "keybindings"; });
+        if (!s.keybindings.overrides().empty() || has_unknown_kb) {
             out << "\n[keybindings]\n";
             for (const auto& [action_key, chord_text] : s.keybindings.overrides()) {
                 out << action_key << '=' << (chord_text.empty() ? "none" : chord_text) << '\n';
             }
+            writeUnknownForSection(out, "keybindings");
+        }
+
+        std::vector<std::string> extra_sections;
+        for (const auto& entry : unknown) {
+            if (!isKnownSection(entry.section) &&
+                std::find(extra_sections.begin(), extra_sections.end(), entry.section) ==
+                    extra_sections.end()) {
+                extra_sections.push_back(entry.section);
+            }
+        }
+        for (const auto& sec : extra_sections) {
+            out << "\n[" << sec << "]\n";
+            writeUnknownForSection(out, sec);
         }
 
         out.flush();
@@ -236,6 +290,12 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
         const std::string raw_val = line.substr(eq + 1);
         const std::string val = trim(raw_val);
 
+        auto recordUnknown = [&]() {
+            if (!section.empty() && !key.empty()) {
+                s.preserved_unknown_ini.push_back(PreservedIniEntry{section, key, raw_val});
+            }
+        };
+
         if (section == "video") {
             if (key == "update_while_dragging") s.video.update_while_dragging = parseBool(val, true);
             else if (key == "focus_preview_on_refresh") s.video.focus_preview_on_refresh = parseBool(val, false);
@@ -256,6 +316,7 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "frame_cache_mb") s.video.frame_cache_mb = parseInt(val, 512, 64, 8192);
             else if (key == "prefetch_ahead") s.video.prefetch_ahead = parseInt(val, 8, 0, 64);
             else if (key == "prefetch_behind") s.video.prefetch_behind = parseInt(val, 2, 0, 32);
+            else recordUnknown();
         } else if (section == "editor") {
             if (key == "dark_theme") s.editor.dark_theme = parseBool(val, true);
             else if (key == "vertical_split") s.editor.vertical_split = parseBool(val, true);
@@ -267,6 +328,7 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "show_line_numbers") s.editor.show_line_numbers = parseBool(val, true);
             else if (key == "highlight_current_line") s.editor.highlight_current_line = parseBool(val, true);
             else if (key == "show_whitespace") s.editor.show_whitespace = parseBool(val, false);
+            else recordUnknown();
         } else if (section == "autocomplete") {
             if (key == "enabled") s.autocomplete.enabled = parseBool(val, true);
             else if (key == "min_prefix_chars") s.autocomplete.min_prefix_chars = parseInt(val, 2, 1, 8);
@@ -274,26 +336,38 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "insert_parens") s.autocomplete.insert_parens = parseBool(val, true);
             else if (key == "accept_on_tab") s.autocomplete.accept_on_tab = parseBool(val, true);
             else if (key == "accept_on_enter") s.autocomplete.accept_on_enter = parseBool(val, true);
+            else recordUnknown();
         } else if (section == "sliders") {
             if (key == "update_while_dragging") s.sliders.update_while_dragging = parseBool(val, true);
             else if (key == "compile_debounce_ms") s.sliders.compile_debounce_ms = parseInt(val, 40, 10, 1000);
             else if (key == "auto_open_drawer") s.sliders.auto_open_drawer = parseBool(val, false);
+            else recordUnknown();
         } else if (section == "paths") {
-            if (key == "avisynth_dll_path" && !val.empty()) s.paths.avisynth_dll_path = utf8ToPath(val);
-            else if (key == "filter_db_path" && !val.empty()) s.paths.filter_db_path = utf8ToPath(val);
-            else if (key == "quick_save_dir" && !val.empty()) s.paths.quick_save_dir = utf8ToPath(val);
-            else if (key == "restore_session_on_startup") s.paths.restore_session_on_startup = parseBool(val, true);
-            else if (key == "autosave_interval_sec") s.paths.autosave_interval_sec = parseInt(val, 30, 5, 600);
-            else if (key == "plugin_isolation") {
+            if (key == "avisynth_dll_path") {
+                if (!val.empty()) s.paths.avisynth_dll_path = utf8ToPath(val);
+            } else if (key == "filter_db_path") {
+                if (!val.empty()) s.paths.filter_db_path = utf8ToPath(val);
+            } else if (key == "quick_save_dir") {
+                if (!val.empty()) s.paths.quick_save_dir = utf8ToPath(val);
+            } else if (key == "restore_session_on_startup") {
+                s.paths.restore_session_on_startup = parseBool(val, true);
+            } else if (key == "autosave_interval_sec") {
+                s.paths.autosave_interval_sec = parseInt(val, 30, 5, 600);
+            } else if (key == "plugin_isolation") {
                 s.paths.plugin_isolation =
                     (val == "out_of_process" || val == "1") ? PluginIsolationMode::OutOfProcess
                                                             : PluginIsolationMode::InProcess;
             } else if (key == "auto_respawn_worker") {
                 s.paths.auto_respawn_worker = parseBool(val, true);
-            } else if (key == "autoload_dir" && !val.empty()) s.paths.autoload_dirs.push_back(utf8ToPath(val));
+            } else if (key == "autoload_dir") {
+                if (!val.empty()) s.paths.autoload_dirs.push_back(utf8ToPath(val));
+            } else {
+                recordUnknown();
+            }
         } else if (section == "updates") {
             if (key == "auto_check_on_startup") s.updates.auto_check_on_startup = parseBool(val, true);
             else if (key == "skipped_version") s.updates.skipped_version = val;
+            else recordUnknown();
         } else if (section == "resize_calc") {
             if (key == "target_par_num") s.resize_calc.target_par_num = parseInt(val, 1, 1, 10000);
             else if (key == "target_par_den") s.resize_calc.target_par_den = parseInt(val, 1, 1, 10000);
@@ -302,12 +376,16 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "min_percent") s.resize_calc.min_percent = parseInt(val, 25, 1, 1000);
             else if (key == "max_percent") s.resize_calc.max_percent = parseInt(val, 200, 1, 1000);
             else if (key == "max_ar_error_pct") s.resize_calc.max_ar_error_pct = parseDouble(val, 0.3, 0.0, 50.0);
-            else if (key == "resize_template" && !val.empty()) s.resize_calc.resize_template = val;
+            else if (key == "resize_template") {
+                if (!val.empty()) s.resize_calc.resize_template = val;
+            } else recordUnknown();
         } else if (section == "extension_templates") {
             if (key == "customized") {
                 if (parseBool(val, false)) {
-                    loaded_custom_templates = true;
-                    s.extension_templates.entries.clear();
+                    if (!loaded_custom_templates) {
+                        loaded_custom_templates = true;
+                        s.extension_templates.entries.clear();
+                    }
                     s.extension_templates.customized = true;
                 }
             } else if (key.size() > 4 && key.compare(0, 4, "ext.") == 0) {
@@ -318,12 +396,24 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
                 }
                 const std::string ext = key.substr(4);
                 (void)s.extension_templates.setTemplate(ext, unescapeTemplateFromIni(raw_val));
+            } else {
+                recordUnknown();
             }
         } else if (section == "keybindings") {
-            (void)s.keybindings.setOverrideFromIni(key, val);
+            if (!s.keybindings.setOverrideFromIni(key, val)) {
+                recordUnknown();
+            }
+        } else {
+            recordUnknown();
         }
     }
     return s;
+}
+
+bool isKnownSection(std::string_view sec) noexcept {
+    return sec == "video" || sec == "editor" || sec == "autocomplete" || sec == "sliders" ||
+           sec == "paths" || sec == "updates" || sec == "resize_calc" ||
+           sec == "extension_templates" || sec == "keybindings";
 }
 
 }  // namespace avsprism::engine

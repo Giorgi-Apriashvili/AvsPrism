@@ -4,6 +4,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 
 using namespace avsprism::engine;
 
@@ -177,6 +179,79 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(kb_loaded->keybindings.displayString(ActionId::FileReload) == "F9");
     REQUIRE(kb_loaded->keybindings.displayString(ActionId::ViewToggleTheme) == "Ctrl+Alt+D");
     REQUIRE(kb_loaded->keybindings.effectiveChords(ActionId::VideoToggleBookmark).empty());
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("AppSettings preserves unknown future INI sections/keys and handles reordered templates",
+          "[engine][settings]") {
+    const auto dir = std::filesystem::temp_directory_path() / "avsprism_settings_forward_compat";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto path = dir / "settings.ini";
+
+    // Write a settings.ini simulating a newer AvsPrism version with extra sections/keys
+    // and ext.* appearing before customized=1
+    {
+        std::ofstream raw(path, std::ios::binary | std::ios::trunc);
+        raw << "[video]\n"
+            << "last_zoom_percent=125.00\n"
+            << "future_video_flag=42\n"
+            << "\n[paths]\n"
+            << "avisynth_dll_path=\n"
+            << "future_cache_dir=D:\\FutureCache\n"
+            << "\n[extension_templates]\n"
+            << "ext.mkv=LWLibavVideoSource(***)\n"
+            << "customized=1\n"
+            << "future_template_opt=preserve_comments\n"
+            << "\n[keybindings]\n"
+            << "file.reload=F9\n"
+            << "future.batch_run=Ctrl+Shift+B\n"
+            << "\n[batch_queue]\n"
+            << "max_workers=4\n"
+            << "\n[hdr_lut]\n"
+            << "cube_path=C:\\LUTs\\rec2020.cube\n";
+    }
+
+    const auto loaded = AppSettings::load(path);
+    REQUIRE(loaded.has_value());
+    REQUIRE(loaded->extension_templates.customized);
+    REQUIRE(loaded->extension_templates.findForExtension("mkv") != nullptr);
+    REQUIRE(loaded->extension_templates.findForExtension("mkv")->tmpl == "LWLibavVideoSource(***)");
+    REQUIRE(loaded->keybindings.displayString(ActionId::FileReload) == "F9");
+    REQUIRE(loaded->preserved_unknown_ini.size() == 6);
+
+    // Saving loaded settings preserves all unknown sections/keys and does not duplicate empty known keys
+    REQUIRE(AppSettings::save(path, *loaded).has_value());
+
+    // Even saving a fresh default AppSettings onto disk preserves unknown future sections/keys
+    AppSettings fresh;
+    fresh.video.last_zoom_percent = 200.0;
+    REQUIRE(AppSettings::save(path, fresh).has_value());
+
+    const auto after_fresh = AppSettings::load(path);
+    REQUIRE(after_fresh.has_value());
+    REQUIRE(after_fresh->video.last_zoom_percent == Catch::Approx(200.0));
+    REQUIRE(after_fresh->preserved_unknown_ini.size() == 6);
+
+    std::string text;
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        text = ss.str();
+    }
+    REQUIRE(text.find("future_video_flag=42") != std::string::npos);
+    REQUIRE(text.find("future_cache_dir=D:\\FutureCache") != std::string::npos);
+    REQUIRE(text.find("future_template_opt=preserve_comments") != std::string::npos);
+    REQUIRE(text.find("future.batch_run=Ctrl+Shift+B") != std::string::npos);
+    REQUIRE(text.find("[batch_queue]\nmax_workers=4") != std::string::npos);
+    REQUIRE(text.find("[hdr_lut]\ncube_path=C:\\LUTs\\rec2020.cube") != std::string::npos);
+
+    // Ensure empty known key avisynth_dll_path= appears exactly once (not duplicated into unknown)
+    const auto first_avs = text.find("avisynth_dll_path=");
+    REQUIRE(first_avs != std::string::npos);
+    REQUIRE(text.find("avisynth_dll_path=", first_avs + 1) == std::string::npos);
 
     std::filesystem::remove_all(dir);
 }

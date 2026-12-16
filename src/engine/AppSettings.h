@@ -95,6 +95,12 @@ struct UpdateSettings {
     std::string skipped_version;
 };
 
+struct PreservedIniEntry {
+    std::string section;
+    std::string key;
+    std::string raw_value;
+};
+
 struct AppSettings {
     VideoSettings video;
     EditorSettings editor;
@@ -105,6 +111,7 @@ struct AppSettings {
     ResizeCalcConfig resize_calc;
     ExtensionTemplateSet extension_templates = ExtensionTemplateSet::defaults();
     KeybindingMap keybindings;
+    std::vector<PreservedIniEntry> preserved_unknown_ini;
 
     [[nodiscard]] static std::filesystem::path defaultSettingsPath();
     [[nodiscard]] static AppSettings loadOrDefault(const std::filesystem::path& path);
