@@ -267,7 +267,9 @@ std::optional<avs::ClipInfo> OutOfProcessSession::clipInfo() const {
 
 void OutOfProcessSession::reset() {
 #ifdef _WIN32
-    if (isWorkerAlive()) {
+    if (aborting_.load(std::memory_order_acquire)) {
+        shutdownWorker(/*graceful=*/false);
+    } else if (isWorkerAlive()) {
         if (ipc::sendPipeMessage(pipe_, ipc::MsgType::Reset, {}).has_value()) {
             (void)ipc::recvPipeMessage(pipe_);
         }

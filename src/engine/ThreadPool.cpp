@@ -34,21 +34,38 @@ void ThreadPool::submit(TaskPriority priority, Task task) {
     cv_.notify_one();
 }
 
-void ThreadPool::shutdown() {
+void ThreadPool::requestStop() noexcept {
     {
         std::scoped_lock lock(mutex_);
-        if (stopping_) {
-            return;
-        }
-        stopping_ = true;
-        for (auto& q : queues_) {
-            q.clear();
+        if (!stopping_) {
+            stopping_ = true;
+            for (auto& q : queues_) {
+                q.clear();
+            }
         }
     }
     for (auto& w : workers_) {
         w.request_stop();
     }
     cv_.notify_all();
+}
+
+bool ThreadPool::shutdownAndWait(std::chrono::milliseconds timeout) {
+    requestStop();
+    {
+        std::unique_lock lock(mutex_);
+        const std::size_t total = workers_.size();
+        if (!idle_cv_.wait_for(lock, timeout,
+                               [this, total]() { return exited_workers_ >= total; })) {
+            return false;
+        }
+    }
+    workers_.clear();
+    return true;
+}
+
+void ThreadPool::shutdown() {
+    requestStop();
     workers_.clear();
 }
 
@@ -85,7 +102,7 @@ void ThreadPool::workerLoop(std::stop_token stop_token) {
                        !queues_[1].empty() || !queues_[2].empty();
             });
             if (stopping_ || stop_token.stop_requested()) {
-                return;
+                break;
             }
             if (!popNextTaskLocked(task)) {
                 continue;
@@ -105,6 +122,12 @@ void ThreadPool::workerLoop(std::stop_token stop_token) {
                 idle_cv_.notify_all();
             }
         }
+    }
+
+    {
+        std::scoped_lock lock(mutex_);
+        ++exited_workers_;
+        idle_cv_.notify_all();
     }
 }
 

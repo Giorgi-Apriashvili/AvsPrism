@@ -127,6 +127,7 @@ std::expected<void, std::string> OutOfProcessSession::ensureWorkerStarted() {
 
 std::expected<void, std::string> OutOfProcessSession::spawnWorkerLocked() {
 #ifdef _WIN32
+    aborting_.store(false, std::memory_order_release);
     shutdownWorker(/*graceful=*/false);
 
     if (job_ == nullptr) {
@@ -219,7 +220,10 @@ std::expected<void, std::string> OutOfProcessSession::spawnWorkerLocked() {
     CloseHandle(connect_ev);
 
     process_ = pi.hProcess;
-    pipe_ = pipe;
+    {
+        std::scoped_lock plock(pipe_handle_mutex_);
+        pipe_ = pipe;
+    }
     worker_pid_.store(pi.dwProcessId, std::memory_order_release);
     config_dirty_ = true;
 
@@ -282,28 +286,47 @@ std::expected<void, std::string> OutOfProcessSession::pushConfigToWorker() {
 #endif
 }
 
+void OutOfProcessSession::requestAbort() noexcept {
+    aborting_.store(true, std::memory_order_release);
+    auto_respawn_.store(false, std::memory_order_release);
+#ifdef _WIN32
+    std::scoped_lock plock(pipe_handle_mutex_);
+    if (pipe_ != INVALID_HANDLE_VALUE) {
+        CancelIoEx(pipe_, nullptr);
+    }
+#endif
+}
+
 void OutOfProcessSession::shutdownWorker(bool graceful) noexcept {
 #ifdef _WIN32
-    if (pipe_ != INVALID_HANDLE_VALUE) {
-        if (graceful && isWorkerAlive()) {
-            (void)ipc::sendPipeMessage(pipe_, ipc::MsgType::Shutdown, {});
-            (void)ipc::recvPipeMessage(pipe_);
-        }
-        CancelIoEx(pipe_, nullptr);
-        DisconnectNamedPipe(pipe_);
-        CloseHandle(pipe_);
+    const bool aborted = aborting_.load(std::memory_order_acquire);
+    HANDLE pipe_to_close = INVALID_HANDLE_VALUE;
+    {
+        std::scoped_lock plock(pipe_handle_mutex_);
+        pipe_to_close = pipe_;
         pipe_ = INVALID_HANDLE_VALUE;
+    }
+    if (pipe_to_close != INVALID_HANDLE_VALUE) {
+        if (graceful && !aborted && process_ != nullptr) {
+            DWORD code = 0;
+            if (GetExitCodeProcess(process_, &code) != 0 && code == STILL_ACTIVE) {
+                (void)ipc::sendPipeMessage(pipe_to_close, ipc::MsgType::Shutdown, {});
+            }
+        }
+        CancelIoEx(pipe_to_close, nullptr);
+        DisconnectNamedPipe(pipe_to_close);
+        CloseHandle(pipe_to_close);
     }
     shm_ring_.close();
     if (process_ != nullptr) {
-        if (graceful) {
-            if (WaitForSingleObject(process_, 1500) != WAIT_OBJECT_0) {
+        if (graceful && !aborted) {
+            if (WaitForSingleObject(process_, 800) != WAIT_OBJECT_0) {
                 TerminateProcess(process_, 1);
-                WaitForSingleObject(process_, 500);
+                WaitForSingleObject(process_, 300);
             }
         } else {
             TerminateProcess(process_, 1);
-            WaitForSingleObject(process_, 500);
+            WaitForSingleObject(process_, 300);
         }
         CloseHandle(process_);
         process_ = nullptr;
@@ -317,6 +340,10 @@ void OutOfProcessSession::shutdownWorker(bool graceful) noexcept {
 avs::ScriptError OutOfProcessSession::handleTransportFailure(const std::string& operation,
                                                              const std::string& io_detail) {
 #ifdef _WIN32
+    if (aborting_.load(std::memory_order_acquire)) {
+        shutdownWorker(/*graceful=*/false);
+        return avs::ScriptError{.message = "Isolated worker aborted for shutdown"};
+    }
     const std::uint32_t crashed_pid = worker_pid_.load(std::memory_order_acquire);
     DWORD exit_code = 0;
     if (process_ != nullptr) {

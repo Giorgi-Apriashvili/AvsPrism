@@ -51,6 +51,8 @@ public:
 
     [[nodiscard]] virtual std::optional<avs::ClipInfo> clipInfo() const = 0;
     virtual void reset() = 0;
+    // Thread-safe non-blocking abort hook called during scheduler shutdown to cancel pending I/O.
+    virtual void requestAbort() noexcept {}
 };
 
 }  // namespace avsprism::engine

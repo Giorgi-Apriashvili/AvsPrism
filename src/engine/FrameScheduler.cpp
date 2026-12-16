@@ -224,19 +224,41 @@ void FrameScheduler::notifyActivity(SchedulerActivity kind, std::uint64_t revisi
     }
 }
 
-void FrameScheduler::shutdown() {
+void FrameScheduler::requestStop() noexcept {
     {
         std::scoped_lock lock(mutex_);
-        if (stopping_) {
-            return;
+        if (!stopping_) {
+            stopping_ = true;
+            pending_compile_.reset();
+            pending_seek_.reset();
+            prefetch_queue_.clear();
+            callbacks_ = {};
         }
-        stopping_ = true;
-        pending_compile_.reset();
-        pending_seek_.reset();
-        prefetch_queue_.clear();
+    }
+    if (backend_) {
+        backend_->requestAbort();
     }
     worker_.request_stop();
     cv_.notify_all();
+}
+
+bool FrameScheduler::waitForStop(std::chrono::milliseconds timeout) {
+    requestStop();
+    {
+        std::unique_lock lock(mutex_);
+        if (!stopped_cv_.wait_for(lock, timeout, [this]() { return worker_exited_; })) {
+            return false;
+        }
+    }
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+    cache_->clear();
+    return true;
+}
+
+void FrameScheduler::shutdown() {
+    requestStop();
     if (worker_.joinable()) {
         worker_.join();
     }
@@ -317,7 +339,7 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                        pending_seek_.has_value() || !prefetch_queue_.empty();
             });
             if (stopping_ || stop_token.stop_requested()) {
-                return;
+                break;
             }
 
             if (pending_compile_.has_value()) {
@@ -363,6 +385,7 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
             {
                 std::scoped_lock lock(mutex_);
                 const bool still_current =
+                    !stopping_ && !stop_token.stop_requested() &&
                     (compile_job->revision == active_revision_.load(std::memory_order_acquire));
                 if (still_current) {
                     if (outcome.has_value()) {
@@ -403,6 +426,9 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
 
         // Priority 1: Urgent coalesced seek
         if (seek_job.has_value()) {
+            if (stop_token.stop_requested()) {
+                break;
+            }
             if (seek_job->revision != active_revision_.load(std::memory_order_acquire)) {
                 notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
                 continue;
@@ -439,6 +465,9 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
                     .count();
 
+            if (stop_token.stop_requested()) {
+                break;
+            }
             if (seek_job->revision != active_revision_.load(std::memory_order_acquire)) {
                 notifyActivity(SchedulerActivity::Idle, seek_job->revision, -1);
                 continue;
@@ -503,6 +532,9 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0)
                     .count();
 
+            if (stop_token.stop_requested()) {
+                break;
+            }
             if (prefetch_rev != active_revision_.load(std::memory_order_acquire)) {
                 continue;
             }
@@ -521,6 +553,20 @@ void FrameScheduler::workerLoop(std::stop_token stop_token) {
             }
         }
     }
+
+    // Tear down active AviSynth clip & environment on the creating STA thread before
+    // ScopedComInit calls CoUninitialize(), preventing cross-thread COM/DirectShow deadlocks.
+    {
+        std::scoped_lock bio(backend_mutex_);
+        if (backend_) {
+            backend_->reset();
+        }
+    }
+    {
+        std::scoped_lock lock(mutex_);
+        worker_exited_ = true;
+    }
+    stopped_cv_.notify_all();
 }
 
 }  // namespace avsprism::engine

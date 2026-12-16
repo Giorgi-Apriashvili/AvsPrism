@@ -118,6 +118,10 @@ std::optional<avs::ClipInfo> InProcessSession::clipInfo() const {
 }
 
 void InProcessSession::reset() {
+    std::unique_lock<std::recursive_mutex> lifecycle_lock;
+    if (library_) {
+        lifecycle_lock = std::unique_lock<std::recursive_mutex>(library_->lifecycleMutex());
+    }
     clip_.reset();
     env_.reset();
     active_revision_ = 0;

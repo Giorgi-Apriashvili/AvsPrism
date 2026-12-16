@@ -4,6 +4,7 @@
 #include "engine/ISessionBackend.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -105,6 +106,8 @@ public:
     void setMemoryMaxMb(int megabytes);
     void clearCache();
 
+    void requestStop() noexcept;
+    [[nodiscard]] bool waitForStop(std::chrono::milliseconds timeout);
     void shutdown();
 
     [[nodiscard]] std::uint64_t activeRevision() const noexcept {
@@ -139,6 +142,7 @@ private:
     mutable std::mutex mutex_;
     std::mutex backend_mutex_;
     std::condition_variable cv_;
+    std::condition_variable stopped_cv_;
 
     FrameSchedulerConfig config_;
     FrameSchedulerCallbacks callbacks_;
@@ -162,6 +166,7 @@ private:
     std::uint64_t decoded_frames_ = 0;
     std::uint64_t prefetched_frames_ = 0;
     bool stopping_ = false;
+    bool worker_exited_ = false;
 
     std::jthread worker_;
 };

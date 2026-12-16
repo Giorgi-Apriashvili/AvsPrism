@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,13 @@ public:
         return future;
     }
 
+    // Signals all workers to stop and drops queued unstarted tasks without blocking.
+    void requestStop() noexcept;
+
+    // Requests stop and waits up to `timeout` for all pool threads to exit cleanly.
+    // Returns true if all workers exited and were joined; false if a task remained blocked.
+    [[nodiscard]] bool shutdownAndWait(std::chrono::milliseconds timeout);
+
     // Requests stop on all workers, drops queued unstarted tasks, and joins threads.
     void shutdown();
 
@@ -76,6 +84,7 @@ private:
     std::condition_variable idle_cv_;
     std::deque<Task> queues_[3];
     std::size_t active_tasks_ = 0;
+    std::size_t exited_workers_ = 0;
     bool stopping_ = false;
     std::vector<std::jthread> workers_;
 };

@@ -57,6 +57,7 @@ public:
 
     [[nodiscard]] std::optional<avs::ClipInfo> clipInfo() const override;
     void reset() override;
+    void requestAbort() noexcept override;
 
     // Lifecycle & crash recovery helpers
     [[nodiscard]] std::expected<void, std::string> respawnWorker();
@@ -78,6 +79,7 @@ private:
 
     OutOfProcessSessionConfig config_;
     std::atomic<bool> auto_respawn_{true};
+    std::atomic<bool> aborting_{false};
     std::atomic<std::uint32_t> worker_pid_{0};
     std::atomic<std::uint32_t> crash_count_{0};
 
@@ -87,6 +89,7 @@ private:
     std::uint64_t active_revision_ = 0;
 
     mutable std::mutex info_mutex_;
+    mutable std::mutex pipe_handle_mutex_;
     std::optional<avs::ClipInfo> cached_info_;
 
 #ifdef _WIN32
