@@ -374,7 +374,9 @@ QWidget* SettingsDialog::buildEditorPage() {
         ExtensionTemplatesDialog dlg(working_templates_, theme_, this);
         if (dlg.exec() == QDialog::Accepted) {
             working_templates_ = dlg.templates();
+            base_settings_.extension_templates = working_templates_;
             refreshExtensionTemplatesSummary();
+            emit extensionTemplatesSaved(working_templates_);
         }
     });
     tmpl_row->addWidget(ed_ext_templates_summary_, 1);

@@ -100,7 +100,10 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     resize(1520, 940);
 
     if (options_.enable_session_persistence) {
-        settings_ = engine::AppSettings::loadOrDefault(engine::AppSettings::defaultSettingsPath());
+        std::error_code ec;
+        const auto spath = settingsFilePath();
+        settings_file_existed_on_startup_ = std::filesystem::exists(spath, ec) && !ec;
+        settings_ = engine::AppSettings::loadOrDefault(spath);
         if (!options_.theme_override) {
             theme_ = settings_.editor.dark_theme ? AppTheme::Dark : AppTheme::Light;
         } else {
@@ -191,17 +194,8 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (options_.enable_session_persistence) {
-        settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
-        settings_.editor.vertical_split = (splitter_->orientation() == Qt::Vertical);
-        settings_.video.auto_refresh_on_edit = auto_reload_;
-        if (!isEmptyState()) {
-            settings_.video.last_zoom_percent =
-                std::clamp(static_cast<double>(preview_->viewport()->effectiveZoom()) * 100.0, 10.0,
-                           3200.0);
-        }
-        (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
-        saveSessionSnapshot();
+    if (!closing_for_update_) {
+        flushRuntimeStateBeforeExit();
     }
     audio_engine_.stop();
     QMainWindow::closeEvent(event);
@@ -425,6 +419,8 @@ void MainWindow::buildMenus() {
     });
     connect(act_theme, &QAction::triggered, this, [this]() {
         applyTheme(theme_ == AppTheme::Dark ? AppTheme::Light : AppTheme::Dark);
+        const bool dark = (theme_ == AppTheme::Dark);
+        saveSettingsPatch([dark](engine::AppSettings& s) { s.editor.dark_theme = dark; });
     });
 
     auto* cmp_menu = menuBar()->addMenu(QStringLiteral("&Compare"));
@@ -739,10 +735,15 @@ void MainWindow::connectSignals() {
         handleDroppedFiles(paths, FileDropTarget::Workspace);
     });
     connect(btn_reload_, &QToolButton::clicked, this, &MainWindow::reloadActiveTab);
-    connect(btn_auto_reload_, &QToolButton::toggled, this, [this](bool on) { auto_reload_ = on; });
+    connect(btn_auto_reload_, &QToolButton::toggled, this, [this](bool on) {
+        auto_reload_ = on;
+        saveSettingsPatch([on](engine::AppSettings& s) { s.video.auto_refresh_on_edit = on; });
+    });
     connect(btn_split_, &QToolButton::clicked, this, &MainWindow::toggleSplitOrientation);
     connect(btn_theme_, &QToolButton::clicked, this, [this]() {
         applyTheme(theme_ == AppTheme::Dark ? AppTheme::Light : AppTheme::Dark);
+        const bool dark = (theme_ == AppTheme::Dark);
+        saveSettingsPatch([dark](engine::AppSettings& s) { s.editor.dark_theme = dark; });
     });
     connect(btn_palette_, &QToolButton::clicked, this, &MainWindow::openCommandPalette);
     connect(btn_settings_, &QToolButton::clicked, this,
@@ -1495,6 +1496,8 @@ void MainWindow::toggleSplitOrientation() {
     splitter_->setOrientation(to_horiz ? Qt::Horizontal : Qt::Vertical);
     splitter_->setSizes(to_horiz ? QList<int>{520, 760} : QList<int>{310, 560});
     refreshChromeIcons();
+    const bool vert = (splitter_->orientation() == Qt::Vertical);
+    saveSettingsPatch([vert](engine::AppSettings& s) { s.editor.vertical_split = vert; });
 }
 
 void MainWindow::applyTheme(AppTheme theme) {

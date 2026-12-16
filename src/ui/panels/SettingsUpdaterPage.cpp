@@ -226,6 +226,7 @@ void SettingsDialog::startUpdateDownload() {
                         QStringLiteral("Update failed: %1").arg(QString::fromStdString(verified.error())));
                     return;
                 }
+                emit aboutToLaunchUpdate(currentSettings());
                 const auto launched = engine::Updater::launchVerifiedUpdate(*verified);
                 if (!launched.has_value()) {
                     upd_check_btn_->setEnabled(true);
@@ -241,6 +242,12 @@ void SettingsDialog::startUpdateDownload() {
             },
             Qt::QueuedConnection);
     });
+}
+
+void SettingsDialog::triggerUpdateRestartFlushForTest() {
+    emit aboutToLaunchUpdate(currentSettings());
+    emit restartForUpdateRequested();
+    accept();
 }
 
 }  // namespace avsprism::ui

@@ -260,23 +260,91 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
         rescanPluginCatalogAsync();
     }
     if (persist && options_.enable_session_persistence) {
-        (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
+        (void)engine::AppSettings::save(settingsFilePath(), settings_);
     }
 }
 
+std::filesystem::path MainWindow::settingsFilePath() const {
+    return options_.settings_path_override.empty() ? engine::AppSettings::defaultSettingsPath()
+                                                   : options_.settings_path_override;
+}
+
+std::filesystem::path MainWindow::sessionFilePath() const {
+    return options_.session_path_override.empty() ? engine::SessionStore::defaultSessionPath()
+                                                  : options_.session_path_override;
+}
+
+void MainWindow::saveSettingsPatch(const std::function<void(engine::AppSettings&)>& patch_fn) {
+    patch_fn(settings_);
+    if (!options_.enable_session_persistence) {
+        return;
+    }
+    const auto path = settingsFilePath();
+    engine::AppSettings merged = engine::AppSettings::load(path).value_or(settings_);
+    patch_fn(merged);
+    (void)engine::AppSettings::save(path, merged);
+}
+
+void MainWindow::reloadSettingsFromDiskPreservingRuntime() {
+    if (!options_.enable_session_persistence) {
+        return;
+    }
+    if (auto on_disk = engine::AppSettings::load(settingsFilePath()); on_disk.has_value()) {
+        settings_ = std::move(*on_disk);
+        settings_.editor.dark_theme = (theme_ == AppTheme::Dark);
+        settings_.editor.vertical_split = (splitter_->orientation() == Qt::Vertical);
+        settings_.video.auto_refresh_on_edit = auto_reload_;
+    }
+}
+
+void MainWindow::flushRuntimeStateBeforeExit() {
+    if (!options_.enable_session_persistence) {
+        return;
+    }
+    std::error_code ec;
+    const auto path = settingsFilePath();
+    const bool exists = std::filesystem::exists(path, ec) && !ec;
+    if (!isEmptyState()) {
+        const double zoom = std::clamp(
+            static_cast<double>(preview_->viewport()->effectiveZoom()) * 100.0, 10.0, 3200.0);
+        saveSettingsPatch([zoom](engine::AppSettings& s) { s.video.last_zoom_percent = zoom; });
+    } else if (!exists) {
+        (void)engine::AppSettings::save(path, settings_);
+    }
+    saveSessionSnapshot();
+}
+
 void MainWindow::openSettingsDialog(SettingsPage page, bool auto_check_updates) {
+    reloadSettingsFromDiskPreservingRuntime();
     SettingsDialog dlg(settings_, theme_, page, this);
     connect(&dlg, &SettingsDialog::settingsApplied, this,
             [this, &dlg](const engine::AppSettings& updated) {
                 applySettings(updated, /*persist=*/true);
                 dlg.applyTheme(theme_);
             });
-    connect(&dlg, &SettingsDialog::restartForUpdateRequested, this, [this]() {
-        if (options_.enable_session_persistence) {
-            saveSessionSnapshot();
-        }
-        QApplication::quit();
-    });
+    connect(&dlg, &SettingsDialog::extensionTemplatesSaved, this,
+            [this](const engine::ExtensionTemplateSet& tmpl) {
+                saveSettingsPatch([&tmpl](engine::AppSettings& s) {
+                    s.extension_templates = tmpl;
+                });
+            });
+    bool flushed_for_update = false;
+    connect(&dlg, &SettingsDialog::aboutToLaunchUpdate, this,
+            [this, &flushed_for_update](const engine::AppSettings& updated) {
+                applySettings(updated, /*persist=*/true);
+                flushRuntimeStateBeforeExit();
+                flushed_for_update = true;
+            });
+    connect(&dlg, &SettingsDialog::restartForUpdateRequested, this,
+            [this, &flushed_for_update]() {
+                if (!flushed_for_update) {
+                    flushRuntimeStateBeforeExit();
+                }
+                closing_for_update_ = true;
+                if (options_.quit_app_on_update_restart) {
+                    QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+                }
+            });
     if (auto_check_updates) {
         QTimer::singleShot(80, &dlg, &SettingsDialog::startUpdateCheck);
     }
@@ -360,12 +428,19 @@ void MainWindow::openPluginManagerDialog() {
             [this, &dlg](const std::filesystem::path& dir) {
                 tabs_->addAutoloadDir(dir);
                 syncEditorAutoloadDirs();
+                saveSettingsPatch([&dir](engine::AppSettings& s) {
+                    if (std::find(s.paths.autoload_dirs.begin(), s.paths.autoload_dirs.end(), dir) ==
+                        s.paths.autoload_dirs.end()) {
+                        s.paths.autoload_dirs.push_back(dir);
+                    }
+                });
                 dlg.setStatusNote(QStringLiteral("Added autoload directory — rescanning..."));
                 rescanPluginCatalogAsync();
             });
     connect(&dlg, &PluginManagerDialog::filterDbImportRequested, this,
             [this, &dlg](const std::filesystem::path& file) {
                 const std::size_t n = function_docs_.importAvsPmodFile(file);
+                saveSettingsPatch([&file](engine::AppSettings& s) { s.paths.filter_db_path = file; });
                 dlg.setStatusNote(
                     QStringLiteral("Imported %1 filter definitions from AvsPmod database").arg(n));
                 dlg.setCatalog(autocomplete_.snapshotCatalog(), &function_docs_);
@@ -1229,18 +1304,20 @@ void MainWindow::saveSessionSnapshot() {
             });
         }
     }
-    (void)engine::SessionStore::save(engine::SessionStore::defaultSessionPath(), snap);
+    (void)engine::SessionStore::save(sessionFilePath(), snap);
 }
 
 bool MainWindow::restoreSessionSnapshot() {
-    auto loaded = engine::SessionStore::load(engine::SessionStore::defaultSessionPath());
+    auto loaded = engine::SessionStore::load(sessionFilePath());
     if (!loaded.has_value()) {
         return false;
     }
     for (const auto& d : loaded->autoload_dirs) {
         tabs_->addAutoloadDir(d);
     }
-    theme_ = loaded->dark_theme ? AppTheme::Dark : AppTheme::Light;
+    if (!options_.theme_override && !settings_file_existed_on_startup_) {
+        theme_ = loaded->dark_theme ? AppTheme::Dark : AppTheme::Light;
+    }
     if (loaded->tabs.empty()) {
         enterEmptyState();
         return true;

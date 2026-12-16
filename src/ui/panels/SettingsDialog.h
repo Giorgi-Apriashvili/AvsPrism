@@ -48,6 +48,7 @@ public:
     void applyTheme(AppTheme theme);
     void startUpdateCheck();
     void resetToDefaults();
+    void triggerUpdateRestartFlushForTest();
     [[nodiscard]] QPushButton* extensionTemplatesButton() noexcept { return ed_ext_templates_btn_; }
     [[nodiscard]] QLabel* extensionTemplatesSummaryLabel() noexcept {
         return ed_ext_templates_summary_;
@@ -56,6 +57,8 @@ public:
 
 signals:
     void settingsApplied(const avsprism::engine::AppSettings& settings);
+    void extensionTemplatesSaved(const avsprism::engine::ExtensionTemplateSet& templates);
+    void aboutToLaunchUpdate(const avsprism::engine::AppSettings& settings);
     void restartForUpdateRequested();
 
 private:

@@ -40,6 +40,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -48,8 +49,11 @@ namespace avsprism::ui {
 
 struct MainWindowOptions {
     bool enable_session_persistence = true;
+    bool quit_app_on_update_restart = true;
     AppTheme initial_theme = AppTheme::Dark;
     bool theme_override = false;
+    std::filesystem::path settings_path_override;
+    std::filesystem::path session_path_override;
 };
 
 enum class FileDropTarget : std::uint8_t {
@@ -81,6 +85,7 @@ public:
     void openSettingsDialog(SettingsPage page = SettingsPage::Video,
                             bool auto_check_updates = false);
     [[nodiscard]] const engine::AppSettings& settings() const noexcept { return settings_; }
+    [[nodiscard]] bool isClosingForUpdate() const noexcept { return closing_for_update_; }
     [[nodiscard]] QAction* registeredAction(engine::ActionId id) const noexcept;
 
     [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
@@ -187,6 +192,11 @@ private:
     void syncAudioPlayback(bool playing);
     void saveSessionSnapshot();
     bool restoreSessionSnapshot();
+    [[nodiscard]] std::filesystem::path settingsFilePath() const;
+    [[nodiscard]] std::filesystem::path sessionFilePath() const;
+    void saveSettingsPatch(const std::function<void(engine::AppSettings&)>& patch_fn);
+    void reloadSettingsFromDiskPreservingRuntime();
+    void flushRuntimeStateBeforeExit();
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();
@@ -215,6 +225,8 @@ private:
     bool syncing_editor_ = false;
     bool auto_reload_ = false;
     bool user_requested_reload_ = false;
+    bool settings_file_existed_on_startup_ = false;
+    bool closing_for_update_ = false;
     std::size_t last_plugin_count_ = 0;
     std::size_t last_internal_count_ = 0;
 

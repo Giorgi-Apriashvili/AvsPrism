@@ -24,11 +24,7 @@ void MainWindow::openResizeCalculator() {
         resize_calc_ = new ResizeCalculatorDialog(settings_.resize_calc, theme_, this);
         connect(resize_calc_, &ResizeCalculatorDialog::configChanged, this,
                 [this](const engine::ResizeCalcConfig& updated) {
-                    settings_.resize_calc = updated;
-                    if (options_.enable_session_persistence) {
-                        (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(),
-                                                        settings_);
-                    }
+                    saveSettingsPatch([&updated](engine::AppSettings& s) { s.resize_calc = updated; });
                 });
         connect(resize_calc_, &ResizeCalculatorDialog::applyRequested, this,
                 &MainWindow::applyResizeFromCalculator);
@@ -528,12 +524,18 @@ void MainWindow::navigateBack() {
 }
 
 void MainWindow::openExtensionTemplatesDialog() {
+    if (options_.enable_session_persistence) {
+        if (const auto on_disk = engine::AppSettings::load(settingsFilePath());
+            on_disk.has_value()) {
+            settings_.extension_templates = on_disk->extension_templates;
+        }
+    }
     ExtensionTemplatesDialog dlg(settings_.extension_templates, theme_, this);
     if (dlg.exec() == QDialog::Accepted) {
-        settings_.extension_templates = dlg.templates();
-        if (options_.enable_session_persistence) {
-            (void)engine::AppSettings::save(engine::AppSettings::defaultSettingsPath(), settings_);
-        }
+        const auto updated = dlg.templates();
+        saveSettingsPatch([&updated](engine::AppSettings& s) {
+            s.extension_templates = updated;
+        });
         flashStatusMessage(QStringLiteral("Updated extension-based templates"));
     }
 }

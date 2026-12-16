@@ -5,6 +5,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -18,8 +19,10 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTest>
+#include <QTimer>
 #include <QUrl>
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -424,6 +427,153 @@ private slots:
 #endif
 
         win.close();
+        std::filesystem::remove_all(dir);
+    }
+
+    void extensionTemplatesPersistenceMultiWindowAndUpdateFlush() {
+        const auto dir =
+            std::filesystem::temp_directory_path() / "avsprism_ui_settings_persistence_test";
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+        const auto settings_path = dir / "settings.ini";
+        const auto session_path = dir / "session.json";
+
+        MainWindowOptions opts;
+        opts.enable_session_persistence = true;
+        opts.quit_app_on_update_restart = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+        opts.settings_path_override = settings_path;
+        opts.session_path_override = session_path;
+
+        // 1. Multi-window close safety: win1 saves custom templates & keybinding, then stale win2
+        //    closes last after changing zoom -> win1's settings must NOT be clobbered.
+        {
+            MainWindow win1(opts);
+            MainWindow win2(opts);
+            win1.show();
+            win2.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&win1));
+            QVERIFY(QTest::qWaitForWindowExposed(&win2));
+
+            engine::AppSettings s1 = win1.settings();
+            QVERIFY(s1.extension_templates.setTemplate("mkv", "LWLibavVideoSource(***)"));
+            QVERIFY(s1.extension_templates.setTemplate("hevc", "FFVideoSource([***])"));
+            s1.keybindings.setBinding(engine::ActionId::FileReload,
+                                      {engine::kModNone, engine::vk::F9});
+            win1.applySettings(s1, /*persist=*/true);
+            win1.close();
+            QApplication::processEvents();
+
+            // win2 still holds startup defaults in memory; zoom to 200% and close it last
+            win2.previewPane()->viewport()->setZoomPercent(200.0);
+            QApplication::processEvents();
+            win2.close();
+            QApplication::processEvents();
+        }
+
+        const auto after_multi = engine::AppSettings::load(settings_path);
+        QVERIFY(after_multi.has_value());
+        QVERIFY(after_multi->extension_templates.customized);
+        QVERIFY(after_multi->extension_templates.findForExtension("mkv") != nullptr);
+        QCOMPARE(QString::fromStdString(after_multi->extension_templates.findForExtension("mkv")->tmpl),
+                 QStringLiteral("LWLibavVideoSource(***)"));
+        QVERIFY(after_multi->extension_templates.findForExtension("hevc") != nullptr);
+        QCOMPARE(QString::fromStdString(after_multi->extension_templates.findForExtension("hevc")->tmpl),
+                 QStringLiteral("FFVideoSource([***])"));
+        QCOMPARE(QString::fromStdString(
+                     after_multi->keybindings.displayString(engine::ActionId::FileReload)),
+                 QStringLiteral("F9"));
+        QVERIFY(std::abs(after_multi->video.last_zoom_percent - 200.0) < 2.0);
+
+        // 2. Cross-window Settings refresh + sub-dialog OK immediate persistence even if outer
+        //    SettingsDialog is cancelled.
+        MainWindow win3(opts);
+        MainWindow win4(opts);
+        win3.show();
+        win4.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&win3));
+        QVERIFY(QTest::qWaitForWindowExposed(&win4));
+        QVERIFY(win3.settings().extension_templates.findForExtension("mkv") != nullptr);
+        QCOMPARE(QString::fromStdString(
+                     win3.settings().extension_templates.findForExtension("mkv")->tmpl),
+                 QStringLiteral("LWLibavVideoSource(***)"));
+
+        // win3 adds .m4v template after win4 already started
+        {
+            engine::AppSettings s3 = win3.settings();
+            QVERIFY(s3.extension_templates.setTemplate("m4v", "LSMASHVideoSource(***)"));
+            win3.applySettings(s3, /*persist=*/true);
+        }
+
+        bool saw_m4v_in_win4 = false;
+        bool drove_nested_ext_dlg = false;
+        QTimer::singleShot(80, &win4, [&]() {
+            auto* sdlg = qobject_cast<SettingsDialog*>(QApplication::activeModalWidget());
+            if (sdlg == nullptr) {
+                return;
+            }
+            saw_m4v_in_win4 =
+                (sdlg->currentSettings().extension_templates.findForExtension("m4v") != nullptr);
+
+            QTimer::singleShot(80, sdlg, [&]() {
+                auto* edlg =
+                    qobject_cast<ExtensionTemplatesDialog*>(QApplication::activeModalWidget());
+                if (edlg != nullptr) {
+                    edlg->selectExtension(QStringLiteral("ts"));
+                    edlg->templateEditor()->setPlainText(QStringLiteral("LSMASHVideoSource(***)"));
+                    QApplication::processEvents();
+                    drove_nested_ext_dlg = true;
+                    edlg->accept();
+                }
+                QTimer::singleShot(40, sdlg, &QDialog::reject);
+            });
+            sdlg->extensionTemplatesButton()->click();
+        });
+        win4.openSettingsDialog(SettingsPage::Editor);
+        QVERIFY(saw_m4v_in_win4);
+        QVERIFY(drove_nested_ext_dlg);
+
+        const auto after_subdlg = engine::AppSettings::load(settings_path);
+        QVERIFY(after_subdlg.has_value());
+        QVERIFY(after_subdlg->extension_templates.findForExtension("ts") != nullptr);
+        QCOMPARE(
+            QString::fromStdString(after_subdlg->extension_templates.findForExtension("ts")->tmpl),
+            QStringLiteral("LSMASHVideoSource(***)"));
+
+        // 3. Pre-update flush persists pending SettingsDialog changes + session.json immediately
+        std::error_code ec;
+        std::filesystem::remove(session_path, ec);
+        bool triggered_update_flush = false;
+        QTimer::singleShot(80, &win4, [&]() {
+            auto* sdlg = qobject_cast<SettingsDialog*>(QApplication::activeModalWidget());
+            if (sdlg == nullptr) {
+                return;
+            }
+            for (QCheckBox* cb : sdlg->findChildren<QCheckBox*>()) {
+                if (cb->text().contains(QStringLiteral("Automatically check GitHub Releases"))) {
+                    cb->setChecked(false);
+                    break;
+                }
+            }
+            triggered_update_flush = true;
+            sdlg->triggerUpdateRestartFlushForTest();
+        });
+        win4.openSettingsDialog(SettingsPage::Updates);
+        QVERIFY(triggered_update_flush);
+        QVERIFY(win4.isClosingForUpdate());
+        QVERIFY(std::filesystem::exists(session_path));
+
+        const auto after_update = engine::AppSettings::load(settings_path);
+        QVERIFY(after_update.has_value());
+        QVERIFY(!after_update->updates.auto_check_on_startup);
+        QVERIFY(after_update->extension_templates.findForExtension("ts") != nullptr);
+        QCOMPARE(
+            QString::fromStdString(after_update->extension_templates.findForExtension("ts")->tmpl),
+            QStringLiteral("LSMASHVideoSource(***)"));
+
+        win4.close();
+        win3.close();
         std::filesystem::remove_all(dir);
     }
 };
