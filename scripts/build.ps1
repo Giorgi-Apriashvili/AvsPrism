@@ -67,6 +67,13 @@ if ($QtPrefix) {
 & cmake @cfgArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+$rootDir = Split-Path -Parent $PSScriptRoot
+$ccSrc = Join-Path $rootDir "build\$Preset\compile_commands.json"
+$ccDst = Join-Path $rootDir "compile_commands.json"
+if (Test-Path $ccSrc) {
+    Copy-Item -LiteralPath $ccSrc -Destination $ccDst -Force
+}
+
 if ($ConfigureOnly) { exit 0 }
 
 & cmake --build --preset $Preset

@@ -1,0 +1,57 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build AvsPrism (Release)",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/build.ps1",
+        "-Preset",
+        "win11-msvc-release",
+        "-SkipTests"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$msCompile"]
+    },
+    {
+      "label": "Build AvsPrism (Debug)",
+      "type": "shell",
+      "command": "powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/build.ps1",
+        "-Preset",
+        "win11-msvc-debug",
+        "-SkipTests"
+      ],
+      "group": "build",
+      "problemMatcher": ["$msCompile"]
+    },
+    {
+      "label": "Run Headless Tests (Release)",
+      "type": "shell",
+      "command": "ctest",
+      "args": [
+        "--preset",
+        "win11-msvc-release",
+        "--output-on-failure",
+        "-E",
+        "_ui_tests$"
+      ],
+      "group": "test",
+      "dependsOn": ["Build AvsPrism (Release)"],
+      "problemMatcher": []
+    }
+  ]
+}

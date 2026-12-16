@@ -126,4 +126,21 @@ TEST_CASE("Release version, Inno Setup script, RTF license, and icon assets stay
     const std::string workflow = readTextFile(root / ".github/workflows/build.yml");
     REQUIRE(workflow.find("body_path: RELEASE_NOTES.md") != std::string::npos);
     REQUIRE(workflow.find("generate_release_notes: false") != std::string::npos);
+
+    // 8. VS Code C++23 IntelliSense & clean compile_commands.json sync stay intact
+    REQUIRE(cmake.find("CMAKE_EXPORT_COMPILE_COMMANDS ON") != std::string::npos);
+    REQUIRE(cmake.find("CMAKE_CXX_SCAN_FOR_MODULES OFF") != std::string::npos);
+
+    const std::string cpp_props = readTextFile(root / ".vscode/c_cpp_properties.json");
+    REQUIRE(cpp_props.find("\"c++23\"") != std::string::npos);
+    REQUIRE(cpp_props.find("compile_commands.json") != std::string::npos);
+
+    const std::string vscode_settings = readTextFile(root / ".vscode/settings.json");
+    REQUIRE(vscode_settings.find("\"c++23\"") != std::string::npos);
+    REQUIRE(vscode_settings.find("compile_commands.json") != std::string::npos);
+    REQUIRE(vscode_settings.find("\"*.h\": \"cpp\"") != std::string::npos);
+
+    REQUIRE(std::filesystem::exists(root / ".vscode/tasks.json"));
+    REQUIRE(std::filesystem::exists(root / ".vscode/launch.json"));
+    REQUIRE(std::filesystem::exists(root / ".clangd"));
 }

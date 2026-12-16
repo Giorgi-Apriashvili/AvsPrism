@@ -17,6 +17,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(AVSPRISM_BUILD_TESTS "Build AvsPrism unit and integration tests" ON)
 option(AVSPRISM_ENABLE_QT "Enable Qt 6 UI targets" ON)
@@ -48,4 +49,13 @@ if(AVSPRISM_BUILD_TESTS)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
         add_subdirectory(tests)
     endif()
+endif()
+
+if(CMAKE_EXPORT_COMPILE_COMMANDS)
+    add_custom_target(avsprism_sync_compile_commands ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_BINARY_DIR}/compile_commands.json"
+            "${CMAKE_SOURCE_DIR}/compile_commands.json"
+        COMMENT "Syncing compile_commands.json to workspace root"
+    )
 endif()
