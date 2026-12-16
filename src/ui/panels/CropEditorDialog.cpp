@@ -21,6 +21,7 @@ CropEditorDialog::CropEditorDialog(AppTheme theme, QWidget* parent)
       theme_(theme) {
     setWindowTitle(QStringLiteral("Crop Editor"));
     setWindowIcon(ThemeManager::makeAppIcon());
+    setAttribute(Qt::WA_QuitOnClose, false);
     setModal(false);
     setMinimumWidth(428);
 

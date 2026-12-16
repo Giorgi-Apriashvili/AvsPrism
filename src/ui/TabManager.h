@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QString>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -66,6 +68,8 @@ public:
     void seekActive(int frame);
     void clearActiveCache();
     void clearAllCaches();
+    void beginShutdownAll();
+    [[nodiscard]] bool shutdownForProcessExit(std::chrono::milliseconds timeout);
     void applyCacheSettings(int frame_cache_mb, int prefetch_ahead, int prefetch_behind);
     void setDefaultIsolationMode(engine::PluginIsolationMode mode) noexcept {
         default_isolation_ = mode;
@@ -90,7 +94,14 @@ signals:
     void tabWorkerCrashed(int tab_id, const avsprism::engine::WorkerCrashEvent& ev);
 
 private:
+    struct ClosingWorker {
+        std::shared_ptr<std::atomic<bool>> finished;
+        std::jthread thread;
+    };
+
     void attachScheduler(ScriptTab& tab);
+    void pruneFinishedClosingWorkers();
+    void enqueueAsyncShutdown(std::shared_ptr<engine::FrameScheduler> sched);
     [[nodiscard]] ScriptTab* findById(int tab_id) noexcept;
 
     std::shared_ptr<avs::AvsLibrary> library_;
@@ -101,7 +112,7 @@ private:
     int cache_mb_ = 512;
     engine::FrameSchedulerConfig sched_config_{};
     std::vector<std::unique_ptr<ScriptTab>> tabs_;
-    std::vector<std::jthread> closing_workers_;
+    std::vector<ClosingWorker> closing_workers_;
     int next_tab_id_ = 1;
     int active_index_ = -1;
     int compare_index_ = -1;

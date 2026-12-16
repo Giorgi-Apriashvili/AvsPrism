@@ -29,6 +29,7 @@ public:
     void setCliVariablesProvider(CliVarsProvider provider) {
         cli_vars_provider_ = std::move(provider);
     }
+    void cancelCliTool() { cli_runner_.cancel(); }
 
 signals:
     void cliToolBusyChanged(bool running, const QString& label);

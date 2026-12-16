@@ -12,14 +12,96 @@ TabManager::TabManager(std::shared_ptr<avs::AvsLibrary> library, QObject* parent
     : QObject(parent), library_(std::move(library)) {}
 
 TabManager::~TabManager() {
+    beginShutdownAll();
     for (auto& t : tabs_) {
         if (t && t->scheduler) {
-            t->scheduler->setCallbacks({});
             t->scheduler->shutdown();
         }
     }
     tabs_.clear();
     closing_workers_.clear();
+}
+
+void TabManager::pruneFinishedClosingWorkers() {
+    auto it = std::remove_if(closing_workers_.begin(), closing_workers_.end(),
+                             [](const ClosingWorker& cw) {
+                                 return !cw.finished ||
+                                        cw.finished->load(std::memory_order_acquire);
+                             });
+    closing_workers_.erase(it, closing_workers_.end());
+}
+
+void TabManager::enqueueAsyncShutdown(std::shared_ptr<engine::FrameScheduler> sched) {
+    if (!sched) {
+        return;
+    }
+    pruneFinishedClosingWorkers();
+    sched->requestStop();
+    auto done = std::make_shared<std::atomic<bool>>(false);
+    closing_workers_.push_back(ClosingWorker{
+        .finished = done,
+        .thread = std::jthread([s = std::move(sched), done]() mutable {
+            s->shutdown();
+            s.reset();
+            done->store(true, std::memory_order_release);
+        }),
+    });
+}
+
+void TabManager::beginShutdownAll() {
+    pruneFinishedClosingWorkers();
+    for (auto& t : tabs_) {
+        if (!t) {
+            continue;
+        }
+        t->last_frame.reset();
+        if (t->cache) {
+            t->cache->clear();
+        }
+        if (t->scheduler) {
+            t->scheduler->requestStop();
+        }
+    }
+}
+
+bool TabManager::shutdownForProcessExit(std::chrono::milliseconds timeout) {
+    beginShutdownAll();
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    bool all_clean = true;
+
+    for (auto& t : tabs_) {
+        if (!t || !t->scheduler) {
+            continue;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const auto rem = (now < deadline)
+                             ? std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
+                             : std::chrono::milliseconds(0);
+        if (t->scheduler->waitForStop(rem)) {
+            t->scheduler.reset();
+        } else {
+            // Leave wedged native plugin worker detached right before TerminateProcess.
+            (void)new std::shared_ptr<engine::FrameScheduler>(std::move(t->scheduler));
+            all_clean = false;
+        }
+    }
+    tabs_.clear();
+    active_index_ = -1;
+    compare_index_ = -1;
+
+    pruneFinishedClosingWorkers();
+    while (!closing_workers_.empty() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        pruneFinishedClosingWorkers();
+    }
+    if (!closing_workers_.empty()) {
+        for (auto& cw : closing_workers_) {
+            (void)new ClosingWorker(std::move(cw));
+        }
+        closing_workers_.clear();
+        all_clean = false;
+    }
+    return all_clean;
 }
 
 int TabManager::createTab(const QString& title, const QString& initial_script,
@@ -160,13 +242,12 @@ void TabManager::closeTab(int index) {
         return;
     }
     auto doomed_sched = std::move(tabs_[static_cast<std::size_t>(index)]->scheduler);
+    if (tabs_[static_cast<std::size_t>(index)]->cache) {
+        tabs_[static_cast<std::size_t>(index)]->cache->clear();
+    }
     if (doomed_sched) {
         // Shut down off the UI thread so closing a tab mid-indexing/rendering never freezes the UI.
-        doomed_sched->setCallbacks({});
-        closing_workers_.emplace_back([sched = std::move(doomed_sched)]() mutable {
-            sched->shutdown();
-            sched.reset();
-        });
+        enqueueAsyncShutdown(std::move(doomed_sched));
     }
     tabs_.erase(tabs_.begin() + index);
 
@@ -282,11 +363,7 @@ void TabManager::setTabIsolationMode(int index, engine::PluginIsolationMode mode
         return;
     }
     if (auto doomed = std::move(tab->scheduler)) {
-        doomed->setCallbacks({});
-        closing_workers_.emplace_back([sched = std::move(doomed)]() mutable {
-            sched->shutdown();
-            sched.reset();
-        });
+        enqueueAsyncShutdown(std::move(doomed));
     }
     tab->isolation_mode = mode;
     tab->worker_crashed = false;
@@ -305,11 +382,7 @@ void TabManager::respawnTabWorker(int index) {
         return;
     }
     if (auto doomed = std::move(tab->scheduler)) {
-        doomed->setCallbacks({});
-        closing_workers_.emplace_back([sched = std::move(doomed)]() mutable {
-            sched->shutdown();
-            sched.reset();
-        });
+        enqueueAsyncShutdown(std::move(doomed));
     }
     tab->worker_crashed = false;
     tab->worker_crash_detail.clear();

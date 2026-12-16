@@ -4,9 +4,14 @@
 
 #include <QApplication>
 
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <string_view>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 int main(int argc, char* argv[]) {
     avsprism::ui::MainWindowOptions options;
@@ -46,5 +51,11 @@ int main(int argc, char* argv[]) {
         }
     }
     window.show();
-    return app.exec();
+    const int exit_code = app.exec();
+    if (!window.shutdownForProcessExit(std::chrono::milliseconds(2000))) {
+#ifdef _WIN32
+        TerminateProcess(GetCurrentProcess(), static_cast<unsigned int>(exit_code));
+#endif
+    }
+    return exit_code;
 }

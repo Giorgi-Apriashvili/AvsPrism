@@ -37,6 +37,7 @@ ResizeCalculatorDialog::ResizeCalculatorDialog(const engine::ResizeCalcConfig& c
       theme_(theme) {
     setWindowTitle(QStringLiteral("Resize Calculator"));
     setWindowIcon(ThemeManager::makeAppIcon());
+    setAttribute(Qt::WA_QuitOnClose, false);
     setModal(false);
     setMinimumWidth(432);
 

@@ -23,6 +23,7 @@ AudioTrimDialog::AudioTrimDialog(AppTheme theme, QWidget* parent)
       theme_(theme) {
     setWindowTitle(QStringLiteral("Audio Trim Helper"));
     setWindowIcon(ThemeManager::makeAppIcon());
+    setAttribute(Qt::WA_QuitOnClose, false);
     setModal(false);
     setMinimumWidth(488);
 

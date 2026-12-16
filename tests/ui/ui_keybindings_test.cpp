@@ -1,4 +1,7 @@
 #include "ui/MainWindow.h"
+#include "ui/editor/CalltipWidget.h"
+#include "ui/editor/CompletionPopup.h"
+#include "ui/editor/HoverTooltipWidget.h"
 #include "ui/panels/KeybindingsPage.h"
 #include "ui/panels/SettingsDialog.h"
 
@@ -7,15 +10,23 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QProcess>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTest>
+
+#include <chrono>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace avsprism::ui {
 
@@ -228,6 +239,107 @@ private slots:
             QCoreApplication::sendEvent(win.previewPane()->viewport()->canvasWidget(), &new_z);
         }
         QVERIFY(win.previewPane()->viewport()->viewportState().fit_to_window);
+    }
+
+    void floatingDialogsAndProcessExitCleanShutdown() {
+        // Part A: In-process floating tool dialogs & popups never block quitOnLastWindowClosed,
+        // and closing MainWindow hides them and releases cached frames immediately.
+        {
+            MainWindowOptions opts;
+            opts.enable_session_persistence = false;
+            opts.initial_theme = AppTheme::Dark;
+            opts.theme_override = true;
+            MainWindow win(opts);
+            win.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+            // Wait for Demo.avs frame 0 to populate FrameCache
+            QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                         win.tabManager()->activeTab()->clip_info.has_value() &&
+                                         win.tabManager()->activeTab()->cache->stats().used_bytes > 0,
+                                     8000);
+
+            win.openCropEditor();
+            win.openResizeCalculator();
+            win.openAudioTrimHelper();
+            QApplication::processEvents();
+
+            QVERIFY(win.cropEditorDialog() != nullptr);
+            QVERIFY(win.cropEditorDialog()->isVisible());
+            QVERIFY(!win.cropEditorDialog()->testAttribute(Qt::WA_QuitOnClose));
+
+            QVERIFY(win.resizeCalculatorDialog() != nullptr);
+            QVERIFY(win.resizeCalculatorDialog()->isVisible());
+            QVERIFY(!win.resizeCalculatorDialog()->testAttribute(Qt::WA_QuitOnClose));
+
+            QVERIFY(win.audioTrimDialog() != nullptr);
+            QVERIFY(win.audioTrimDialog()->isVisible());
+            QVERIFY(!win.audioTrimDialog()->testAttribute(Qt::WA_QuitOnClose));
+
+            CalltipWidget calltip(&win);
+            CompletionPopup popup(&win);
+            HoverTooltipWidget hover(&win);
+            QVERIFY(!calltip.testAttribute(Qt::WA_QuitOnClose));
+            QVERIFY(!popup.testAttribute(Qt::WA_QuitOnClose));
+            QVERIFY(!hover.testAttribute(Qt::WA_QuitOnClose));
+
+            win.close();
+            QApplication::processEvents();
+
+            QVERIFY(!win.cropEditorDialog()->isVisible());
+            QVERIFY(!win.resizeCalculatorDialog()->isVisible());
+            QVERIFY(!win.audioTrimDialog()->isVisible());
+            QCOMPARE(win.tabManager()->activeTab()->cache->stats().used_bytes,
+                     static_cast<std::size_t>(0));
+
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                if (top->isVisible()) {
+                    QVERIFY(!top->testAttribute(Qt::WA_QuitOnClose));
+                }
+            }
+            QVERIFY(win.shutdownForProcessExit(std::chrono::milliseconds(1500)));
+        }
+
+#ifdef _WIN32
+        // Part B: Real AvsPrism.exe subprocess exits cleanly (code 0) when MainWindow receives WM_CLOSE
+        const QString exe_path =
+            QCoreApplication::applicationDirPath() + QStringLiteral("/AvsPrism.exe");
+        if (QFileInfo::exists(exe_path)) {
+            QProcess proc;
+            proc.start(exe_path, {QStringLiteral("--no-session")});
+            QVERIFY(proc.waitForStarted(5000));
+
+            struct FindCtx {
+                DWORD pid = 0;
+                HWND hwnd = nullptr;
+            };
+            FindCtx ctx{static_cast<DWORD>(proc.processId()), nullptr};
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (ctx.hwnd == nullptr && std::chrono::steady_clock::now() < deadline) {
+                EnumWindows(
+                    [](HWND h, LPARAM lp) -> BOOL {
+                        auto* c = reinterpret_cast<FindCtx*>(lp);
+                        DWORD wpid = 0;
+                        GetWindowThreadProcessId(h, &wpid);
+                        if (wpid == c->pid && IsWindowVisible(h) && GetWindow(h, GW_OWNER) == nullptr) {
+                            c->hwnd = h;
+                            return FALSE;
+                        }
+                        return TRUE;
+                    },
+                    reinterpret_cast<LPARAM>(&ctx));
+                if (ctx.hwnd == nullptr) {
+                    QTest::qWait(50);
+                }
+            }
+            QVERIFY2(ctx.hwnd != nullptr, "Timed out waiting for AvsPrism.exe main window");
+            PostMessageW(ctx.hwnd, WM_CLOSE, 0, 0);
+            QVERIFY2(proc.waitForFinished(5000),
+                     "AvsPrism.exe stayed alive after WM_CLOSE instead of exiting cleanly");
+            QCOMPARE(proc.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(proc.exitCode(), 0);
+        }
+#endif
     }
 };
 

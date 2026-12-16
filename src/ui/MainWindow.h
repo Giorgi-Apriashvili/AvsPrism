@@ -39,6 +39,7 @@
 #include <QToolButton>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -86,6 +87,8 @@ public:
                             bool auto_check_updates = false);
     [[nodiscard]] const engine::AppSettings& settings() const noexcept { return settings_; }
     [[nodiscard]] bool isClosingForUpdate() const noexcept { return closing_for_update_; }
+    [[nodiscard]] bool shutdownForProcessExit(
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
     [[nodiscard]] QAction* registeredAction(engine::ActionId id) const noexcept;
 
     [[nodiscard]] EditorPane* editorPane() noexcept { return editor_; }
@@ -197,6 +200,7 @@ private:
     void saveSettingsPatch(const std::function<void(engine::AppSettings&)>& patch_fn);
     void reloadSettingsFromDiskPreservingRuntime();
     void flushRuntimeStateBeforeExit();
+    void stopRuntimeAndCloseAuxiliaryWindows();
     void updateStatusAvsLabel(std::size_t plugins, std::size_t internals);
     void updateStatusClipInfo();
     void updateTelemetryDisplay();

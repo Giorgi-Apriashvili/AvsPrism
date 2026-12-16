@@ -193,11 +193,60 @@ MainWindow::~MainWindow() {
     bg_pool_.shutdown();
 }
 
+void MainWindow::stopRuntimeAndCloseAuxiliaryWindows() {
+    if (debounce_timer_ != nullptr) debounce_timer_->stop();
+    if (autosave_timer_ != nullptr) autosave_timer_->stop();
+    if (activity_timer_ != nullptr) activity_timer_->stop();
+    if (flash_timer_ != nullptr) flash_timer_->stop();
+    if (audio_playhead_timer_ != nullptr) audio_playhead_timer_->stop();
+
+    if (preview_ != nullptr && preview_->playback().state() == engine::PlaybackState::Playing) {
+        preview_->stopPlayback();
+    }
+    stopAudioTrimLoop();
+    cancelAsyncAutocrop();
+    audio_engine_.stop();
+    if (macro_panel_ != nullptr) {
+        macro_panel_->cancelCliTool();
+    }
+    if (editor_ != nullptr) {
+        editor_->hidePopups();
+    }
+    closeCropEditor();
+    closeAudioTrimHelper();
+    if (resize_calc_ != nullptr) {
+        resize_calc_->close();
+    }
+    if (preview_ != nullptr) {
+        preview_->viewport()->clearPrimaryFrame();
+        preview_->clearCompareFrame();
+    }
+    if (inspector_ != nullptr) {
+        inspector_->setFrame(nullptr);
+    }
+    if (tabs_ != nullptr) {
+        tabs_->beginShutdownAll();
+    }
+    bg_pool_.requestStop();
+}
+
+bool MainWindow::shutdownForProcessExit(std::chrono::milliseconds timeout) {
+    stopRuntimeAndCloseAuxiliaryWindows();
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    const bool tabs_ok = (tabs_ == nullptr) || tabs_->shutdownForProcessExit(timeout);
+    const auto now = std::chrono::steady_clock::now();
+    const auto rem = (now < deadline)
+                         ? std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now)
+                         : std::chrono::milliseconds(0);
+    const bool pool_ok = bg_pool_.shutdownAndWait(rem);
+    return tabs_ok && pool_ok;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (!closing_for_update_) {
         flushRuntimeStateBeforeExit();
     }
-    audio_engine_.stop();
+    stopRuntimeAndCloseAuxiliaryWindows();
     QMainWindow::closeEvent(event);
 }
 

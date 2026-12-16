@@ -41,6 +41,7 @@ HoverTooltipWidget::HoverTooltipWidget(QWidget* parent)
     : QFrame(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus) {
     setObjectName(QStringLiteral("HoverTooltipWidget"));
     setAttribute(Qt::WA_ShowWithoutActivating, true);
+    setAttribute(Qt::WA_QuitOnClose, false);
     setFocusPolicy(Qt::NoFocus);
     setMaximumWidth(540);
 

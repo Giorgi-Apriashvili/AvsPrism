@@ -15,6 +15,7 @@ CalltipWidget::CalltipWidget(QWidget* parent)
     : QFrame(parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus) {
     setObjectName(QStringLiteral("CalltipWidget"));
     setAttribute(Qt::WA_ShowWithoutActivating, true);
+    setAttribute(Qt::WA_QuitOnClose, false);
     setFocusPolicy(Qt::NoFocus);
     setMaximumWidth(580);
 
