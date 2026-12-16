@@ -241,6 +241,174 @@ private slots:
         QVERIFY(win.previewPane()->viewport()->viewportState().fit_to_window);
     }
 
+    void numberKeyTabSwitchingAcrossPreviewTimelineAndEditor() {
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+
+        MainWindow win(opts);
+        win.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+        // Ensure 3 distinct tabs exist with matching clip lengths for shared timeline
+        win.editorPane()->setText(QStringLiteral("BlankClip(length=120, width=320, height=240)\n"));
+        win.triggerReload();
+        win.registeredAction(engine::ActionId::FileNewTab)->trigger();
+        win.editorPane()->setText(
+            QStringLiteral("BlankClip(length=120, width=320, height=240, color=$204060)\n"));
+        win.triggerReload();
+        win.registeredAction(engine::ActionId::FileNewTab)->trigger();
+        win.editorPane()->setText(
+            QStringLiteral("BlankClip(length=120, width=320, height=240, color=$604020)\n"));
+        win.triggerReload();
+        QCOMPARE(win.tabManager()->count(), 3);
+
+        // Wait for all 3 tabs to compile their 120-frame scripts, then jump to frame 12
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->num_frames == 120 &&
+                                     win.tabManager()->tabAt(1)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(1)->clip_info->num_frames == 120 &&
+                                     win.tabManager()->tabAt(2)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(2)->clip_info->num_frames == 120,
+                                 8000);
+        win.selectTab(0);
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab()->last_frame != nullptr, 4000);
+        win.previewPane()->jumpToFrame(12);
+        QTRY_COMPARE_WITH_TIMEOUT(win.previewPane()->timeline()->currentFrame(), 12, 4000);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+
+        // 1. Bare 1..3 (and Keypad digits) while VideoViewport has focus switch tabs & keep focus
+        win.previewPane()->focusPreview();
+        QApplication::processEvents();
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        auto sendPreviewKey = [&](int key, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+            QKeyEvent ev(QEvent::KeyPress, key, mods);
+            QCoreApplication::sendEvent(win.previewPane()->viewport()->canvasWidget(), &ev);
+            QApplication::processEvents();
+        };
+
+        sendPreviewKey(Qt::Key_2);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+        QCOMPARE(win.tabManager()->activeTab()->current_frame, 12);
+
+        sendPreviewKey(Qt::Key_3);
+        QCOMPARE(win.tabManager()->activeIndex(), 2);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        sendPreviewKey(Qt::Key_1);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        // Numpad 2 (KeypadModifier) also switches to Tab 2
+        sendPreviewKey(Qt::Key_2, Qt::KeypadModifier);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        // Out-of-range digits (5, 9) are clean no-ops
+        sendPreviewKey(Qt::Key_5);
+        sendPreviewKey(Qt::Key_9);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        // 2. Bare 1..3 while TimelineWidget has focus switch tabs & keep timeline focused
+        win.previewPane()->timeline()->setFocus();
+        QApplication::processEvents();
+        QVERIFY(win.previewPane()->timeline()->hasFocus());
+        {
+            QKeyEvent k3(QEvent::KeyPress, Qt::Key_3, Qt::NoModifier);
+            QCoreApplication::sendEvent(win.previewPane()->timeline(), &k3);
+            QApplication::processEvents();
+        }
+        QCOMPARE(win.tabManager()->activeIndex(), 2);
+        QVERIFY(win.previewPane()->timeline()->hasFocus());
+        {
+            QKeyEvent k1(QEvent::KeyPress, Qt::Key_1, Qt::NoModifier);
+            QCoreApplication::sendEvent(win.previewPane()->timeline(), &k1);
+            QApplication::processEvents();
+        }
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QVERIFY(win.previewPane()->timeline()->hasFocus());
+
+        // 3. In Scintilla Editor: bare 1, 2, 3 type into script; Alt+3 switches tabs & swallows WM_SYSCHAR
+        win.editorPane()->focusEditor();
+        QApplication::processEvents();
+        win.editorPane()->setText(QStringLiteral("# "));
+        win.editorPane()->gotoLineColumn(1, 3);
+#ifdef _WIN32
+        auto* sci = static_cast<HWND>(win.editorPane()->editor()->nativeScintillaHwnd());
+        QVERIFY(sci != nullptr);
+        for (wchar_t d : {L'1', L'2', L'3'}) {
+            SendMessageW(sci, WM_KEYDOWN, static_cast<WPARAM>(d), 0);
+            SendMessageW(sci, WM_CHAR, static_cast<WPARAM>(d), 0);
+            SendMessageW(sci, WM_KEYUP, static_cast<WPARAM>(d), 0);
+        }
+        QApplication::processEvents();
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QCOMPARE(win.editorPane()->text(), QStringLiteral("# 123"));
+
+        // Authentic Win32 Alt+3 (WM_SYSKEYDOWN + WM_SYSCHAR with context bit 29 set)
+        const LPARAM alt_lp = static_cast<LPARAM>(1LL << 29);
+        SendMessageW(sci, WM_SYSKEYDOWN, static_cast<WPARAM>('3'), alt_lp);
+        SendMessageW(sci, WM_SYSCHAR, static_cast<WPARAM>(L'3'), alt_lp);
+        SendMessageW(sci, WM_KEYUP, static_cast<WPARAM>('3'), 0);
+        QApplication::processEvents();
+        QCOMPARE(win.tabManager()->activeIndex(), 2);
+        QVERIFY(win.editorPane()->editor()->hasEditorFocus());
+
+        // Verify WM_SYSCHAR reset swallow_next_char_ so typing 'X' immediately afterward works
+        win.editorPane()->setText(QStringLiteral("# "));
+        win.editorPane()->gotoLineColumn(1, 3);
+        SendMessageW(sci, WM_KEYDOWN, static_cast<WPARAM>('X'), 0);
+        SendMessageW(sci, WM_CHAR, static_cast<WPARAM>(L'X'), 0);
+        SendMessageW(sci, WM_KEYUP, static_cast<WPARAM>('X'), 0);
+        QApplication::processEvents();
+        QCOMPARE(win.editorPane()->text(), QStringLiteral("# X"));
+#endif
+
+        // 4. Global Alt+1 / Alt+2 work from VideoViewport and ToolDrawer via MainWindow::eventFilter
+        win.previewPane()->focusPreview();
+        QApplication::processEvents();
+        sendPreviewKey(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+        {
+            QKeyEvent alt2(QEvent::KeyPress, Qt::Key_2, Qt::AltModifier);
+            QCoreApplication::sendEvent(win.toolDrawer(), &alt2);
+            QApplication::processEvents();
+        }
+        QCOMPARE(win.tabManager()->activeIndex(), 1);
+
+        // 5. Live rebinding PreviewTab2 -> '8' takes effect immediately
+        auto cfg = win.settings();
+        cfg.keybindings.setBinding(engine::ActionId::PreviewTab2, {engine::kModNone, '8'});
+        win.applySettings(cfg, /*persist=*/false);
+        QApplication::processEvents();
+
+        win.selectTab(0);
+        win.previewPane()->focusPreview();
+        QApplication::processEvents();
+        sendPreviewKey(Qt::Key_2);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);  // old '2' no longer switches to Tab 2
+        sendPreviewKey(Qt::Key_8);
+        QCOMPARE(win.tabManager()->activeIndex(), 1);  // new '8' switches to Tab 2
+
+        // 6. Out-of-range & Empty State safety (closing all tabs then pressing Alt+1 is a safe no-op)
+        while (win.tabManager()->count() > 0) {
+            win.registeredAction(engine::ActionId::FileCloseTab)->trigger();
+        }
+        QVERIFY(win.isEmptyState());
+        {
+            QKeyEvent alt1(QEvent::KeyPress, Qt::Key_1, Qt::AltModifier);
+            QCoreApplication::sendEvent(win.emptyStateWidget(), &alt1);
+            QApplication::processEvents();
+        }
+        QVERIFY(win.isEmptyState());
+    }
+
     void floatingDialogsAndProcessExitCleanShutdown() {
         // Part A: In-process floating tool dialogs & popups never block quitOnLastWindowClosed,
         // and closing MainWindow hides them and releases cached frames immediately.

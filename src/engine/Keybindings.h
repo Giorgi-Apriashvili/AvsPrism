@@ -105,6 +105,15 @@ enum class ActionId : std::uint16_t {
     FileCloseTab,
     FileNextTab,
     FilePrevTab,
+    FileTab1,
+    FileTab2,
+    FileTab3,
+    FileTab4,
+    FileTab5,
+    FileTab6,
+    FileTab7,
+    FileTab8,
+    FileTab9,
     FileSaveSnapshot,
     FileCopyFrame,
     FileReload,
@@ -150,6 +159,15 @@ enum class ActionId : std::uint16_t {
     PreviewZoomOut,
     PreviewZoom100,
     PreviewZoomFit,
+    PreviewTab1,
+    PreviewTab2,
+    PreviewTab3,
+    PreviewTab4,
+    PreviewTab5,
+    PreviewTab6,
+    PreviewTab7,
+    PreviewTab8,
+    PreviewTab9,
 
     // View & Workspace
     ViewToggleFocus,
@@ -177,6 +195,27 @@ struct ActionMetadata {
     KeyChord default_primary{};
     KeyChord default_secondary{};
 };
+
+[[nodiscard]] constexpr std::optional<int> tabIndexForAction(ActionId id) noexcept {
+    const auto raw = static_cast<std::uint16_t>(id);
+    const auto f1 = static_cast<std::uint16_t>(ActionId::FileTab1);
+    const auto f9 = static_cast<std::uint16_t>(ActionId::FileTab9);
+    if (raw >= f1 && raw <= f9) {
+        return static_cast<int>(raw - f1);
+    }
+    const auto p1 = static_cast<std::uint16_t>(ActionId::PreviewTab1);
+    const auto p9 = static_cast<std::uint16_t>(ActionId::PreviewTab9);
+    if (raw >= p1 && raw <= p9) {
+        return static_cast<int>(raw - p1);
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] constexpr bool isGlobalTabSwitchAction(ActionId id) noexcept {
+    const auto raw = static_cast<std::uint16_t>(id);
+    return raw >= static_cast<std::uint16_t>(ActionId::FileTab1) &&
+           raw <= static_cast<std::uint16_t>(ActionId::FileTab9);
+}
 
 [[nodiscard]] std::span<const ActionMetadata> allActionMetadata() noexcept;
 [[nodiscard]] const ActionMetadata* findActionMetadata(ActionId id) noexcept;

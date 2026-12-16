@@ -80,6 +80,34 @@ TEST_CASE("Default KeybindingMap has unique keys, zero default conflicts, and sc
             ActionId::EditToggleComment);
     REQUIRE(defaults.matchChord({kModCtrl, vk::F4}, ShortcutScope::Global) ==
             ActionId::FileCloseTab);
+
+    // Direct tab switching: bare 1..9 (and Numpad 1..9) in Preview only; Alt+1..9 globally
+    for (int i = 0; i < 9; ++i) {
+        const auto digit_vk = static_cast<std::uint32_t>('1' + i);
+        const auto numpad_vk = static_cast<std::uint32_t>(0x61 + i);
+        const auto prev_act = static_cast<ActionId>(
+            static_cast<std::uint16_t>(ActionId::PreviewTab1) + static_cast<std::uint16_t>(i));
+        const auto file_act = static_cast<ActionId>(
+            static_cast<std::uint16_t>(ActionId::FileTab1) + static_cast<std::uint16_t>(i));
+
+        REQUIRE(tabIndexForAction(prev_act) == i);
+        REQUIRE(tabIndexForAction(file_act) == i);
+        REQUIRE(isGlobalTabSwitchAction(file_act));
+        REQUIRE_FALSE(isGlobalTabSwitchAction(prev_act));
+
+        REQUIRE(defaults.matchChord({kModNone, digit_vk}, ShortcutScope::Preview) == prev_act);
+        REQUIRE(defaults.matchChord({kModNone, KeyChord::normalizeVk(numpad_vk)},
+                                    ShortcutScope::Preview) == prev_act);
+        REQUIRE_FALSE(defaults.matchChord({kModNone, digit_vk}, ShortcutScope::Editor).has_value());
+
+        REQUIRE(defaults.matchChord({kModAlt, digit_vk}, ShortcutScope::Editor) == file_act);
+        REQUIRE(defaults.matchChord({kModAlt, digit_vk}, ShortcutScope::Preview) == file_act);
+        // Ctrl+Alt+digit (AltGr on international keyboards) must not trigger Alt+digit tab switch
+        REQUIRE_FALSE(defaults.matchChord({kModCtrl | kModAlt, digit_vk}, ShortcutScope::Editor)
+                          .has_value());
+    }
+    REQUIRE_FALSE(tabIndexForAction(ActionId::FileNextTab).has_value());
+    REQUIRE_FALSE(isGlobalTabSwitchAction(ActionId::FileNextTab));
 }
 
 TEST_CASE("KeybindingMap supports rebinding, conflict detection, unbinding, and reset",

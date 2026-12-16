@@ -55,6 +55,15 @@ PreviewPane::PreviewPane(std::shared_ptr<render::D3D11Device> device, QWidget* p
             case PreviewKeyAction::ZoomOut: viewport_->zoomByFactor(1.0 / 1.25); break;
             case PreviewKeyAction::Zoom100: viewport_->setZoomPercent(100.0); break;
             case PreviewKeyAction::ZoomFit: viewport_->setFitToWindow(); break;
+            case PreviewKeyAction::SelectTab1: emit selectTabRequested(0); break;
+            case PreviewKeyAction::SelectTab2: emit selectTabRequested(1); break;
+            case PreviewKeyAction::SelectTab3: emit selectTabRequested(2); break;
+            case PreviewKeyAction::SelectTab4: emit selectTabRequested(3); break;
+            case PreviewKeyAction::SelectTab5: emit selectTabRequested(4); break;
+            case PreviewKeyAction::SelectTab6: emit selectTabRequested(5); break;
+            case PreviewKeyAction::SelectTab7: emit selectTabRequested(6); break;
+            case PreviewKeyAction::SelectTab8: emit selectTabRequested(7); break;
+            case PreviewKeyAction::SelectTab9: emit selectTabRequested(8); break;
             case PreviewKeyAction::FocusEditor: emit focusEditorRequested(); break;
         }
     };

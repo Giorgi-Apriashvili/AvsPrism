@@ -33,6 +33,15 @@ enum class PreviewKeyAction : std::uint8_t {
     ZoomOut,
     Zoom100,
     ZoomFit,
+    SelectTab1,
+    SelectTab2,
+    SelectTab3,
+    SelectTab4,
+    SelectTab5,
+    SelectTab6,
+    SelectTab7,
+    SelectTab8,
+    SelectTab9,
     FocusEditor,
 };
 

@@ -8,6 +8,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPainter>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -82,10 +83,25 @@ private:
     AppTheme theme_ = AppTheme::Dark;
 };
 
+QList<QAction*> flattenMenuActions(const QList<QAction*>& input) {
+    QList<QAction*> out;
+    for (QAction* act : input) {
+        if (act == nullptr) {
+            continue;
+        }
+        if (QMenu* sub = act->menu()) {
+            out.append(flattenMenuActions(sub->actions()));
+        } else {
+            out.push_back(act);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 CommandPalette::CommandPalette(const QList<QAction*>& actions, AppTheme theme, QWidget* parent)
-    : QDialog(parent), actions_(actions), theme_(theme) {
+    : QDialog(parent), actions_(flattenMenuActions(actions)), theme_(theme) {
     setWindowTitle(QStringLiteral("Command Palette"));
     resize(560, 380);
 

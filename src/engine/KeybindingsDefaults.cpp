@@ -8,7 +8,7 @@ namespace avsprism::engine {
 
 namespace {
 
-constexpr std::array<ActionMetadata, 58> kActions = {{
+constexpr std::array<ActionMetadata, 76> kActions = {{
     // File & Tabs
     {ActionId::FileNewTab, "file.new_tab", "New Script", ActionCategory::FileTabs,
      ShortcutScope::Global, {kModCtrl, 'N'}, {}},
@@ -24,6 +24,24 @@ constexpr std::array<ActionMetadata, 58> kActions = {{
      ShortcutScope::Global, {kModCtrl, vk::Tab}, {kModCtrl, vk::PageDown}},
     {ActionId::FilePrevTab, "file.prev_tab", "Previous Tab", ActionCategory::FileTabs,
      ShortcutScope::Global, {kModCtrl | kModShift, vk::Tab}, {kModCtrl, vk::PageUp}},
+    {ActionId::FileTab1, "file.tab_1", "Switch to Tab 1", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '1'}, {}},
+    {ActionId::FileTab2, "file.tab_2", "Switch to Tab 2", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '2'}, {}},
+    {ActionId::FileTab3, "file.tab_3", "Switch to Tab 3", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '3'}, {}},
+    {ActionId::FileTab4, "file.tab_4", "Switch to Tab 4", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '4'}, {}},
+    {ActionId::FileTab5, "file.tab_5", "Switch to Tab 5", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '5'}, {}},
+    {ActionId::FileTab6, "file.tab_6", "Switch to Tab 6", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '6'}, {}},
+    {ActionId::FileTab7, "file.tab_7", "Switch to Tab 7", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '7'}, {}},
+    {ActionId::FileTab8, "file.tab_8", "Switch to Tab 8", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '8'}, {}},
+    {ActionId::FileTab9, "file.tab_9", "Switch to Tab 9", ActionCategory::FileTabs,
+     ShortcutScope::Global, {kModAlt, '9'}, {}},
     {ActionId::FileSaveSnapshot, "file.save_snapshot", "Save Frame Snapshot...",
      ActionCategory::FileTabs, ShortcutScope::Global, {kModCtrl | kModAlt, 'S'}, {}},
     {ActionId::FileCopyFrame, "file.copy_frame", "Copy Frame to Clipboard",
@@ -108,6 +126,24 @@ constexpr std::array<ActionMetadata, 58> kActions = {{
      ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '0'}, {}},
     {ActionId::PreviewZoomFit, "preview.zoom_fit", "Fit to Window (Preview)",
      ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, 'F'}, {}},
+    {ActionId::PreviewTab1, "preview.tab_1", "Switch to Tab 1 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '1'}, {}},
+    {ActionId::PreviewTab2, "preview.tab_2", "Switch to Tab 2 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '2'}, {}},
+    {ActionId::PreviewTab3, "preview.tab_3", "Switch to Tab 3 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '3'}, {}},
+    {ActionId::PreviewTab4, "preview.tab_4", "Switch to Tab 4 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '4'}, {}},
+    {ActionId::PreviewTab5, "preview.tab_5", "Switch to Tab 5 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '5'}, {}},
+    {ActionId::PreviewTab6, "preview.tab_6", "Switch to Tab 6 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '6'}, {}},
+    {ActionId::PreviewTab7, "preview.tab_7", "Switch to Tab 7 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '7'}, {}},
+    {ActionId::PreviewTab8, "preview.tab_8", "Switch to Tab 8 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '8'}, {}},
+    {ActionId::PreviewTab9, "preview.tab_9", "Switch to Tab 9 (Preview)",
+     ActionCategory::PreviewFocus, ShortcutScope::Preview, {kModNone, '9'}, {}},
 
     // View & Workspace
     {ActionId::ViewToggleFocus, "view.toggle_focus", "Switch Focus: Editor / Video",

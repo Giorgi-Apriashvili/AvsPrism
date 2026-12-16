@@ -267,6 +267,14 @@ void MainWindow::buildMenus() {
     auto* act_close = file_menu->addAction(QStringLiteral("&Close Tab"));
     auto* act_next_tab = file_menu->addAction(QStringLiteral("Next Tab"));
     auto* act_prev_tab = file_menu->addAction(QStringLiteral("Previous Tab"));
+    auto* switch_tab_menu = file_menu->addMenu(QStringLiteral("Switch to &Tab"));
+    for (int i = 0; i < 9; ++i) {
+        auto* act_tab = switch_tab_menu->addAction(QStringLiteral("Switch to Tab &%1").arg(i + 1));
+        const auto act_id = static_cast<engine::ActionId>(
+            static_cast<std::uint16_t>(engine::ActionId::FileTab1) + static_cast<std::uint16_t>(i));
+        registerAction(act_id, act_tab);
+        connect(act_tab, &QAction::triggered, this, [this, i]() { selectTab(i); });
+    }
     file_menu->addSeparator();
     auto* act_snap = file_menu->addAction(QStringLiteral("Save Frame S&napshot..."));
     auto* act_copy_img = file_menu->addAction(QStringLiteral("Copy Frame to &Clipboard"));
@@ -832,6 +840,7 @@ void MainWindow::connectSignals() {
     });
 
     connect(preview_, &PreviewPane::focusEditorRequested, editor_, &EditorPane::focusEditor);
+    connect(preview_, &PreviewPane::selectTabRequested, this, &MainWindow::selectTab);
     connect(preview_, &PreviewPane::previewFocusChanged, this, [this](bool focused) {
         if (focused) {
             updateFocusBadge(true);
@@ -1223,6 +1232,7 @@ void MainWindow::refreshTabTitle(int index) {
         const QString lbl = t->dirty ? (QStringLiteral("\u2022 ") + t->title) : t->title;
         tab_bar_->setTabText(index, lbl);
     }
+    refreshTabTooltips();
 }
 
 void MainWindow::newTab(const QString& title, const QString& script,
@@ -1235,6 +1245,7 @@ void MainWindow::newTab(const QString& title, const QString& script,
         attachTabCloseButton(idx);
         tab_bar_->setCurrentIndex(idx);
     }
+    refreshTabTooltips();
     onActiveTabChanged(idx);
     tabs_->compileTab(idx, script);
 }
@@ -1382,6 +1393,7 @@ void MainWindow::onTabCloseRequested(int index) {
         enterEmptyState();
         return;
     }
+    refreshTabTooltips();
     onActiveTabChanged(tabs_->activeIndex());
 }
 

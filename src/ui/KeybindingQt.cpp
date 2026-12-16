@@ -195,6 +195,15 @@ std::optional<PreviewKeyAction> mapPreviewKeyEvent(const QKeyEvent* event,
             case engine::ActionId::PreviewZoomOut: return PreviewKeyAction::ZoomOut;
             case engine::ActionId::PreviewZoom100: return PreviewKeyAction::Zoom100;
             case engine::ActionId::PreviewZoomFit: return PreviewKeyAction::ZoomFit;
+            case engine::ActionId::PreviewTab1: return PreviewKeyAction::SelectTab1;
+            case engine::ActionId::PreviewTab2: return PreviewKeyAction::SelectTab2;
+            case engine::ActionId::PreviewTab3: return PreviewKeyAction::SelectTab3;
+            case engine::ActionId::PreviewTab4: return PreviewKeyAction::SelectTab4;
+            case engine::ActionId::PreviewTab5: return PreviewKeyAction::SelectTab5;
+            case engine::ActionId::PreviewTab6: return PreviewKeyAction::SelectTab6;
+            case engine::ActionId::PreviewTab7: return PreviewKeyAction::SelectTab7;
+            case engine::ActionId::PreviewTab8: return PreviewKeyAction::SelectTab8;
+            case engine::ActionId::PreviewTab9: return PreviewKeyAction::SelectTab9;
             default: break;
         }
     }

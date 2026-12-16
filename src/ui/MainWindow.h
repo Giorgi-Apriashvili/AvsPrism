@@ -118,6 +118,7 @@ public:
     }
     void triggerReload() { reloadActiveTab(); }
     void toggleFocus() { toggleFocusBetweenPanes(); }
+    void selectTab(int index);
     void openCropEditor();
     void closeCropEditor();
     void openResizeCalculator();
@@ -148,6 +149,7 @@ private:
                 const std::filesystem::path& path = {});
     void attachTabCloseButton(int index);
     void refreshTabTitle(int index);
+    void refreshTabTooltips();
     void onActiveTabChanged(int index);
     void onTabCloseRequested(int index);
     void enterEmptyState();

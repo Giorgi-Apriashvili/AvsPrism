@@ -174,7 +174,8 @@ LRESULT CALLBACK AvsScintillaEditor::subclassProc(HWND hwnd, UINT msg, WPARAM wp
     } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0 ||
+                         (msg == WM_SYSKEYDOWN && (lparam & (1LL << 29)) != 0);
         const auto vk = static_cast<unsigned int>(wparam);
 
         if (self->key_interceptor_ && self->key_interceptor_(vk, ctrl, shift, alt)) {
@@ -187,13 +188,14 @@ LRESULT CALLBACK AvsScintillaEditor::subclassProc(HWND hwnd, UINT msg, WPARAM wp
             self->swallow_next_char_ = true;
             return 0;
         }
-    } else if (msg == WM_CHAR) {
+    } else if (msg == WM_CHAR || msg == WM_SYSCHAR) {
         if (self->swallow_next_char_) {
             self->swallow_next_char_ = false;
             return 0;
         }
         const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0 ||
+                         (msg == WM_SYSCHAR && (lparam & (1LL << 29)) != 0);
         if (ctrl && !alt &&
             (wparam == ' ' || (wparam < 32 && wparam != '\t' && wparam != '\r' && wparam != '\n'))) {
             return 0;

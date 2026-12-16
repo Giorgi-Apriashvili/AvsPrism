@@ -43,7 +43,63 @@ void MainWindow::cycleTab(int delta) {
         return;
     }
     const int next = (tabs_->activeIndex() + delta + tabs_->count()) % tabs_->count();
-    tab_bar_->setCurrentIndex(next);
+    selectTab(next);
+}
+
+void MainWindow::selectTab(int index) {
+    if (tabs_ == nullptr || index < 0 || index >= tabs_->count()) {
+        return;
+    }
+    const bool preview_focused = preview_ != nullptr && preview_->viewport()->hasPreviewFocus();
+    const bool timeline_focused = preview_ != nullptr && preview_->timeline()->hasFocus();
+    const bool editor_focused = editor_ != nullptr && editor_->editor()->hasEditorFocus();
+
+    if (tab_bar_->currentIndex() != index) {
+        tab_bar_->setCurrentIndex(index);
+    }
+
+    if (preview_focused && !preview_->viewport()->hasPreviewFocus()) {
+        preview_->focusPreview();
+    } else if (timeline_focused && !preview_->timeline()->hasFocus()) {
+        preview_->timeline()->setFocus(Qt::ShortcutFocusReason);
+    } else if (editor_focused && !editor_->editor()->hasEditorFocus()) {
+        editor_->focusEditor();
+    }
+}
+
+void MainWindow::refreshTabTooltips() {
+    if (tab_bar_ == nullptr || tabs_ == nullptr) {
+        return;
+    }
+    for (int i = 0; i < tab_bar_->count(); ++i) {
+        const auto* t = tabs_->tabAt(i);
+        QString base = (t != nullptr && !t->file_path.empty())
+                           ? QString::fromStdWString(t->file_path.wstring())
+                           : (t != nullptr ? t->title : tab_bar_->tabText(i));
+        if (i < 9) {
+            const auto file_id = static_cast<engine::ActionId>(
+                static_cast<std::uint16_t>(engine::ActionId::FileTab1) +
+                static_cast<std::uint16_t>(i));
+            const auto prev_id = static_cast<engine::ActionId>(
+                static_cast<std::uint16_t>(engine::ActionId::PreviewTab1) +
+                static_cast<std::uint16_t>(i));
+            const QString global_sc = formatShortcutHint(settings_.keybindings, file_id);
+            const QString prev_sc = formatShortcutHint(settings_.keybindings, prev_id);
+            QStringList hints;
+            if (!prev_sc.isEmpty()) {
+                hints.push_back(QStringLiteral("%1 in Preview").arg(prev_sc));
+            }
+            if (!global_sc.isEmpty()) {
+                hints.push_back(global_sc);
+            }
+            if (!hints.isEmpty()) {
+                base += QStringLiteral("  \u2014  Tab %1 (%2)")
+                            .arg(i + 1)
+                            .arg(hints.join(QStringLiteral(" / ")));
+            }
+        }
+        tab_bar_->setTabToolTip(i, base);
+    }
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
@@ -63,7 +119,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                      *act == engine::ActionId::FileCloseTab ||
                      *act == engine::ActionId::FileNewTab ||
                      *act == engine::ActionId::EditSettings ||
-                     *act == engine::ActionId::EditKeybindings);
+                     *act == engine::ActionId::EditKeybindings ||
+                     engine::isGlobalTabSwitchAction(*act));
                 if (force_global) {
                     if (event->type() == QEvent::ShortcutOverride) {
                         event->accept();
@@ -125,6 +182,7 @@ void MainWindow::applyKeybindingsToUi() {
         btn_settings_->setToolTip(
             tipWith(QStringLiteral("Settings"), engine::ActionId::EditSettings));
     }
+    refreshTabTooltips();
 }
 
 void MainWindow::toggleFocusBetweenPanes() {
@@ -1343,6 +1401,7 @@ bool MainWindow::restoreSessionSnapshot() {
         const QSignalBlocker b(tab_bar_);
         tab_bar_->setCurrentIndex(target_idx);
     }
+    refreshTabTooltips();
     onActiveTabChanged(target_idx);
     return true;
 }

@@ -57,6 +57,7 @@ signals:
     void userScrubbed(int frame);
     void playbackStateChanged(bool playing);
     void focusEditorRequested();
+    void selectTabRequested(int tab_index);
     void previewFocusChanged(bool focused);
     void previewClicked();
     void errorBannerClicked();
