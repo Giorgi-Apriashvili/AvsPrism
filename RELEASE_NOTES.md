@@ -1,8 +1,8 @@
 ## Highlights
 
-- **Reliable Process Exit & Memory Release**: Fixed floating tool windows (**Crop Editor**, **Resize Calculator**, **Audio Trim Helper**) and COM STA / isolated-worker shutdown paths that could keep `AvsPrism.exe` alive in the background holding `1+ GB` of cached frame memory after closing the main window.
-- **Multi-Window & Upgrade Settings Persistence**: Closing secondary windows or toggling toolbar states now patches only modified fields onto the latest on-disk `settings.ini`, clicking **OK** in **Settings → Edit Extension-Based Templates…** saves immediately, in-app updates flush all pending settings and open tabs before launching the installer, and unknown future INI sections/keys are preserved across version changes.
+- **Number-Key Tab Switching (`1`–`9` & `Alt+1`–`Alt+9`)**: Jump directly to tabs 1 through 9 using bare number keys `1`–`9` (or Numpad `1`–`9`) while the video preview or timeline is focused—preserving focus and shared timeline frame for instant A/B/C comparisons—or `Alt+1`–`Alt+9` from any focus.
+- **Customizable Tab Shortcuts & Developer Tooling**: All 18 direct tab-switch actions are customizable in **Settings → Keybindings**, accessible via **File → Switch to Tab** and the **Command Palette** (`Ctrl+Shift+P`), and shown in tab tooltips. Also added out-of-the-box VS Code / clangd C++23 `compile_commands.json` workspace integration.
 
 ---
 
-For the complete list of commits and details, see the [full changelog (v0.3.0 → v0.3.1)](https://github.com/Giorgi-Apriashvili/AvsPrism/compare/v0.3.0...v0.3.1).
+For the complete list of commits and details, see the [full changelog (v0.3.1 → v0.3.2)](https://github.com/Giorgi-Apriashvili/AvsPrism/compare/v0.3.1...v0.3.2).

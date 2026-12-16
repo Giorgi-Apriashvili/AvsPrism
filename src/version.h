@@ -6,8 +6,8 @@ namespace avsprism {
 
 inline constexpr int kVersionMajor = 0;
 inline constexpr int kVersionMinor = 3;
-inline constexpr int kVersionPatch = 1;
-inline constexpr std::string_view kVersionString = "0.3.1";
+inline constexpr int kVersionPatch = 2;
+inline constexpr std::string_view kVersionString = "0.3.2";
 inline constexpr std::string_view kAppName = "AvsPrism";
 
 }  // namespace avsprism

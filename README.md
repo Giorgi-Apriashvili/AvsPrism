@@ -53,6 +53,7 @@ Every release publishes a `SHA256SUMS.txt` file verified automatically by AvsPri
 | `Ctrl+F` / `Ctrl+H` | Inline Find / Replace (C++11 Regex) |
 | `Ctrl+Tab` / `Ctrl+PageDown` | Next tab (works from any focus) |
 | `Ctrl+Shift+Tab` / `Ctrl+PageUp` | Previous tab (works from any focus) |
+| `1`–`9` (Preview) / `Alt+1`–`Alt+9` | Switch directly to Tab 1–9 (bare digits in preview/timeline; `Alt+1..9` from any focus) |
 | `Ctrl+N` / `Ctrl+W` | New tab / Close tab (works from any focus) |
 | `Ctrl+,` | Open Program Settings & Auto-Updater |
 | `Ctrl+Shift+P` | Fuzzy Command Palette |
