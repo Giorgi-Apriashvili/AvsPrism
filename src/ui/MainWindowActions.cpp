@@ -103,6 +103,9 @@ void MainWindow::refreshTabTooltips() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == this && event->type() == QEvent::WindowActivate) {
+        script_watcher_.requestRescan();
+    }
     // Intercept global tabbing/window shortcuts across every child widget (Video, Timeline,
     // QTabWidget panels, ToolDrawer, Find bar) before Qt focus traversal steals them.
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
@@ -300,6 +303,15 @@ void MainWindow::applySettings(const engine::AppSettings& s, bool persist) {
     editor_->applySettings(settings_.editor, settings_.autocomplete);
     slider_panel_->applySettings(settings_.sliders);
     applyKeybindingsToUi();
+    if (settings_.editor.auto_reload_external_changes && tabs_ != nullptr) {
+        for (int i = 0; i < tabs_->count(); ++i) {
+            if (auto* t = tabs_->tabAt(i);
+                t != nullptr && !t->dirty && t->pending_external_script.has_value()) {
+                const QString disk_text = *t->pending_external_script;
+                applyExternalReloadToTab(i, disk_text);
+            }
+        }
+    }
 
     const Qt::Orientation target_orient =
         settings_.editor.vertical_split ? Qt::Vertical : Qt::Horizontal;
@@ -1382,11 +1394,28 @@ bool MainWindow::restoreSessionSnapshot() {
     }
     exitEmptyState();
     for (const auto& st : loaded->tabs) {
-        const int idx = tabs_->createTab(QString::fromUtf8(st.title),
-                                         QString::fromUtf8(st.script_text), st.file_path);
+        std::string script_utf8 = st.script_text;
+        std::optional<QString> pending_disk;
+        if (!st.file_path.empty()) {
+            if (auto disk_bytes = engine::ScriptFileWatcher::readFileBytesShared(st.file_path)) {
+                script_watcher_.recordDiskContent(st.file_path, *disk_bytes);
+                if (!st.dirty && settings_.editor.auto_reload_external_changes) {
+                    script_utf8 = *disk_bytes;
+                } else if (st.dirty && *disk_bytes != st.script_text) {
+                    pending_disk = QString::fromUtf8(*disk_bytes);
+                }
+            }
+        }
+        const QString script_q = QString::fromUtf8(script_utf8);
+        const int idx = tabs_->createTab(QString::fromUtf8(st.title), script_q, st.file_path);
         if (auto* tab = tabs_->tabAt(idx)) {
             tab->current_frame = st.current_frame;
             tab->dirty = st.dirty;
+            if (pending_disk.has_value()) {
+                tab->pending_external_script = pending_disk;
+                tab->pending_external_conflict = true;
+            }
+            updateTabImports(*tab);
         }
         {
             const QSignalBlocker b(tab_bar_);
@@ -1394,8 +1423,9 @@ bool MainWindow::restoreSessionSnapshot() {
             attachTabCloseButton(idx);
             refreshTabTitle(idx);
         }
-        tabs_->compileTab(idx, QString::fromUtf8(st.script_text));
+        tabs_->compileTab(idx, script_q);
     }
+    syncWatchedScriptFiles();
     const int target_idx = std::clamp(loaded->active_tab_index, 0, tabs_->count() - 1);
     {
         const QSignalBlocker b(tab_bar_);

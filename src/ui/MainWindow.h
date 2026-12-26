@@ -4,6 +4,7 @@
 #include "engine/AppSettings.h"
 #include "engine/AutocompleteEngine.h"
 #include "engine/FunctionDocs.h"
+#include "engine/ScriptFileWatcher.h"
 #include "engine/SessionStore.h"
 #include "engine/ThreadPool.h"
 #include "engine/WasapiAudioEngine.h"
@@ -167,6 +168,12 @@ private:
     void applyKeybindingsToUi();
     void gotoFrameDialog();
     void syncEditorAutoloadDirs();
+    void updateTabImports(ScriptTab& tab);
+    void syncWatchedScriptFiles();
+    void onExternalFileChanged(const std::filesystem::path& path, const QString& disk_text);
+    void applyExternalReloadToTab(int index, const QString& disk_text);
+    void acceptPendingExternalReload();
+    void dismissPendingExternalReload();
     [[nodiscard]] int findOpenTabByPath(const std::filesystem::path& path) const;
 
     void rescanPluginCatalogAsync();
@@ -241,6 +248,7 @@ private:
     engine::AutocompleteEngine autocomplete_;
     engine::FunctionDocs function_docs_;
     engine::WasapiAudioEngine audio_engine_;
+    engine::ScriptFileWatcher script_watcher_;
     engine::ThreadPool bg_pool_{2};
     TabManager* tabs_ = nullptr;
 

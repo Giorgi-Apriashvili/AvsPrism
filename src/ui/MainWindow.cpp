@@ -135,6 +135,13 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
         }
     }
     tabs_ = new TabManager(avs_lib_, this);
+    script_watcher_.setCallback([this](engine::FileChangeEvent ev) {
+        const QString text = QString::fromUtf8(ev.content_utf8);
+        QMetaObject::invokeMethod(
+            this,
+            [this, path = std::move(ev.path), text]() { onExternalFileChanged(path, text); },
+            Qt::QueuedConnection);
+    });
     debounce_timer_ = new QTimer(this);
     debounce_timer_->setSingleShot(true);
     debounce_timer_->setInterval(350);
@@ -187,6 +194,7 @@ MainWindow::~MainWindow() {
     if (auto* app = QApplication::instance()) {
         app->removeEventFilter(this);
     }
+    script_watcher_.stop();
     stopAudioTrimLoop();
     cancelAsyncAutocrop();
     audio_engine_.stop();
@@ -194,6 +202,7 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::stopRuntimeAndCloseAuxiliaryWindows() {
+    script_watcher_.stop();
     if (debounce_timer_ != nullptr) debounce_timer_->stop();
     if (autosave_timer_ != nullptr) autosave_timer_->stop();
     if (activity_timer_ != nullptr) activity_timer_->stop();
@@ -835,6 +844,10 @@ void MainWindow::connectSignals() {
                 handleDroppedFiles(paths, FileDropTarget::Editor, off);
             });
     connect(editor_, &EditorPane::gotoDefinitionRequested, this, &MainWindow::gotoDefinitionAt);
+    connect(editor_, &EditorPane::externalReloadRequested, this,
+            &MainWindow::acceptPendingExternalReload);
+    connect(editor_, &EditorPane::externalDismissRequested, this,
+            &MainWindow::dismissPendingExternalReload);
     connect(editor_, &EditorPane::cursorPositionChanged, this, [this](int line, int col) {
         status_cursor_->setText(QStringLiteral("Ln %1, Col %2").arg(line).arg(col));
     });
@@ -1246,21 +1259,24 @@ void MainWindow::newTab(const QString& title, const QString& script,
         tab_bar_->setCurrentIndex(idx);
     }
     refreshTabTooltips();
+    if (auto* tab = tabs_->tabAt(idx); tab != nullptr) {
+        updateTabImports(*tab);
+    }
+    syncWatchedScriptFiles();
     onActiveTabChanged(idx);
     tabs_->compileTab(idx, script);
 }
 
 void MainWindow::openScriptFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
+    const auto bytes = engine::ScriptFileWatcher::readFileBytesShared(path);
+    if (!bytes.has_value()) {
         return;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
+    script_watcher_.recordDiskContent(path, *bytes);
     const auto u8_name = path.filename().u8string();
     const QString title = QString::fromUtf8(reinterpret_cast<const char*>(u8_name.data()),
                                             static_cast<qsizetype>(u8_name.size()));
-    newTab(title, QString::fromUtf8(ss.str()), path);
+    newTab(title, QString::fromUtf8(*bytes), path);
 }
 
 void MainWindow::onActiveTabChanged(int index) {
@@ -1285,6 +1301,11 @@ void MainWindow::onActiveTabChanged(int index) {
     syncing_editor_ = true;
     editor_->setCurrentFilePath(tab->file_path);
     editor_->setText(tab->script_text);
+    if (tab->pending_external_script.has_value()) {
+        editor_->showExternalChangeBar(tab->title, tab->pending_external_conflict);
+    } else {
+        editor_->hideExternalChangeBar();
+    }
     slider_panel_->syncFromScript(tab->script_text, true);
     if (settings_.sliders.auto_open_drawer &&
         !engine::SliderParser::parse(tab->script_text.toStdString()).empty()) {
@@ -1394,6 +1415,7 @@ void MainWindow::onTabCloseRequested(int index) {
         return;
     }
     refreshTabTooltips();
+    syncWatchedScriptFiles();
     onActiveTabChanged(tabs_->activeIndex());
 }
 
@@ -1418,8 +1440,10 @@ void MainWindow::enterEmptyState() {
     editor_->setCurrentFilePath({});
     editor_->setText(QString());
     editor_->clearErrorSquiggle();
+    editor_->hideExternalChangeBar();
     slider_panel_->syncFromScript(QString(), true);
     syncing_editor_ = false;
+    syncWatchedScriptFiles();
 
     preview_->viewport()->clearPrimaryFrame();
     preview_->clearCompareFrame();
@@ -1532,23 +1556,36 @@ void MainWindow::saveActiveTab(bool save_as) {
         tab_bar_->setTabText(tabs_->activeIndex(), tab->title);
     }
 
-    std::ofstream out(tab->file_path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        QMessageBox::warning(this, QStringLiteral("Save Failed"),
-                             QStringLiteral("Could not write script file."));
-        return;
-    }
     const QByteArray utf8 = editor_->text().toUtf8();
-    out.write(utf8.constData(), utf8.size());
+    const std::string utf8_str(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+    script_watcher_.recordDiskContent(tab->file_path, utf8_str);
+    {
+        std::ofstream out(tab->file_path, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            QMessageBox::warning(this, QStringLiteral("Save Failed"),
+                                 QStringLiteral("Could not write script file."));
+            return;
+        }
+        out.write(utf8.constData(), utf8.size());
+    }
+    script_watcher_.recordDiskContent(tab->file_path, utf8_str);
     tab->dirty = false;
+    tab->pending_external_script.reset();
+    tab->pending_external_conflict = false;
+    editor_->hideExternalChangeBar();
     refreshTabTitle(tabs_->activeIndex());
     editor_->setCurrentFilePath(tab->file_path);
+    updateTabImports(*tab);
+    syncWatchedScriptFiles();
 }
 
 void MainWindow::reloadActiveTab() {
-    if (tabs_->activeTab() != nullptr) {
+    if (auto* tab = tabs_->activeTab()) {
         user_requested_reload_ = true;
-        tabs_->compileTab(tabs_->activeIndex(), editor_->text());
+        tab->script_text = editor_->text();
+        updateTabImports(*tab);
+        syncWatchedScriptFiles();
+        tabs_->compileTab(tabs_->activeIndex(), tab->script_text);
     }
 }
 

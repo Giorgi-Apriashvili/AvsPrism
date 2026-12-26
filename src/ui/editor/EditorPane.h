@@ -20,6 +20,7 @@ namespace avsprism::ui {
 
 class CalltipWidget;
 class CompletionPopup;
+class ExternalChangeBar;
 class FindReplaceBar;
 class HoverTooltipWidget;
 
@@ -67,8 +68,11 @@ public:
     void toggleComment();
     void focusEditor();
     void hidePopups();
+    void showExternalChangeBar(const QString& script_title, bool has_unsaved_edits);
+    void hideExternalChangeBar();
 
     [[nodiscard]] AvsScintillaEditor* editor() noexcept { return editor_; }
+    [[nodiscard]] ExternalChangeBar* externalChangeBar() noexcept { return external_change_bar_; }
     [[nodiscard]] CompletionPopup* completionPopup() noexcept { return completion_popup_; }
     [[nodiscard]] CalltipWidget* calltipWidget() noexcept { return calltip_widget_; }
     [[nodiscard]] HoverTooltipWidget* hoverTooltip() noexcept { return hover_tooltip_; }
@@ -82,6 +86,8 @@ signals:
     void focusGained();
     void filesDropped(const QStringList& paths, std::size_t byte_offset);
     void gotoDefinitionRequested(std::size_t byte_offset);
+    void externalReloadRequested();
+    void externalDismissRequested();
 
 private:
     void refreshCompletion(bool explicit_trigger);
@@ -91,6 +97,7 @@ private:
     void onCompletionAccepted(const engine::CompletionItem& item);
 
     FindReplaceBar* find_bar_ = nullptr;
+    ExternalChangeBar* external_change_bar_ = nullptr;
     AvsScintillaEditor* editor_ = nullptr;
     CompletionPopup* completion_popup_ = nullptr;
     CalltipWidget* calltip_widget_ = nullptr;

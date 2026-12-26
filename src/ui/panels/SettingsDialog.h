@@ -111,6 +111,7 @@ private:
     QCheckBox* ed_line_nums_ = nullptr;
     QCheckBox* ed_caret_line_ = nullptr;
     QCheckBox* ed_whitespace_ = nullptr;
+    QCheckBox* ed_auto_reload_external_ = nullptr;
     QLabel* ed_ext_templates_summary_ = nullptr;
     QPushButton* ed_ext_templates_btn_ = nullptr;
     engine::ExtensionTemplateSet working_templates_;

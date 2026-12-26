@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/editor/ExternalChangeBar.h"
 #include "ui/editor/HoverTooltipWidget.h"
 
 #include <QAction>
@@ -7,6 +8,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPixmap>
+#include <QPushButton>
 #include <QTest>
 
 #include <chrono>
@@ -324,6 +326,143 @@ private slots:
         win.editorPane()->clearErrorSquiggle();
         win.editorPane()->hidePopups();
         QVERIFY(!tip->isVisible());
+    }
+
+    void externalFileModificationsSeamlessAutoRefreshAndConflictBar() {
+        TempScriptWorkspace ws;
+        const auto helper_path = ws.write(
+            "helper.avsi",
+            "function MakeFrame(int w, int h) {\n"
+            "    return BlankClip(length=60, width=w, height=h, pixel_type=\"YV12\", color=$204060)\n"
+            "}\n");
+        const auto main_path = ws.write(
+            "main.avs",
+            "Import(\"helper.avsi\")\n"
+            "MakeFrame(320, 240)\n");
+        const auto second_path = ws.write(
+            "second.avs",
+            "BlankClip(length=60, width=256, height=144)\n");
+
+        MainWindowOptions opts;
+        opts.enable_session_persistence = false;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+        MainWindow win(opts);
+        win.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+        // Close default Demo tab so Tab 0 is main.avs and Tab 1 is second.avs
+        win.registeredAction(engine::ActionId::FileCloseTab)->trigger();
+        win.openScriptFile(main_path);
+        win.openScriptFile(second_path);
+        QCOMPARE(win.tabManager()->count(), 2);
+        win.selectTab(0);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 320 &&
+                                     win.tabManager()->tabAt(0)->last_frame != nullptr &&
+                                     win.tabManager()->tabAt(1)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(1)->clip_info->width == 256,
+                                 8000);
+
+        // Jump to frame 15 and focus VideoViewport — external refresh must preserve both!
+        win.previewPane()->jumpToFrame(15);
+        QTRY_COMPARE_WITH_TIMEOUT(win.previewPane()->timeline()->currentFrame(), 15, 4000);
+        win.previewPane()->focusPreview();
+        QApplication::processEvents();
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+        QTest::qWait(80);  // allow watcher thread to arm directory handle
+
+        // 1. Direct overwrite on clean active tab -> seamless text + slider + video refresh
+        const std::string v2 =
+            "Import(\"helper.avsi\")\n"
+            "MakeFrame(480, 270)\n"
+            "Tweak(hue=[<\"ExtHue\", -90.0, 90.0, 12.0 % 1.0>])\n";
+        (void)ws.write("main.avs", v2);
+        QTRY_VERIFY_WITH_TIMEOUT(win.editorPane()->text().contains("MakeFrame(480, 270)") &&
+                                     win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 480,
+                                 4000);
+        QVERIFY(!win.tabManager()->tabAt(0)->dirty);
+        QVERIFY(!win.editorPane()->externalChangeBar()->isVisible());
+        QCOMPARE(win.tabManager()->tabAt(0)->current_frame, 15);
+        QVERIFY(win.previewPane()->viewport()->hasPreviewFocus());
+
+#ifdef _WIN32
+        // 2. Atomic temp-file rename (MoveFileExW MOVEFILE_REPLACE_EXISTING)
+        const std::string v3 =
+            "Import(\"helper.avsi\")\n"
+            "MakeFrame(640, 360)\n";
+        const auto tmp_stage = ws.write("main.avs.tmp", v3);
+        QVERIFY(MoveFileExW(tmp_stage.c_str(), main_path.c_str(),
+                            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE);
+        QTRY_VERIFY_WITH_TIMEOUT(win.editorPane()->text().contains("MakeFrame(640, 360)") &&
+                                     win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 640,
+                                 4000);
+#endif
+
+        // 3. External edit to imported helper.avsi automatically recompiles main.avs!
+        (void)ws.write(
+            "helper.avsi",
+            "function MakeFrame(int w, int h) {\n"
+            "    return BlankClip(length=60, width=512, height=288, pixel_type=\"YV12\", color=$406020)\n"
+            "}\n");
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 512,
+                                 4000);
+
+        // 4. Inactive background tab (second.avs) refreshes silently without switching tabs
+        (void)ws.write("second.avs", "BlankClip(length=60, width=400, height=224)\n");
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->tabAt(1)->script_text.contains("width=400") &&
+                                     win.tabManager()->tabAt(1)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(1)->clip_info->width == 400,
+                                 4000);
+        QCOMPARE(win.tabManager()->activeIndex(), 0);
+
+        // 5. Dirty tab protection: external modification shows inline ExternalChangeBar without
+        //    clobbering unsaved edits; Dismiss keeps edits, Reload from Disk loads disk text
+        win.editorPane()->focusEditor();
+        QApplication::processEvents();
+        win.editorPane()->insertTextAtCursor(QStringLiteral("# unsaved local edit\n"));
+        QApplication::processEvents();
+        QVERIFY(win.tabManager()->tabAt(0)->dirty);
+
+        (void)ws.write("main.avs", "BlankClip(length=60, width=384, height=216)\n");
+        QTRY_VERIFY_WITH_TIMEOUT(win.editorPane()->externalChangeBar()->isVisible(), 4000);
+        QVERIFY(win.editorPane()->externalChangeBar()->isConflict());
+        QVERIFY(win.editorPane()->text().contains("# unsaved local edit"));
+
+        win.editorPane()->externalChangeBar()->dismissButton()->click();
+        QApplication::processEvents();
+        QVERIFY(!win.editorPane()->externalChangeBar()->isVisible());
+        QVERIFY(win.editorPane()->text().contains("# unsaved local edit"));
+
+        (void)ws.write("main.avs", "BlankClip(length=60, width=368, height=208)\n");
+        QTRY_VERIFY_WITH_TIMEOUT(win.editorPane()->externalChangeBar()->isVisible(), 4000);
+        win.editorPane()->externalChangeBar()->reloadButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!win.editorPane()->externalChangeBar()->isVisible() &&
+                                     !win.tabManager()->tabAt(0)->dirty &&
+                                     win.editorPane()->text().contains("width=368") &&
+                                     win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 368,
+                                 4000);
+
+        // 6. Disabling auto_reload_external_changes prompts via inline bar even for clean tabs
+        auto cfg = win.settings();
+        cfg.editor.auto_reload_external_changes = false;
+        win.applySettings(cfg, /*persist=*/false);
+        (void)ws.write("main.avs", "BlankClip(length=60, width=336, height=192)\n");
+        QTRY_VERIFY_WITH_TIMEOUT(win.editorPane()->externalChangeBar()->isVisible(), 4000);
+        QVERIFY(!win.editorPane()->externalChangeBar()->isConflict());
+        QVERIFY(win.editorPane()->text().contains("width=368"));
+
+        win.editorPane()->externalChangeBar()->reloadButton()->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!win.editorPane()->externalChangeBar()->isVisible() &&
+                                     win.editorPane()->text().contains("width=336") &&
+                                     win.tabManager()->tabAt(0)->clip_info.has_value() &&
+                                     win.tabManager()->tabAt(0)->clip_info->width == 336,
+                                 4000);
     }
 };
 

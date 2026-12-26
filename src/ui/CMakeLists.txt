@@ -26,6 +26,8 @@ add_library(avsprism_ui STATIC
     editor/EditorPane.cpp
     editor/EditorTheme.h
     editor/EditorTheme.cpp
+    editor/ExternalChangeBar.h
+    editor/ExternalChangeBar.cpp
     editor/FindReplaceBar.h
     editor/FindReplaceBar.cpp
     editor/HoverTooltipWidget.h

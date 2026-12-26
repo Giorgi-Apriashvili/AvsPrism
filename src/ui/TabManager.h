@@ -26,6 +26,9 @@ struct ScriptTab {
     QString script_text;
     bool dirty = false;
     bool script_modified_since_compile = false;
+    std::optional<QString> pending_external_script;
+    bool pending_external_conflict = false;
+    std::vector<std::filesystem::path> imported_files;
     engine::PluginIsolationMode isolation_mode = engine::PluginIsolationMode::InProcess;
     std::uint32_t worker_crash_count = 0;
     bool worker_crashed = false;

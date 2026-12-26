@@ -700,4 +700,166 @@ void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget tar
     }
 }
 
+void MainWindow::updateTabImports(ScriptTab& tab) {
+    tab.imported_files.clear();
+    const QByteArray utf8 = tab.script_text.toUtf8();
+    const std::string src(utf8.constData(), static_cast<std::size_t>(utf8.size()));
+    const auto analysis = engine::ScriptAnalyzer::analyze(src);
+    if (analysis.import_paths.empty()) {
+        return;
+    }
+    engine::NavigationContext nav_ctx = editor_->buildNavigationContext(src);
+    nav_ctx.current_file_path = tab.file_path;
+    const auto imported = engine::SymbolNavigator::collectTransitiveImports(nav_ctx, analysis);
+    tab.imported_files.reserve(imported.size());
+    for (const auto& imp : imported) {
+        if (!imp.path.empty()) {
+            tab.imported_files.push_back(imp.path);
+        }
+    }
+}
+
+void MainWindow::syncWatchedScriptFiles() {
+    std::vector<std::filesystem::path> paths;
+    if (tabs_ != nullptr) {
+        for (int i = 0; i < tabs_->count(); ++i) {
+            const auto* t = tabs_->tabAt(i);
+            if (t == nullptr) {
+                continue;
+            }
+            if (!t->file_path.empty()) {
+                paths.push_back(t->file_path);
+            }
+            for (const auto& imp : t->imported_files) {
+                if (!imp.empty()) {
+                    paths.push_back(imp);
+                }
+            }
+        }
+    }
+    script_watcher_.setWatchedPaths(paths);
+}
+
+void MainWindow::applyExternalReloadToTab(int index, const QString& disk_text) {
+    auto* tab = tabs_->tabAt(index);
+    if (tab == nullptr) {
+        return;
+    }
+    tab->script_text = disk_text;
+    tab->dirty = false;
+    tab->script_modified_since_compile = false;
+    tab->pending_external_script.reset();
+    tab->pending_external_conflict = false;
+    refreshTabTitle(index);
+
+    if (index == tabs_->activeIndex()) {
+        debounce_timer_->stop();
+        syncing_editor_ = true;
+        editor_->hideExternalChangeBar();
+        editor_->setTextPreservingState(disk_text);
+        slider_panel_->syncFromScript(disk_text, true);
+        syncing_editor_ = false;
+    }
+
+    updateTabImports(*tab);
+    syncWatchedScriptFiles();
+    tabs_->compileTab(index, disk_text);
+    flashStatusMessage(QStringLiteral("Reloaded %1 (modified externally)").arg(tab->title), 2500);
+}
+
+void MainWindow::onExternalFileChanged(const std::filesystem::path& path,
+                                       const QString& disk_text) {
+    if (tabs_ == nullptr || isEmptyState()) {
+        return;
+    }
+    const std::string changed_key = engine::ScriptFileWatcher::normalizePathKey(path);
+    if (changed_key.empty()) {
+        return;
+    }
+
+    const int direct_idx = findOpenTabByPath(path);
+    if (direct_idx >= 0) {
+        if (auto* tab = tabs_->tabAt(direct_idx)) {
+            const QString cur_text =
+                (direct_idx == tabs_->activeIndex()) ? editor_->text() : tab->script_text;
+            if (disk_text == cur_text) {
+                tab->dirty = false;
+                tab->pending_external_script.reset();
+                tab->pending_external_conflict = false;
+                refreshTabTitle(direct_idx);
+                if (direct_idx == tabs_->activeIndex()) {
+                    editor_->hideExternalChangeBar();
+                }
+            } else if (!tab->dirty && settings_.editor.auto_reload_external_changes) {
+                applyExternalReloadToTab(direct_idx, disk_text);
+            } else {
+                tab->pending_external_script = disk_text;
+                tab->pending_external_conflict = tab->dirty;
+                if (direct_idx == tabs_->activeIndex()) {
+                    editor_->showExternalChangeBar(tab->title, tab->dirty);
+                }
+                flashStatusMessage(
+                    tab->dirty
+                        ? QStringLiteral("%1 modified on disk (unsaved edits kept)").arg(tab->title)
+                        : QStringLiteral("%1 modified outside AvsPrism").arg(tab->title),
+                    3000);
+            }
+        }
+    }
+
+    // Recompile any open tab that transitively imports the externally modified script
+    if (!settings_.editor.auto_reload_external_changes) {
+        return;
+    }
+    bool imports_updated = false;
+    const QString changed_name = QString::fromUtf8(pathToUtf8Str(path.filename()));
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (i == direct_idx) {
+            continue;
+        }
+        auto* tab = tabs_->tabAt(i);
+        if (tab == nullptr) {
+            continue;
+        }
+        const bool depends = std::any_of(
+            tab->imported_files.begin(), tab->imported_files.end(),
+            [&](const std::filesystem::path& imp) {
+                return engine::ScriptFileWatcher::normalizePathKey(imp) == changed_key;
+            });
+        if (!depends) {
+            continue;
+        }
+        const QString src = (i == tabs_->activeIndex()) ? editor_->text() : tab->script_text;
+        tab->script_text = src;
+        updateTabImports(*tab);
+        imports_updated = true;
+        tabs_->compileTab(i, src);
+        flashStatusMessage(
+            QStringLiteral("Refreshed %1 (%2 modified externally)").arg(tab->title, changed_name),
+            2500);
+    }
+    if (imports_updated) {
+        syncWatchedScriptFiles();
+    }
+}
+
+void MainWindow::acceptPendingExternalReload() {
+    const int idx = tabs_->activeIndex();
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->pending_external_script.has_value()) {
+        editor_->hideExternalChangeBar();
+        return;
+    }
+    const QString disk_text = *tab->pending_external_script;
+    applyExternalReloadToTab(idx, disk_text);
+}
+
+void MainWindow::dismissPendingExternalReload() {
+    if (auto* tab = tabs_->activeTab()) {
+        tab->pending_external_script.reset();
+        tab->pending_external_conflict = false;
+    }
+    editor_->hideExternalChangeBar();
+}
+
 }  // namespace avsprism::ui

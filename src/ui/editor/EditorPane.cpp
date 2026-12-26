@@ -1,6 +1,7 @@
 #include "ui/editor/EditorPane.h"
 #include "ui/editor/CalltipWidget.h"
 #include "ui/editor/CompletionPopup.h"
+#include "ui/editor/ExternalChangeBar.h"
 #include "ui/editor/FindReplaceBar.h"
 #include "ui/editor/HoverTooltipWidget.h"
 
@@ -35,13 +36,20 @@ EditorPane::EditorPane(QWidget* parent) : QWidget(parent) {
     layout->setSpacing(0);
 
     find_bar_ = new FindReplaceBar(this);
+    external_change_bar_ = new ExternalChangeBar(this);
     editor_ = new AvsScintillaEditor(this);
     completion_popup_ = new CompletionPopup(this);
     calltip_widget_ = new CalltipWidget(this);
     hover_tooltip_ = new HoverTooltipWidget(this);
 
     layout->addWidget(find_bar_);
+    layout->addWidget(external_change_bar_);
     layout->addWidget(editor_, 1);
+
+    connect(external_change_bar_, &ExternalChangeBar::reloadRequested, this,
+            &EditorPane::externalReloadRequested);
+    connect(external_change_bar_, &ExternalChangeBar::dismissRequested, this,
+            &EditorPane::externalDismissRequested);
 
     // Find/Replace bar wiring
     connect(editor_, &AvsScintillaEditor::findRequested, find_bar_, &FindReplaceBar::open);
@@ -250,6 +258,7 @@ void EditorPane::setCatalogFunctions(const std::vector<avs::FunctionSignature>& 
 
 void EditorPane::applyTheme(AppTheme theme) {
     editor_->applyTheme(theme);
+    external_change_bar_->applyTheme(theme);
     completion_popup_->applyTheme(theme);
     calltip_widget_->applyTheme(theme);
     hover_tooltip_->applyTheme(theme);
@@ -294,6 +303,14 @@ void EditorPane::hidePopups() {
     calltip_widget_->hideCalltip();
     hover_tooltip_->hideHover();
     editor_->clearLinkIndicator();
+}
+
+void EditorPane::showExternalChangeBar(const QString& script_title, bool has_unsaved_edits) {
+    external_change_bar_->showNotification(script_title, has_unsaved_edits);
+}
+
+void EditorPane::hideExternalChangeBar() {
+    external_change_bar_->hide();
 }
 
 void EditorPane::refreshCompletion(bool explicit_trigger) {

@@ -358,11 +358,14 @@ QWidget* SettingsDialog::buildEditorPage() {
     ed_line_nums_ = new QCheckBox(QStringLiteral("Show line numbers in gutter"), page);
     ed_caret_line_ = new QCheckBox(QStringLiteral("Highlight current active line"), page);
     ed_whitespace_ = new QCheckBox(QStringLiteral("Show whitespace indicators"), page);
+    ed_auto_reload_external_ = new QCheckBox(
+        QStringLiteral("Automatically reload and refresh scripts modified outside AvsPrism"), page);
     lay->addWidget(ed_spaces_);
     lay->addWidget(ed_word_wrap_);
     lay->addWidget(ed_line_nums_);
     lay->addWidget(ed_caret_line_);
     lay->addWidget(ed_whitespace_);
+    lay->addWidget(ed_auto_reload_external_);
 
     addSection(lay, QStringLiteral("Drag & Drop Extension Templates"), page);
     auto* tmpl_row = new QHBoxLayout();
@@ -437,6 +440,7 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     ed_line_nums_->setChecked(s.editor.show_line_numbers);
     ed_caret_line_->setChecked(s.editor.highlight_current_line);
     ed_whitespace_->setChecked(s.editor.show_whitespace);
+    ed_auto_reload_external_->setChecked(s.editor.auto_reload_external_changes);
     working_templates_ = s.extension_templates;
     refreshExtensionTemplatesSummary();
 
@@ -502,6 +506,7 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     s.editor.show_line_numbers = ed_line_nums_->isChecked();
     s.editor.highlight_current_line = ed_caret_line_->isChecked();
     s.editor.show_whitespace = ed_whitespace_->isChecked();
+    s.editor.auto_reload_external_changes = ed_auto_reload_external_->isChecked();
     s.extension_templates = working_templates_;
 
     s.autocomplete.enabled = ac_enabled_->isChecked();
