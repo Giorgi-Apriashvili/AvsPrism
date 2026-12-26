@@ -6,7 +6,7 @@ endif()
 
 project(
     AvsPrism
-    VERSION 0.3.2
+    VERSION 0.3.3
     DESCRIPTION "Modern C++23 AviSynth+ script editor for Windows 11"
     LANGUAGES C CXX
 )

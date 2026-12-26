@@ -1,8 +1,8 @@
 ## Highlights
 
-- **Number-Key Tab Switching (`1`–`9` & `Alt+1`–`Alt+9`)**: Jump directly to tabs 1 through 9 using bare number keys `1`–`9` (or Numpad `1`–`9`) while the video preview or timeline is focused—preserving focus and shared timeline frame for instant A/B/C comparisons—or `Alt+1`–`Alt+9` from any focus.
-- **Customizable Tab Shortcuts & Developer Tooling**: All 18 direct tab-switch actions are customizable in **Settings → Keybindings**, accessible via **File → Switch to Tab** and the **Command Palette** (`Ctrl+Shift+P`), and shown in tab tooltips. Also added out-of-the-box VS Code / clangd C++23 `compile_commands.json` workspace integration.
+- **Seamless External Script Auto-Refresh**: Automatically detects and reloads open `.avs` / `.avsi` scripts modified outside AvsPrism in ~50 ms via a native Win32 background watcher—supporting atomic saves while preserving cursor position, undo history, user sliders, timeline frame, and focus.
+- **Imported `.avsi` Dependency Tracking & Unsaved-Edit Protection**: External edits to imported `.avsi` scripts automatically recompile dependent open tabs, while tabs with unsaved in-app edits show a non-blocking inline **Reload from Disk / Keep My Edits** banner (configurable in **Settings → Editor & Theme**).
 
 ---
 
-For the complete list of commits and details, see the [full changelog (v0.3.1 → v0.3.2)](https://github.com/Giorgi-Apriashvili/AvsPrism/compare/v0.3.1...v0.3.2).
+For the complete list of commits and details, see the [full changelog (v0.3.2 → v0.3.3)](https://github.com/Giorgi-Apriashvili/AvsPrism/compare/v0.3.2...v0.3.3).
