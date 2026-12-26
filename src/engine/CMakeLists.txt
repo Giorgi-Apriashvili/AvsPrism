@@ -38,6 +38,8 @@ add_library(avsprism_engine STATIC
     ResizeCalculator.cpp
     ScriptAnalyzer.h
     ScriptAnalyzer.cpp
+    ScriptFileWatcher.h
+    ScriptFileWatcher.cpp
     SessionStore.h
     SessionStore.cpp
     SliderParser.h
