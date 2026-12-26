@@ -25,6 +25,7 @@ add_executable(avsprism_tests
     engine/resize_calculator_test.cpp
     engine/scheduler_test.cpp
     engine/script_analyzer_test.cpp
+    engine/script_file_watcher_test.cpp
     engine/session_store_test.cpp
     engine/session_test.cpp
     engine/shutdown_lifecycle_test.cpp

@@ -62,6 +62,7 @@ struct EditorSettings {
     bool show_line_numbers = true;
     bool highlight_current_line = true;
     bool show_whitespace = false;
+    bool auto_reload_external_changes = true;
 };
 
 struct AutocompleteSettings {

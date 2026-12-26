@@ -41,6 +41,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     out.editor.tab_width = 2;
     out.editor.word_wrap = true;
     out.editor.show_whitespace = true;
+    out.editor.auto_reload_external_changes = false;
 
     out.autocomplete.min_prefix_chars = 3;
     out.autocomplete.insert_parens = false;
@@ -85,6 +86,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(loaded->editor.tab_width == 2);
     REQUIRE(loaded->editor.word_wrap);
     REQUIRE(loaded->editor.show_whitespace);
+    REQUIRE_FALSE(loaded->editor.auto_reload_external_changes);
 
     REQUIRE(loaded->autocomplete.min_prefix_chars == 3);
     REQUIRE_FALSE(loaded->autocomplete.insert_parens);

@@ -156,6 +156,8 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "show_line_numbers=" << (s.editor.show_line_numbers ? 1 : 0) << '\n';
         out << "highlight_current_line=" << (s.editor.highlight_current_line ? 1 : 0) << '\n';
         out << "show_whitespace=" << (s.editor.show_whitespace ? 1 : 0) << '\n';
+        out << "auto_reload_external_changes=" << (s.editor.auto_reload_external_changes ? 1 : 0)
+            << '\n';
         writeUnknownForSection(out, "editor");
 
         out << "\n[autocomplete]\n";
@@ -328,6 +330,7 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "show_line_numbers") s.editor.show_line_numbers = parseBool(val, true);
             else if (key == "highlight_current_line") s.editor.highlight_current_line = parseBool(val, true);
             else if (key == "show_whitespace") s.editor.show_whitespace = parseBool(val, false);
+            else if (key == "auto_reload_external_changes") s.editor.auto_reload_external_changes = parseBool(val, true);
             else recordUnknown();
         } else if (section == "autocomplete") {
             if (key == "enabled") s.autocomplete.enabled = parseBool(val, true);
