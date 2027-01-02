@@ -31,6 +31,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -1318,6 +1319,283 @@ private slots:
 
         clearTopMost(&win);
         win.close();
+    }
+
+    void snapshotBitDepth8And16BitExportContextMenuAndSettings() {
+        // 1. SettingsDialog exposes Snapshot bit depth on Video page & resets cleanly to Auto
+        {
+            engine::AppSettings init;
+            SettingsDialog dlg(init, AppTheme::Dark, SettingsPage::Video);
+            dlg.show();
+            QTest::qWait(40);
+            QCOMPARE(dlg.currentSettings().video.snapshot_bit_depth,
+                     engine::SnapshotBitDepth::Auto);
+
+            QComboBox* depth_combo = nullptr;
+            for (auto* cb : dlg.findChildren<QComboBox*>()) {
+                if (cb->isVisible() &&
+                    cb->findText(QStringLiteral("16-bit RGB"), Qt::MatchContains) >= 0) {
+                    depth_combo = cb;
+                    break;
+                }
+            }
+            QVERIFY(depth_combo != nullptr);
+            const int idx16 = depth_combo->findData(static_cast<int>(engine::SnapshotBitDepth::Bit16));
+            const int idx8 = depth_combo->findData(static_cast<int>(engine::SnapshotBitDepth::Bit8));
+            QVERIFY(idx16 >= 0 && idx8 >= 0);
+
+            depth_combo->setCurrentIndex(idx16);
+            QCOMPARE(dlg.currentSettings().video.snapshot_bit_depth,
+                     engine::SnapshotBitDepth::Bit16);
+            depth_combo->setCurrentIndex(idx8);
+            QCOMPARE(dlg.currentSettings().video.snapshot_bit_depth,
+                     engine::SnapshotBitDepth::Bit8);
+
+            dlg.resetToDefaults();
+            QCOMPARE(dlg.currentSettings().video.snapshot_bit_depth,
+                     engine::SnapshotBitDepth::Auto);
+            dlg.close();
+        }
+
+        // 2. Save Frame Snapshot dialog filter & extension resolution
+        {
+            const auto c1 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot.png", QStringLiteral("PNG Image \u2014 8-bit RGB (*.png)"), true);
+            QCOMPARE(c1.format, render::ImageExportFormat::Png);
+            QCOMPARE(c1.bit_depth, render::ImageBitDepth::Bit8);
+
+            const auto c2 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot.png", QStringLiteral("PNG Image \u2014 16-bit RGB (*.png)"), false);
+            QCOMPARE(c2.format, render::ImageExportFormat::Png);
+            QCOMPARE(c2.bit_depth, render::ImageBitDepth::Bit16);
+
+            const auto c3 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot", QStringLiteral("TIFF Image \u2014 16-bit RGB (*.tiff *.tif)"), false);
+            QCOMPARE(c3.path.extension().string(), std::string(".tiff"));
+            QCOMPARE(c3.format, render::ImageExportFormat::Tiff);
+            QCOMPARE(c3.bit_depth, render::ImageBitDepth::Bit16);
+
+            const auto c4 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot", QStringLiteral("TIFF Image \u2014 8-bit RGB (*.tiff *.tif)"), true);
+            QCOMPARE(c4.path.extension().string(), std::string(".tiff"));
+            QCOMPARE(c4.format, render::ImageExportFormat::Tiff);
+            QCOMPARE(c4.bit_depth, render::ImageBitDepth::Bit8);
+
+            const auto c5 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot.bmp", QStringLiteral("PNG Image \u2014 16-bit RGB (*.png)"), true);
+            QCOMPARE(c5.format, render::ImageExportFormat::Bmp);
+            QCOMPARE(c5.bit_depth, render::ImageBitDepth::Bit8);
+
+            const auto c6 = MainWindow::resolveSnapshotSaveChoice(
+                L"shot", QStringLiteral("JPEG Image \u2014 8-bit RGB (*.jpg *.jpeg)"), true);
+            QCOMPARE(c6.path.extension().string(), std::string(".jpg"));
+            QCOMPARE(c6.format, render::ImageExportFormat::Jpeg);
+            QCOMPARE(c6.bit_depth, render::ImageBitDepth::Bit8);
+
+            const auto c7 = MainWindow::resolveSnapshotSaveChoice(L"shot.png", QString(), true);
+            QCOMPARE(c7.bit_depth, render::ImageBitDepth::Bit16);
+        }
+
+        // 3. Live MainWindow: 10-bit Auto -> 16-bit PNG, context menu toggle -> 8-bit PNG,
+        //    8-bit clip forced to 16-bit RGB -> 16-bit PNG + TIFF, and settings.ini persistence
+        const auto tmp_dir =
+            std::filesystem::temp_directory_path() / "avsprism_snapshot_16bit_ui_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmp_dir, ec);
+        std::filesystem::create_directories(tmp_dir);
+        const auto settings_file = tmp_dir / "settings.ini";
+        const auto session_file = tmp_dir / "session.json";
+        const auto qsave_dir = tmp_dir / "quicksave";
+
+        auto readPngIhdr = [](const std::filesystem::path& p) {
+            std::ifstream in(p, std::ios::binary);
+            std::array<unsigned char, 26> hdr{};
+            in.read(reinterpret_cast<char*>(hdr.data()), static_cast<std::streamsize>(hdr.size()));
+            return hdr;
+        };
+
+        auto waitForPng = [&](const std::filesystem::path& dir, std::filesystem::path& out_file) {
+            out_file.clear();
+            QTRY_VERIFY_WITH_TIMEOUT(
+                ([&]() {
+                    if (!std::filesystem::exists(dir)) return false;
+                    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+                        if (entry.path().extension() == ".png" && entry.file_size() > 64) {
+                            out_file = entry.path();
+                            return true;
+                        }
+                    }
+                    return false;
+                }()),
+                5000);
+        };
+
+        MainWindowOptions opts;
+        opts.enable_session_persistence = true;
+        opts.initial_theme = AppTheme::Dark;
+        opts.theme_override = true;
+        opts.settings_path_override = settings_file;
+        opts.session_path_override = session_file;
+
+        MainWindow win(opts);
+        win.show();
+        raiseWidget(&win, 40, 30);
+
+        QTRY_VERIFY_WITH_TIMEOUT(win.tabManager()->activeTab() != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr,
+                                 8000);
+
+        auto s = win.settings();
+        s.paths.quick_save_dir = qsave_dir;
+        s.video.snapshot_bit_depth = engine::SnapshotBitDepth::Auto;
+        win.applySettings(s, /*persist=*/true);
+
+        // Compile a 10-bit clip -> Auto defaults to 16-bit RGB!
+        QSignalSpy compiled_spy(win.tabManager(), &TabManager::tabCompiled);
+        const std::string cur = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, cur.size(),
+            "BlankClip(length=4, width=32, height=16, pixel_type=\"YUV444P10\")\n"
+            "Expr(\"sx 16 < 512 513 ?\", \"512\", \"512\")\n"
+            "propSet(\"_ColorRange\", 0)\n");
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1 &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame->format.bits_per_component == 10,
+                                 8000);
+
+        auto findSubmenuAction = [](QMenu* root, const QString& submenu_title,
+                                    const QString& item_prefix) -> QAction* {
+            for (QAction* a : root->actions()) {
+                if (a->menu() && a->text() == submenu_title) {
+                    for (QAction* sub : a->menu()->actions()) {
+                        if (sub->text().startsWith(item_prefix)) {
+                            return sub;
+                        }
+                    }
+                }
+            }
+            return nullptr;
+        };
+
+        // 3a. Context menu shows Quick Save PNG (16-bit RGB) and Auto checked
+        {
+            auto ctx = win.buildVideoContextMenu();
+            QAction* qsave = nullptr;
+            for (QAction* a : ctx->actions()) {
+                if (a->text().contains(QStringLiteral("Quick Save PNG"))) {
+                    qsave = a;
+                    break;
+                }
+            }
+            QVERIFY(qsave != nullptr);
+            QVERIFY(qsave->text().contains(QStringLiteral("16-bit RGB")));
+            QAction* auto_act =
+                findSubmenuAction(ctx.get(), QStringLiteral("Snapshot Bit Depth"),
+                                  QStringLiteral("Auto"));
+            QVERIFY(auto_act != nullptr && auto_act->isChecked());
+            qsave->trigger();
+        }
+        std::filesystem::path png_auto_10bit;
+        waitForPng(qsave_dir, png_auto_10bit);
+        const auto hdr_auto = readPngIhdr(png_auto_10bit);
+        QCOMPARE(hdr_auto[24], static_cast<unsigned char>(16));
+        QCOMPARE(hdr_auto[25], static_cast<unsigned char>(2));
+
+        // 3b. Direct 16-bit TIFF + 8-bit PNG sync export helper
+        const auto tif16_path = tmp_dir / "direct_16.tiff";
+        const auto png8_direct = tmp_dir / "direct_8.png";
+        QVERIFY(win.exportActiveFrameSnapshotSync(tif16_path, render::ImageBitDepth::Bit16,
+                                                  render::ImageExportFormat::Tiff)
+                    .has_value());
+        QVERIFY(win.exportActiveFrameSnapshotSync(png8_direct, render::ImageBitDepth::Bit8,
+                                                  render::ImageExportFormat::Png)
+                    .has_value());
+        QCOMPARE(readPngIhdr(png8_direct)[24], static_cast<unsigned char>(8));
+        {
+            std::ifstream tf(tif16_path, std::ios::binary);
+            unsigned char magic[4]{};
+            tf.read(reinterpret_cast<char*>(magic), 4);
+            QVERIFY((magic[0] == 'I' && magic[1] == 'I' && magic[2] == 42) ||
+                    (magic[0] == 'M' && magic[1] == 'M' && magic[3] == 42));
+        }
+
+        // 3c. Switch to 8-bit RGB via context menu -> Quick Save writes 8-bit PNG even on 10-bit clip
+        std::filesystem::remove_all(qsave_dir, ec);
+        {
+            auto ctx = win.buildVideoContextMenu();
+            QAction* bit8_act =
+                findSubmenuAction(ctx.get(), QStringLiteral("Snapshot Bit Depth"),
+                                  QStringLiteral("8-bit RGB"));
+            QVERIFY(bit8_act != nullptr);
+            bit8_act->trigger();
+        }
+        QCOMPARE(win.settings().video.snapshot_bit_depth, engine::SnapshotBitDepth::Bit8);
+        {
+            auto ctx = win.buildVideoContextMenu();
+            QAction* qsave = nullptr;
+            for (QAction* a : ctx->actions()) {
+                if (a->text().contains(QStringLiteral("Quick Save PNG"))) {
+                    qsave = a;
+                    break;
+                }
+            }
+            QVERIFY(qsave != nullptr);
+            QVERIFY(qsave->text().contains(QStringLiteral("8-bit RGB")));
+            qsave->trigger();
+        }
+        std::filesystem::path png_forced_8bit;
+        waitForPng(qsave_dir, png_forced_8bit);
+        QCOMPARE(readPngIhdr(png_forced_8bit)[24], static_cast<unsigned char>(8));
+        QCOMPARE(readPngIhdr(png_forced_8bit)[25], static_cast<unsigned char>(2));
+
+        // 3d. Switch to 8-bit clip and force 16-bit RGB via context menu -> writes 16-bit PNG & persists
+        compiled_spy.clear();
+        const std::string cur2 = win.editorPane()->utf8Text();
+        win.editorPane()->editor()->replaceByteRange(
+            0, cur2.size(), "ColorBarsHD(width=160, height=90)\nConvertToYUV420()\n");
+        win.triggerReload();
+        QTRY_VERIFY_WITH_TIMEOUT(compiled_spy.count() >= 1 &&
+                                     win.tabManager()->activeTab()->last_frame != nullptr &&
+                                     win.tabManager()->activeTab()->last_frame->format.bits_per_component == 8,
+                                 8000);
+
+        std::filesystem::remove_all(qsave_dir, ec);
+        {
+            auto ctx = win.buildVideoContextMenu();
+            QAction* bit16_act =
+                findSubmenuAction(ctx.get(), QStringLiteral("Snapshot Bit Depth"),
+                                  QStringLiteral("16-bit RGB"));
+            QVERIFY(bit16_act != nullptr);
+            bit16_act->trigger();
+        }
+        QCOMPARE(win.settings().video.snapshot_bit_depth, engine::SnapshotBitDepth::Bit16);
+        {
+            auto ctx = win.buildVideoContextMenu();
+            QAction* qsave = nullptr;
+            for (QAction* a : ctx->actions()) {
+                if (a->text().contains(QStringLiteral("Quick Save PNG"))) {
+                    qsave = a;
+                    break;
+                }
+            }
+            QVERIFY(qsave != nullptr);
+            QVERIFY(qsave->text().contains(QStringLiteral("16-bit RGB")));
+            qsave->trigger();
+        }
+        std::filesystem::path png_forced_16bit;
+        waitForPng(qsave_dir, png_forced_16bit);
+        QCOMPARE(readPngIhdr(png_forced_16bit)[24], static_cast<unsigned char>(16));
+        QCOMPARE(readPngIhdr(png_forced_16bit)[25], static_cast<unsigned char>(2));
+
+        // Verify persistence in settings.ini
+        const auto loaded = engine::AppSettings::load(settings_file);
+        QVERIFY(loaded.has_value());
+        QCOMPARE(loaded->video.snapshot_bit_depth, engine::SnapshotBitDepth::Bit16);
+
+        clearTopMost(&win);
+        win.close();
+        std::filesystem::remove_all(tmp_dir, ec);
     }
 };
 
