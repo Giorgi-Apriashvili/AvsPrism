@@ -94,6 +94,8 @@ public:
     [[nodiscard]] std::expected<void, std::string> renderAndPresent(bool vsync = true);
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, std::string> renderOffscreenRgba8(
         int width, int height);
+    [[nodiscard]] std::expected<std::vector<std::uint16_t>, std::string> renderOffscreenRgba16(
+        int width, int height);
 
     [[nodiscard]] std::optional<std::pair<int, int>> screenToImagePixel(
         double sx, double sy, int viewport_w, int viewport_h) const noexcept;

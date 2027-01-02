@@ -441,6 +441,68 @@ std::expected<std::vector<std::uint8_t>, std::string> D3D11VideoRenderer::render
     return rgba;
 }
 
+std::expected<std::vector<std::uint16_t>, std::string> D3D11VideoRenderer::renderOffscreenRgba16(
+    int width, int height) {
+    if (auto init = initializePipeline(); !init.has_value()) {
+        return std::unexpected(init.error());
+    }
+    const int w = std::max(1, width);
+    const int h = std::max(1, height);
+    auto* dev = device_->device();
+    auto* ctx = device_->context();
+
+    D3D11_TEXTURE2D_DESC rt_desc{};
+    rt_desc.Width = static_cast<UINT>(w);
+    rt_desc.Height = static_cast<UINT>(h);
+    rt_desc.MipLevels = 1;
+    rt_desc.ArraySize = 1;
+    rt_desc.Format = DXGI_FORMAT_R16G16B16A16_UNORM;
+    rt_desc.SampleDesc.Count = 1;
+    rt_desc.Usage = D3D11_USAGE_DEFAULT;
+    rt_desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> rt_tex;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
+    if (FAILED(dev->CreateTexture2D(&rt_desc, nullptr, &rt_tex)) ||
+        FAILED(dev->CreateRenderTargetView(rt_tex.Get(), nullptr, &rtv))) {
+        return std::unexpected("Failed to create 16-bit offscreen render target");
+    }
+
+    const bool prev_hdr = hdr_swapchain_active_;
+    hdr_swapchain_active_ = false;
+    slot_a_.base_params.view_params[1] = 0.0f;
+    slot_b_.base_params.view_params[1] = 0.0f;
+    drawIntoTarget(rtv.Get(), w, h);
+    hdr_swapchain_active_ = prev_hdr;
+
+    D3D11_TEXTURE2D_DESC st_desc = rt_desc;
+    st_desc.Usage = D3D11_USAGE_STAGING;
+    st_desc.BindFlags = 0;
+    st_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+    if (FAILED(dev->CreateTexture2D(&st_desc, nullptr, &staging))) {
+        return std::unexpected("Failed to create 16-bit staging readback texture");
+    }
+    ctx->CopyResource(staging.Get(), rt_tex.Get());
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+        return std::unexpected("Failed to map 16-bit readback texture");
+    }
+
+    std::vector<std::uint16_t> rgba16(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) *
+                                      4U);
+    const auto* src = static_cast<const std::uint8_t*>(mapped.pData);
+    const std::size_t row_bytes = static_cast<std::size_t>(w) * 4U * sizeof(std::uint16_t);
+    for (int y = 0; y < h; ++y) {
+        std::memcpy(rgba16.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) * 4U,
+                    src + static_cast<std::size_t>(y) * mapped.RowPitch, row_bytes);
+    }
+    ctx->Unmap(staging.Get(), 0);
+    return rgba16;
+}
+
 std::optional<std::pair<int, int>> D3D11VideoRenderer::screenToImagePixel(
     double sx, double sy, int viewport_w, int viewport_h) const noexcept {
     if (!slot_a_.valid || viewport_w <= 0 || viewport_h <= 0) {
