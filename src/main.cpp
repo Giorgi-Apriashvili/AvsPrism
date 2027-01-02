@@ -42,14 +42,17 @@ int main(int argc, char* argv[]) {
 
     avsprism::ui::ThemeManager::apply(app, options.initial_theme);
 
-    avsprism::ui::MainWindow window(options);
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg(argv[i]);
-        if (!arg.empty() && arg[0] != '-') {
-            window.openScriptFile(std::filesystem::path(
-                std::u8string(reinterpret_cast<const char8_t*>(arg.data()), arg.size())));
+    // Use QCoreApplication::arguments() (Win32 GetCommandLineW UTF-16) so "Open with AvsPrism"
+    // preserves full Unicode paths and wraps media/index files using extension templates.
+    const QStringList cli_args = QCoreApplication::arguments();
+    for (qsizetype i = 1; i < cli_args.size(); ++i) {
+        const QString& qarg = cli_args[i];
+        if (!qarg.isEmpty() && !qarg.startsWith(QLatin1Char('-'))) {
+            options.startup_files.emplace_back(qarg.toStdWString());
         }
     }
+
+    avsprism::ui::MainWindow window(options);
     window.show();
     const int exit_code = app.exec();
     if (!window.shutdownForProcessExit(std::chrono::milliseconds(2000))) {

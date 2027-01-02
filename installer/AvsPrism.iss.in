@@ -60,6 +60,21 @@ Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\DefaultIcon"; ValueType: s
 Root: HKCU; Subkey: "Software\Classes\AvsPrism.Script\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AvsPrism.exe"" ""%1"""; Tasks: assocavs
 Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "AvsPrism"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\AvsPrism.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".avs"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".avsi"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".m2ts"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".ts"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".mpg"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".vob"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".d2v"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".dgi"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".dga"; ValueData: ""; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Applications\AvsPrism.exe\SupportedTypes"; ValueType: string; ValueName: ".y4m"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\AvsPrism.exe"; Description: "{cm:LaunchProgram,AvsPrism}"; Flags: nowait postinstall skipifsilent

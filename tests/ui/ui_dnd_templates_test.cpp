@@ -17,11 +17,14 @@
 #include <QMenuBar>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QTest>
 #include <QTimer>
 #include <QUrl>
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -575,6 +578,164 @@ private slots:
         win4.close();
         win3.close();
         std::filesystem::remove_all(dir);
+    }
+
+    void openWithStartupFilesUnicodeDialogAndSubprocess() {
+        const auto dir = std::filesystem::temp_directory_path() / "avsprism_ui_open_with_test";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        std::filesystem::create_directories(dir / L"アニメ素材");
+
+        const auto unicode_mkv = dir / L"アニメ素材" / L"エピソード_01 [10bit].mkv";
+        const auto d2v_path = dir / "Movie.d2v";
+        const auto mp2_path = dir / "Movie Tc0 L2 2ch 48 192.mp2";
+        const auto mp4_path = dir / "relative_clip.mp4";
+        const auto existing_avs = dir / "existing.avs";
+        for (const auto& p : {unicode_mkv, d2v_path, mp2_path, mp4_path}) {
+            std::ofstream(p, std::ios::binary) << "\x1A\x45\xDF\xA3stub";
+        }
+        std::ofstream(existing_avs, std::ios::binary)
+            << "BlankClip(length=60, width=320, height=240)\n";
+
+        const auto settings_path = dir / "settings.ini";
+        const auto session_path = dir / "session.avsprism";
+        engine::AppSettings custom;
+        QVERIFY(custom.extension_templates.setTemplate("mkv", "LWLibavVideoSource(***)"));
+        QVERIFY(custom.extension_templates.setTemplate(
+            "d2v", "v = MPEG2Source(***)\na = NicMPASource(>*Tc*.mp2<)\nAudioDub(v, a)"));
+        QVERIFY(engine::AppSettings::save(settings_path, custom).has_value());
+
+        // 1. Launching MainWindow with startup_files = {unicode_mkv} (simulating Windows "Open with")
+        //    must wrap with the custom .mkv template, preserve Unicode path, and NOT open Demo.avs.
+        {
+            MainWindowOptions opts;
+            opts.enable_session_persistence = true;
+            opts.initial_theme = AppTheme::Dark;
+            opts.theme_override = true;
+            opts.settings_path_override = settings_path;
+            opts.session_path_override = session_path;
+            opts.startup_files = {unicode_mkv};
+
+            MainWindow win(opts);
+            win.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+            QCOMPARE(win.tabManager()->count(), 1);
+            QCOMPARE(win.tabManager()->activeTab()->title,
+                     QString::fromStdWString(L"エピソード_01 [10bit].mkv.avs"));
+            QVERIFY(win.tabManager()->activeTab()->dirty);
+            QCOMPARE(win.editorPane()->text(),
+                     QStringLiteral("LWLibavVideoSource(\"%1\")\n")
+                         .arg(QString::fromStdWString(unicode_mkv.wstring())));
+            win.close();
+        }
+
+        // 2. Restored session + startup_files = {existing_avs, d2v_path} deduplicates .avs
+        //    and expands .d2v companion >*Tc*.mp2< glob cleanly.
+        {
+            engine::SessionSnapshot snap;
+            snap.dark_theme = true;
+            snap.active_tab_index = 0;
+            snap.tabs.push_back(engine::SavedTabState{
+                .title = "existing.avs",
+                .file_path = existing_avs,
+                .script_text = "BlankClip(length=60, width=320, height=240)\n",
+                .current_frame = 10,
+                .dirty = false,
+            });
+            QVERIFY(engine::SessionStore::save(session_path, snap).has_value());
+
+            MainWindowOptions opts;
+            opts.enable_session_persistence = true;
+            opts.initial_theme = AppTheme::Dark;
+            opts.theme_override = true;
+            opts.settings_path_override = settings_path;
+            opts.session_path_override = session_path;
+            opts.startup_files = {existing_avs, d2v_path};
+
+            MainWindow win(opts);
+            win.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&win));
+
+            QCOMPARE(win.tabManager()->count(), 2);
+            QCOMPARE(win.tabManager()->tabAt(0)->title, QStringLiteral("existing.avs"));
+            QCOMPARE(win.tabManager()->activeIndex(), 1);
+            QCOMPARE(win.tabManager()->activeTab()->title, QStringLiteral("Movie.d2v.avs"));
+            QVERIFY(win.editorPane()->text().contains(
+                QStringLiteral("MPEG2Source(\"%1\")")
+                    .arg(QString::fromStdWString(d2v_path.wstring()))));
+            QVERIFY(win.editorPane()->text().contains(
+                QStringLiteral("NicMPASource(\"%1\")")
+                    .arg(QString::fromStdWString(mp2_path.wstring()))));
+
+            // 3. Relative path passed to openInputFile resolves to absolute path in template
+            const auto rel_mp4 = std::filesystem::relative(mp4_path, std::filesystem::current_path(), ec);
+            win.openInputFile((!ec && !rel_mp4.empty()) ? rel_mp4 : mp4_path);
+            QCOMPARE(win.tabManager()->count(), 3);
+            QVERIFY(win.editorPane()->text().contains(QString::fromStdWString(mp4_path.wstring())));
+            win.close();
+        }
+
+#ifdef _WIN32
+        // 4. Real AvsPrism.exe subprocess launched with Unicode .mkv CLI argument (exact Windows
+        //    Explorer "Open with AvsPrism" invocation) expands extension template end-to-end!
+        const QString exe_path =
+            QCoreApplication::applicationDirPath() + QStringLiteral("/AvsPrism.exe");
+        QVERIFY2(QFileInfo::exists(exe_path), "AvsPrism.exe must be built next to test binary");
+
+        const auto fake_local = dir / "isolated_localappdata";
+        const auto app_cfg_dir = fake_local / "AvsPrism";
+        std::filesystem::create_directories(app_cfg_dir);
+        QVERIFY(engine::AppSettings::save(app_cfg_dir / "settings.ini", custom).has_value());
+
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("LOCALAPPDATA"), QString::fromStdWString(fake_local.wstring()));
+        proc.setProcessEnvironment(env);
+        proc.start(exe_path, {QString::fromStdWString(unicode_mkv.wstring())});
+        QVERIFY(proc.waitForStarted(5000));
+
+        struct FindCtx {
+            DWORD pid = 0;
+            HWND hwnd = nullptr;
+        };
+        FindCtx ctx{static_cast<DWORD>(proc.processId()), nullptr};
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        while (ctx.hwnd == nullptr && std::chrono::steady_clock::now() < deadline) {
+            EnumWindows(
+                [](HWND h, LPARAM lp) -> BOOL {
+                    auto* c = reinterpret_cast<FindCtx*>(lp);
+                    DWORD wpid = 0;
+                    GetWindowThreadProcessId(h, &wpid);
+                    if (wpid == c->pid && IsWindowVisible(h) && GetWindow(h, GW_OWNER) == nullptr) {
+                        c->hwnd = h;
+                        return FALSE;
+                    }
+                    return TRUE;
+                },
+                reinterpret_cast<LPARAM>(&ctx));
+            if (ctx.hwnd == nullptr) {
+                QTest::qWait(50);
+            }
+        }
+        QVERIFY2(ctx.hwnd != nullptr, "Timed out waiting for AvsPrism.exe main window");
+        QTest::qWait(150);
+        PostMessageW(ctx.hwnd, WM_CLOSE, 0, 0);
+        QVERIFY2(proc.waitForFinished(6000), "AvsPrism.exe failed to exit cleanly after WM_CLOSE");
+        QCOMPARE(proc.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(proc.exitCode(), 0);
+
+        const auto saved_session = engine::SessionStore::load(app_cfg_dir / "session.avsprism");
+        QVERIFY(saved_session.has_value());
+        QCOMPARE(saved_session->tabs.size(), std::size_t{1});
+        QCOMPARE(QString::fromUtf8(saved_session->tabs[0].title),
+                 QString::fromStdWString(L"エピソード_01 [10bit].mkv.avs"));
+        QCOMPARE(QString::fromUtf8(saved_session->tabs[0].script_text),
+                 QStringLiteral("LWLibavVideoSource(\"%1\")\n")
+                     .arg(QString::fromStdWString(unicode_mkv.wstring())));
+#endif
+
+        std::filesystem::remove_all(dir, ec);
     }
 };
 

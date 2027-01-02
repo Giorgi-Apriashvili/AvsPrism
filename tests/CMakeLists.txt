@@ -124,6 +124,9 @@ if(AVSPRISM_ENABLE_QT AND TARGET Qt6::Test)
     add_executable(avsprism_dnd_ui_tests
         ui/ui_dnd_templates_test.cpp
     )
+    add_dependencies(avsprism_dnd_ui_tests
+        AvsPrism
+    )
     set_target_properties(avsprism_dnd_ui_tests PROPERTIES
         AUTOMOC ON
     )

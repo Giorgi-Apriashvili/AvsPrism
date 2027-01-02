@@ -175,8 +175,13 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
 
     const bool restored = options_.enable_session_persistence &&
                           settings_.paths.restore_session_on_startup && restoreSessionSnapshot();
-    if (!restored) {
+    if (!options_.startup_files.empty()) {
+        openInputFiles(options_.startup_files);
+    }
+    if (!restored && tabs_->count() == 0 && options_.startup_files.empty()) {
         newTab(QStringLiteral("Demo.avs"), QString::fromUtf8(kDefaultDemoScript));
+    } else if (tabs_->count() == 0) {
+        enterEmptyState();
     }
     if (options_.enable_session_persistence) {
         autosave_timer_->start();
@@ -1525,14 +1530,25 @@ void MainWindow::dropEvent(QDropEvent* event) {
 }
 
 void MainWindow::openFileDialog() {
-    const QString file = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Open AviSynth Script"), QString(),
-        QStringLiteral("AviSynth Scripts (*.avs *.avsi);;All Files (*)"));
-    if (!file.isEmpty()) {
-        const QByteArray u8 = file.toUtf8();
-        openScriptFile(std::filesystem::path(
-            std::u8string(reinterpret_cast<const char8_t*>(u8.constData()), u8.size())));
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, QStringLiteral("Open AviSynth Script or Media File"), QString(),
+        QStringLiteral(
+            "AviSynth Scripts (*.avs *.avsi);;"
+            "Media & Index Files (*.mkv *.mp4 *.avi *.m2ts *.ts *.mov *.mpg *.mpeg *.vob *.webm "
+            "*.wmv *.flv *.d2v *.dga *.dgi *.y4m *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.wav "
+            "*.flac *.mp3);;"
+            "All Files (*)"));
+    if (files.isEmpty()) {
+        return;
     }
+    std::vector<std::filesystem::path> paths;
+    paths.reserve(static_cast<std::size_t>(files.size()));
+    for (const QString& f : files) {
+        if (!f.isEmpty()) {
+            paths.emplace_back(f.toStdWString());
+        }
+    }
+    openInputFiles(paths);
 }
 
 void MainWindow::saveActiveTab(bool save_as) {

@@ -56,6 +56,7 @@ struct MainWindowOptions {
     bool theme_override = false;
     std::filesystem::path settings_path_override;
     std::filesystem::path session_path_override;
+    std::vector<std::filesystem::path> startup_files;
 };
 
 enum class FileDropTarget : std::uint8_t {
@@ -71,6 +72,8 @@ public:
     ~MainWindow() override;
 
     void openScriptFile(const std::filesystem::path& path);
+    void openInputFile(const std::filesystem::path& path);
+    void openInputFiles(const std::vector<std::filesystem::path>& paths);
     void handleDroppedFiles(const QStringList& paths,
                             FileDropTarget target = FileDropTarget::Workspace,
                             std::size_t editor_offset = std::string::npos);

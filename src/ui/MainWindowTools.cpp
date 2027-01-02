@@ -557,31 +557,42 @@ void MainWindow::insertSourceFileDialog() {
     }
 }
 
-void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget target,
-                                    std::size_t editor_offset) {
-    std::vector<std::filesystem::path> files;
-    files.reserve(static_cast<std::size_t>(paths.size()));
-    for (const QString& qpath : paths) {
-        if (qpath.isEmpty()) {
+void MainWindow::openInputFile(const std::filesystem::path& path) {
+    if (!path.empty()) {
+        openInputFiles({path});
+    }
+}
+
+void MainWindow::openInputFiles(const std::vector<std::filesystem::path>& paths) {
+    std::vector<std::filesystem::path> resolved;
+    resolved.reserve(paths.size());
+    for (const auto& raw : paths) {
+        if (raw.empty()) {
             continue;
         }
-        const QByteArray u8 = qpath.toUtf8();
-        std::filesystem::path p(std::u8string(reinterpret_cast<const char8_t*>(u8.constData()),
-                                              static_cast<std::size_t>(u8.size())));
-        p.make_preferred();
         std::error_code ec;
+        std::filesystem::path p = std::filesystem::absolute(raw, ec);
+        if (ec) {
+            p = raw;
+        }
+        p.make_preferred();
+        ec.clear();
         if (std::filesystem::is_regular_file(p, ec) && !ec) {
-            files.push_back(std::move(p));
+            resolved.push_back(std::move(p));
         }
     }
-    if (files.empty()) {
+    if (resolved.empty()) {
         return;
     }
 
-    auto openPathAsNewTab = [this](const std::filesystem::path& p) {
+    for (const auto& p : resolved) {
         if (isAvsScriptExtension(p)) {
-            openScriptFile(p);
-            return;
+            if (const int existing = findOpenTabByPath(p); existing >= 0) {
+                selectTab(existing);
+            } else {
+                openScriptFile(p);
+            }
+            continue;
         }
         const auto exp = engine::expandTemplateForFile(
             settings_.extension_templates,
@@ -600,18 +611,37 @@ void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget tar
             t->dirty = true;
             refreshTabTitle(tabs_->activeIndex());
         }
-    };
+    }
+
+    if (resolved.size() == 1) {
+        flashStatusMessage(QStringLiteral("Opened %1")
+                               .arg(QString::fromUtf8(pathToUtf8Str(resolved.front().filename()))));
+    } else {
+        flashStatusMessage(QStringLiteral("Opened %1 files").arg(resolved.size()));
+    }
+}
+
+void MainWindow::handleDroppedFiles(const QStringList& paths, FileDropTarget target,
+                                    std::size_t editor_offset) {
+    std::vector<std::filesystem::path> files;
+    files.reserve(static_cast<std::size_t>(paths.size()));
+    for (const QString& qpath : paths) {
+        if (qpath.isEmpty()) {
+            continue;
+        }
+        std::filesystem::path p(qpath.toStdWString());
+        p.make_preferred();
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(p, ec) && !ec) {
+            files.push_back(std::move(p));
+        }
+    }
+    if (files.empty()) {
+        return;
+    }
 
     if (target == FileDropTarget::Workspace || isEmptyState()) {
-        for (const auto& p : files) {
-            openPathAsNewTab(p);
-        }
-        if (files.size() == 1) {
-            flashStatusMessage(QStringLiteral("Opened %1")
-                                   .arg(QString::fromUtf8(pathToUtf8Str(files.front().filename()))));
-        } else {
-            flashStatusMessage(QStringLiteral("Opened %1 files").arg(files.size()));
-        }
+        openInputFiles(files);
         return;
     }
 
