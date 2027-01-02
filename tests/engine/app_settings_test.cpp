@@ -30,6 +30,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     out.video.default_color_range = 1;
     out.video.default_hdr_output = 1;
     out.video.default_tone_map = 2;
+    out.video.snapshot_bit_depth = SnapshotBitDepth::Bit16;
     out.video.frame_cache_mb = 1024;
     out.video.prefetch_ahead = 12;
     out.video.prefetch_behind = 4;
@@ -76,6 +77,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(loaded->video.last_zoom_percent == Catch::Approx(150.0));
     REQUIRE(loaded->video.default_yuv_matrix == 2);
     REQUIRE(loaded->video.default_hdr_output == 1);
+    REQUIRE(loaded->video.snapshot_bit_depth == SnapshotBitDepth::Bit16);
     REQUIRE(loaded->video.frame_cache_mb == 1024);
     REQUIRE(loaded->video.prefetch_ahead == 12);
 
@@ -107,6 +109,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     // Verify remaining toggles, enum variants, and atomic overwrite with no leftover .tmp
     out.video.mouse_wheel = WheelFunction::FrameStepCtrlZoom;
     out.video.startup_zoom = StartupZoom::Percent100;
+    out.video.snapshot_bit_depth = SnapshotBitDepth::Bit8;
     out.video.show_pixel_grid = false;
     out.video.show_alpha_checkerboard = true;
     out.editor.indent_with_spaces = false;
@@ -124,6 +127,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(reloaded.has_value());
     REQUIRE(reloaded->video.mouse_wheel == WheelFunction::FrameStepCtrlZoom);
     REQUIRE(reloaded->video.startup_zoom == StartupZoom::Percent100);
+    REQUIRE(reloaded->video.snapshot_bit_depth == SnapshotBitDepth::Bit8);
     REQUIRE_FALSE(reloaded->video.show_pixel_grid);
     REQUIRE(reloaded->video.show_alpha_checkerboard);
     REQUIRE_FALSE(reloaded->editor.indent_with_spaces);
@@ -142,6 +146,7 @@ TEST_CASE("AppSettings atomically persists and reloads all video, editor, path, 
     REQUIRE(def.video.update_while_dragging);
     REQUIRE(def.video.refresh_on_preview_click);
     REQUIRE(def.video.shared_timeline);
+    REQUIRE(def.video.snapshot_bit_depth == SnapshotBitDepth::Auto);
     REQUIRE(def.editor.dark_theme);
     REQUIRE(def.editor.vertical_split);
     REQUIRE(def.paths.plugin_isolation == PluginIsolationMode::InProcess);
@@ -256,4 +261,24 @@ TEST_CASE("AppSettings preserves unknown future INI sections/keys and handles re
     REQUIRE(text.find("avisynth_dll_path=", first_avs + 1) == std::string::npos);
 
     std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("resolveSnapshot16Bit maps Auto, Bit8, and Bit16 across clip bit depths",
+          "[engine][settings]") {
+    REQUIRE_FALSE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 8));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 10));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 12));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 14));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 16));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Auto, 32));
+
+    REQUIRE_FALSE(resolveSnapshot16Bit(SnapshotBitDepth::Bit8, 8));
+    REQUIRE_FALSE(resolveSnapshot16Bit(SnapshotBitDepth::Bit8, 10));
+    REQUIRE_FALSE(resolveSnapshot16Bit(SnapshotBitDepth::Bit8, 16));
+    REQUIRE_FALSE(resolveSnapshot16Bit(SnapshotBitDepth::Bit8, 32));
+
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Bit16, 8));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Bit16, 10));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Bit16, 16));
+    REQUIRE(resolveSnapshot16Bit(SnapshotBitDepth::Bit16, 32));
 }

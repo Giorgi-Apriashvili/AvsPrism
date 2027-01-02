@@ -9,6 +9,7 @@
 #include "engine/ThreadPool.h"
 #include "engine/WasapiAudioEngine.h"
 #include "render/D3D11Device.h"
+#include "render/FrameExport.h"
 #include "ui/EmptyStateWidget.h"
 #include "ui/TabManager.h"
 #include "ui/ThemeManager.h"
@@ -41,6 +42,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -62,6 +64,12 @@ struct MainWindowOptions {
 enum class FileDropTarget : std::uint8_t {
     Workspace = 0,
     Editor,
+};
+
+struct SnapshotSaveChoice {
+    std::filesystem::path path;
+    render::ImageExportFormat format = render::ImageExportFormat::Png;
+    render::ImageBitDepth bit_depth = render::ImageBitDepth::Bit8;
 };
 
 class MainWindow final : public QMainWindow {
@@ -133,6 +141,12 @@ public:
     void endActivity(const std::string& key);
     void flashStatusMessage(const QString& message, int duration_ms = 2500);
     [[nodiscard]] std::unique_ptr<QMenu> buildVideoContextMenu();
+    [[nodiscard]] static SnapshotSaveChoice resolveSnapshotSaveChoice(
+        const std::filesystem::path& raw_path, const QString& selected_filter,
+        bool prefer_16bit);
+    [[nodiscard]] std::expected<void, QString> exportActiveFrameSnapshotSync(
+        const std::filesystem::path& output_path, render::ImageBitDepth bit_depth,
+        render::ImageExportFormat format = render::ImageExportFormat::AutoFromExtension);
 
 signals:
     void catalogUpdated();

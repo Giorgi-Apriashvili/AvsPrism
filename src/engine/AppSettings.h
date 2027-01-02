@@ -29,6 +29,22 @@ enum class PluginIsolationMode : std::uint8_t {
     OutOfProcess = 1,
 };
 
+enum class SnapshotBitDepth : std::uint8_t {
+    Auto = 0,
+    Bit8 = 1,
+    Bit16 = 2,
+};
+
+[[nodiscard]] constexpr bool resolveSnapshot16Bit(SnapshotBitDepth pref,
+                                                  int clip_bits_per_component) noexcept {
+    switch (pref) {
+        case SnapshotBitDepth::Bit8: return false;
+        case SnapshotBitDepth::Bit16: return true;
+        case SnapshotBitDepth::Auto:
+        default: return clip_bits_per_component > 8;
+    }
+}
+
 struct VideoSettings {
     bool update_while_dragging = true;
     bool focus_preview_on_refresh = false;
@@ -44,6 +60,7 @@ struct VideoSettings {
     int default_color_range = 0;  // render::ColorRange enum value
     int default_hdr_output = 0;   // render::HdrOutputMode enum value
     int default_tone_map = 1;     // render::ToneMapMode enum value (1 = Bt2390)
+    SnapshotBitDepth snapshot_bit_depth = SnapshotBitDepth::Auto;
     bool show_pixel_grid = true;
     bool show_alpha_checkerboard = false;
     int frame_cache_mb = 512;

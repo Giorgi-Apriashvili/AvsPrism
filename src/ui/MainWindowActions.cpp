@@ -33,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 
@@ -525,46 +526,173 @@ void MainWindow::openPluginManagerDialog() {
     dlg.exec();
 }
 
+SnapshotSaveChoice MainWindow::resolveSnapshotSaveChoice(
+    const std::filesystem::path& raw_path, const QString& selected_filter, bool prefer_16bit) {
+    SnapshotSaveChoice out;
+    out.path = raw_path;
+
+    auto formatFromFilter = [](const QString& filter) noexcept -> render::ImageExportFormat {
+        if (filter.contains(QStringLiteral("TIFF"), Qt::CaseInsensitive) ||
+            filter.contains(QStringLiteral(".tif"), Qt::CaseInsensitive)) {
+            return render::ImageExportFormat::Tiff;
+        }
+        if (filter.contains(QStringLiteral("BMP"), Qt::CaseInsensitive) ||
+            filter.contains(QStringLiteral(".bmp"), Qt::CaseInsensitive)) {
+            return render::ImageExportFormat::Bmp;
+        }
+        if (filter.contains(QStringLiteral("JPEG"), Qt::CaseInsensitive) ||
+            filter.contains(QStringLiteral(".jpg"), Qt::CaseInsensitive)) {
+            return render::ImageExportFormat::Jpeg;
+        }
+        return render::ImageExportFormat::Png;
+    };
+
+    if (out.path.has_extension()) {
+        std::string ext = out.path.extension().string();
+        for (char& ch : ext) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (ext == ".png") {
+            out.format = render::ImageExportFormat::Png;
+        } else if (ext == ".tif" || ext == ".tiff") {
+            out.format = render::ImageExportFormat::Tiff;
+        } else if (ext == ".bmp") {
+            out.format = render::ImageExportFormat::Bmp;
+        } else if (ext == ".jpg" || ext == ".jpeg") {
+            out.format = render::ImageExportFormat::Jpeg;
+        } else {
+            out.format = formatFromFilter(selected_filter);
+        }
+    } else {
+        out.format = formatFromFilter(selected_filter);
+        switch (out.format) {
+            case render::ImageExportFormat::Tiff: out.path += ".tiff"; break;
+            case render::ImageExportFormat::Bmp: out.path += ".bmp"; break;
+            case render::ImageExportFormat::Jpeg: out.path += ".jpg"; break;
+            case render::ImageExportFormat::Png:
+            case render::ImageExportFormat::AutoFromExtension:
+            default: out.path += ".png"; break;
+        }
+    }
+
+    bool want_16 = prefer_16bit;
+    if (selected_filter.contains(QStringLiteral("16-bit"), Qt::CaseInsensitive)) {
+        want_16 = true;
+    } else if (selected_filter.contains(QStringLiteral("8-bit"), Qt::CaseInsensitive)) {
+        want_16 = false;
+    }
+    out.bit_depth = (want_16 && render::formatSupports16Bit(out.format))
+                        ? render::ImageBitDepth::Bit16
+                        : render::ImageBitDepth::Bit8;
+    return out;
+}
+
+std::expected<void, QString> MainWindow::exportActiveFrameSnapshotSync(
+    const std::filesystem::path& output_path, render::ImageBitDepth bit_depth,
+    render::ImageExportFormat format) {
+    auto* tab = tabs_->activeTab();
+    if (tab == nullptr || !tab->last_frame || !d3d_device_) {
+        return std::unexpected(QStringLiteral("No rendered frame available to export"));
+    }
+    auto res = render::exportFrameToFile(d3d_device_, *tab->last_frame, output_path,
+                                         preview_->viewport()->viewportState().colorimetry,
+                                         format, bit_depth);
+    if (!res.has_value()) {
+        return std::unexpected(QString::fromUtf8(res.error()));
+    }
+    return {};
+}
+
 void MainWindow::saveFrameSnapshotDialog() {
     auto* tab = tabs_->activeTab();
     if (tab == nullptr || !tab->last_frame || !d3d_device_) {
         return;
     }
+    const int clip_bits = tab->last_frame->format.bits_per_component;
+    const bool prefer_16bit =
+        engine::resolveSnapshot16Bit(settings_.video.snapshot_bit_depth, clip_bits);
+
+    const QString kPng8 = QStringLiteral("PNG Image \u2014 8-bit RGB (*.png)");
+    const QString kPng16 = QStringLiteral("PNG Image \u2014 16-bit RGB (*.png)");
+    const QString kTiff8 = QStringLiteral("TIFF Image \u2014 8-bit RGB (*.tiff *.tif)");
+    const QString kTiff16 = QStringLiteral("TIFF Image \u2014 16-bit RGB (*.tiff *.tif)");
+    const QString kBmp8 = QStringLiteral("BMP Image \u2014 8-bit RGB (*.bmp)");
+    const QString kJpeg8 = QStringLiteral("JPEG Image \u2014 8-bit RGB (*.jpg *.jpeg)");
+    const QString filters = QStringList{kPng8, kPng16, kTiff8, kTiff16, kBmp8, kJpeg8}
+                                .join(QStringLiteral(";;"));
+
+    QString selected_filter = prefer_16bit ? kPng16 : kPng8;
     const QString def_name = QStringLiteral("frame_%1.png").arg(tab->current_frame);
     const QString file = QFileDialog::getSaveFileName(
-        this, QStringLiteral("Save Frame Snapshot"), def_name,
-        QStringLiteral("PNG Image (*.png);;TIFF Image (*.tiff *.tif);;BMP Image (*.bmp);;JPEG Image (*.jpg)"));
+        this, QStringLiteral("Save Frame Snapshot"), def_name, filters, &selected_filter);
     if (file.isEmpty()) {
         return;
     }
 
-    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame,
-                                               preview_->viewport()->viewportState().colorimetry);
+    const auto choice = resolveSnapshotSaveChoice(std::filesystem::path(file.toStdWString()),
+                                                  selected_filter, prefer_16bit);
+    const bool is_16 = (choice.bit_depth == render::ImageBitDepth::Bit16);
+    const QString depth_label =
+        is_16 ? QStringLiteral("16-bit RGB") : QStringLiteral("8-bit RGB");
+    const QString base_name = QString::fromStdWString(choice.path.filename().wstring());
+    const auto colorimetry = preview_->viewport()->viewportState().colorimetry;
+
+    if (is_16) {
+        auto rendered = render::renderFrameToRgba16(d3d_device_, *tab->last_frame, colorimetry);
+        if (!rendered.has_value()) {
+            QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
+                                 QString::fromUtf8(rendered.error()));
+            return;
+        }
+        beginActivity("snapshot", QStringLiteral("Saving %1 (%2)...").arg(base_name, depth_label));
+        bg_pool_.submit(
+            engine::TaskPriority::Normal,
+            [this, img = std::move(*rendered), choice, base_name, depth_label](std::stop_token) {
+                auto res = render::exportRgba16ToFile(img.rgba16, img.width, img.height,
+                                                      choice.path, choice.format);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, res = std::move(res), base_name, depth_label]() {
+                        endActivity("snapshot");
+                        if (!res.has_value()) {
+                            QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
+                                                 QString::fromUtf8(res.error()));
+                        } else {
+                            flashStatusMessage(
+                                QStringLiteral("Saved %1 (%2)").arg(base_name, depth_label));
+                        }
+                    },
+                    Qt::QueuedConnection);
+            });
+        return;
+    }
+
+    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame, colorimetry);
     if (!rendered.has_value()) {
         QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
                              QString::fromUtf8(rendered.error()));
         return;
     }
-    const std::filesystem::path out_path(file.toStdWString());
-    const QString base_name = QString::fromStdWString(out_path.filename().wstring());
-    beginActivity("snapshot", QStringLiteral("Saving %1...").arg(base_name));
-    bg_pool_.submit(engine::TaskPriority::Normal,
-                    [this, img = std::move(*rendered), out_path, base_name](std::stop_token) {
-                        auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height,
-                                                             out_path);
-                        QMetaObject::invokeMethod(
-                            this,
-                            [this, res = std::move(res), base_name]() {
-                                endActivity("snapshot");
-                                if (!res.has_value()) {
-                                    QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
-                                                         QString::fromUtf8(res.error()));
-                                } else {
-                                    flashStatusMessage(QStringLiteral("Saved %1").arg(base_name));
-                                }
-                            },
-                            Qt::QueuedConnection);
-                    });
+    beginActivity("snapshot", QStringLiteral("Saving %1 (%2)...").arg(base_name, depth_label));
+    bg_pool_.submit(
+        engine::TaskPriority::Normal,
+        [this, img = std::move(*rendered), choice, base_name, depth_label](std::stop_token) {
+            auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height, choice.path,
+                                                 choice.format);
+            QMetaObject::invokeMethod(
+                this,
+                [this, res = std::move(res), base_name, depth_label]() {
+                    endActivity("snapshot");
+                    if (!res.has_value()) {
+                        QMessageBox::warning(this, QStringLiteral("Snapshot Failed"),
+                                             QString::fromUtf8(res.error()));
+                    } else {
+                        flashStatusMessage(
+                            QStringLiteral("Saved %1 (%2)").arg(base_name, depth_label));
+                    }
+                },
+                Qt::QueuedConnection);
+        });
 }
 
 void MainWindow::quickSaveFramePng() {
@@ -572,12 +700,12 @@ void MainWindow::quickSaveFramePng() {
     if (tab == nullptr || !tab->last_frame || !d3d_device_) {
         return;
     }
-    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame,
-                                               preview_->viewport()->viewportState().colorimetry);
-    if (!rendered.has_value()) {
-        flashStatusMessage(QStringLiteral("Quick save failed"));
-        return;
-    }
+    const int clip_bits = tab->last_frame->format.bits_per_component;
+    const bool use_16bit =
+        engine::resolveSnapshot16Bit(settings_.video.snapshot_bit_depth, clip_bits);
+    const QString depth_label =
+        use_16bit ? QStringLiteral("16-bit RGB") : QStringLiteral("8-bit RGB");
+    const auto colorimetry = preview_->viewport()->viewportState().colorimetry;
 
     std::filesystem::path dir;
     std::wstring stem = L"frame";
@@ -599,24 +727,61 @@ void MainWindow::quickSaveFramePng() {
         QStringLiteral("%1_frame_%2.png").arg(QString::fromStdWString(stem)).arg(tab->current_frame);
     const std::filesystem::path out_path = dir / fname.toStdWString();
 
-    beginActivity("snapshot", QStringLiteral("Saving %1...").arg(fname));
-    bg_pool_.submit(engine::TaskPriority::Normal,
-                    [this, img = std::move(*rendered), out_path, fname](std::stop_token) {
-                        auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height,
-                                                             out_path);
-                        QMetaObject::invokeMethod(
-                            this,
-                            [this, res = std::move(res), fname]() {
-                                endActivity("snapshot");
-                                if (res.has_value()) {
-                                    flashStatusMessage(QStringLiteral("Quick-saved %1").arg(fname));
-                                } else {
-                                    flashStatusMessage(QStringLiteral("Quick save failed: %1")
-                                                           .arg(QString::fromUtf8(res.error())));
-                                }
-                            },
-                            Qt::QueuedConnection);
-                    });
+    if (use_16bit) {
+        auto rendered = render::renderFrameToRgba16(d3d_device_, *tab->last_frame, colorimetry);
+        if (!rendered.has_value()) {
+            flashStatusMessage(QStringLiteral("Quick save failed"));
+            return;
+        }
+        beginActivity("snapshot", QStringLiteral("Saving %1 (%2)...").arg(fname, depth_label));
+        bg_pool_.submit(
+            engine::TaskPriority::Normal,
+            [this, img = std::move(*rendered), out_path, fname, depth_label](std::stop_token) {
+                auto res = render::exportRgba16ToFile(img.rgba16, img.width, img.height, out_path,
+                                                      render::ImageExportFormat::Png);
+                QMetaObject::invokeMethod(
+                    this,
+                    [this, res = std::move(res), fname, depth_label]() {
+                        endActivity("snapshot");
+                        if (res.has_value()) {
+                            flashStatusMessage(
+                                QStringLiteral("Quick-saved %1 (%2)").arg(fname, depth_label));
+                        } else {
+                            flashStatusMessage(QStringLiteral("Quick save failed: %1")
+                                                   .arg(QString::fromUtf8(res.error())));
+                        }
+                    },
+                    Qt::QueuedConnection);
+            });
+        return;
+    }
+
+    auto rendered = render::renderFrameToRgba8(d3d_device_, *tab->last_frame, colorimetry);
+    if (!rendered.has_value()) {
+        flashStatusMessage(QStringLiteral("Quick save failed"));
+        return;
+    }
+
+    beginActivity("snapshot", QStringLiteral("Saving %1 (%2)...").arg(fname, depth_label));
+    bg_pool_.submit(
+        engine::TaskPriority::Normal,
+        [this, img = std::move(*rendered), out_path, fname, depth_label](std::stop_token) {
+            auto res = render::exportRgba8ToFile(img.rgba8, img.width, img.height, out_path,
+                                                 render::ImageExportFormat::Png);
+            QMetaObject::invokeMethod(
+                this,
+                [this, res = std::move(res), fname, depth_label]() {
+                    endActivity("snapshot");
+                    if (res.has_value()) {
+                        flashStatusMessage(
+                            QStringLiteral("Quick-saved %1 (%2)").arg(fname, depth_label));
+                    } else {
+                        flashStatusMessage(QStringLiteral("Quick save failed: %1")
+                                               .arg(QString::fromUtf8(res.error())));
+                    }
+                },
+                Qt::QueuedConnection);
+        });
 }
 
 std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
@@ -873,10 +1038,37 @@ std::unique_ptr<QMenu> MainWindow::buildVideoContextMenu() {
     menu->addSeparator();
 
     // Snapshot & Clipboard
+    int clip_bits = 8;
+    if (const auto* active_tab = tabs_->activeTab(); active_tab != nullptr) {
+        if (active_tab->last_frame) {
+            clip_bits = active_tab->last_frame->format.bits_per_component;
+        } else if (active_tab->clip_info.has_value()) {
+            clip_bits = active_tab->clip_info->format.bits_per_component;
+        }
+    }
+    const bool quick_16 =
+        engine::resolveSnapshot16Bit(settings_.video.snapshot_bit_depth, clip_bits);
+
     connect(menu->addAction(lblWith(QStringLiteral("Save Frame As..."), engine::ActionId::FileSaveSnapshot)),
             &QAction::triggered, this, &MainWindow::saveFrameSnapshotDialog);
-    connect(menu->addAction(QStringLiteral("Quick Save PNG")), &QAction::triggered, this,
-            &MainWindow::quickSaveFramePng);
+    connect(menu->addAction(quick_16 ? QStringLiteral("Quick Save PNG (16-bit RGB)")
+                                     : QStringLiteral("Quick Save PNG (8-bit RGB)")),
+            &QAction::triggered, this, &MainWindow::quickSaveFramePng);
+    auto* depth_menu = menu->addMenu(QStringLiteral("Snapshot Bit Depth"));
+    auto* depth_grp = new QActionGroup(depth_menu);
+    for (const auto& [lbl, val] :
+         std::initializer_list<std::pair<const char*, engine::SnapshotBitDepth>>{
+             {"Auto (Match Clip: 8-bit / 16-bit)", engine::SnapshotBitDepth::Auto},
+             {"8-bit RGB", engine::SnapshotBitDepth::Bit8},
+             {"16-bit RGB (PNG / TIFF)", engine::SnapshotBitDepth::Bit16}}) {
+        auto* a = depth_menu->addAction(QString::fromUtf8(lbl));
+        a->setCheckable(true);
+        a->setChecked(settings_.video.snapshot_bit_depth == val);
+        depth_grp->addAction(a);
+        connect(a, &QAction::triggered, this, [this, val]() {
+            saveSettingsPatch([val](engine::AppSettings& s) { s.video.snapshot_bit_depth = val; });
+        });
+    }
     connect(menu->addAction(lblWith(QStringLiteral("Copy Frame to Clipboard"), engine::ActionId::FileCopyFrame)),
             &QAction::triggered, this, &MainWindow::copyFrameToClipboard);
 

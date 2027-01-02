@@ -94,6 +94,7 @@ private:
     QComboBox* vid_range_ = nullptr;
     QComboBox* vid_hdr_out_ = nullptr;
     QComboBox* vid_tonemap_ = nullptr;
+    QComboBox* vid_snapshot_depth_ = nullptr;
     QCheckBox* vid_pixel_grid_ = nullptr;
     QCheckBox* vid_alpha_checker_ = nullptr;
     QSpinBox* vid_cache_mb_ = nullptr;

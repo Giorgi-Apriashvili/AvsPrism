@@ -244,7 +244,11 @@ TEST_CASE("WIC FrameExport writes valid 8-bit and 16-bit RGB PNG, BMP, and TIFF 
     REQUIRE(IsEqualGUID(dec_alpha.native_format, GUID_WICPixelFormat64bppRGBA));
 #endif
 
-    // Validation error guards
+    // Validation error guards & atomic temp-file cleanup
+    REQUIRE_FALSE(std::filesystem::exists(png16_path.wstring() + L".part"));
+    const auto bad_out = tmp_dir / "nonexistent_subdir" / "fail.png";
+    REQUIRE_FALSE(exportRgba16ToFile(rgba16_alpha, 2, 1, bad_out, ImageExportFormat::Png).has_value());
+    REQUIRE_FALSE(std::filesystem::exists(bad_out.wstring() + L".part"));
     REQUIRE_FALSE(exportRgba16ToFile({}, 0, 10, png16_path).has_value());
     REQUIRE_FALSE(exportRgba16ToFile({}, 4, 4, png16_path).has_value());
     REQUIRE(formatSupports16Bit(ImageExportFormat::Png));

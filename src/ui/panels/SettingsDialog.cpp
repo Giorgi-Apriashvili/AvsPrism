@@ -283,6 +283,17 @@ QWidget* SettingsDialog::buildVideoPage() {
                             QStringLiteral("Hable (Uncharted 2)"), QStringLiteral("Reinhard")});
     addAlignedRow(col_form, QStringLiteral("Default HDR tone mapping:"), vid_tonemap_, page);
 
+    vid_snapshot_depth_ = new QComboBox(page);
+    vid_snapshot_depth_->addItem(
+        QStringLiteral("Auto (8-bit for 8-bit, 16-bit for 10-bit+ clips)"),
+        static_cast<int>(engine::SnapshotBitDepth::Auto));
+    vid_snapshot_depth_->addItem(QStringLiteral("8-bit RGB (24-bit)"),
+                                 static_cast<int>(engine::SnapshotBitDepth::Bit8));
+    vid_snapshot_depth_->addItem(QStringLiteral("16-bit RGB (48-bit lossless)"),
+                                 static_cast<int>(engine::SnapshotBitDepth::Bit16));
+    addAlignedRow(col_form, QStringLiteral("Snapshot bit depth (PNG / TIFF):"),
+                  vid_snapshot_depth_, page);
+
     vid_pixel_grid_ =
         new QCheckBox(QStringLiteral("Show pixel grid overlay when zoomed \u2265 800%"), page);
     vid_alpha_checker_ = new QCheckBox(QStringLiteral("Show alpha transparency checkerboard"), page);
@@ -423,6 +434,10 @@ void SettingsDialog::populateFromSettings(const engine::AppSettings& s) {
     vid_hdr_out_->setCurrentIndex(
         std::clamp(s.video.default_hdr_output, 0, vid_hdr_out_->count() - 1));
     vid_tonemap_->setCurrentIndex(std::clamp(s.video.default_tone_map, 0, vid_tonemap_->count() - 1));
+    if (const int idx = vid_snapshot_depth_->findData(static_cast<int>(s.video.snapshot_bit_depth));
+        idx >= 0) {
+        vid_snapshot_depth_->setCurrentIndex(idx);
+    }
     vid_pixel_grid_->setChecked(s.video.show_pixel_grid);
     vid_alpha_checker_->setChecked(s.video.show_alpha_checkerboard);
     vid_cache_mb_->setValue(s.video.frame_cache_mb);
@@ -490,6 +505,8 @@ engine::AppSettings SettingsDialog::currentSettings() const {
     s.video.default_color_range = vid_range_->currentIndex();
     s.video.default_hdr_output = vid_hdr_out_->currentIndex();
     s.video.default_tone_map = vid_tonemap_->currentIndex();
+    s.video.snapshot_bit_depth =
+        static_cast<engine::SnapshotBitDepth>(vid_snapshot_depth_->currentData().toInt());
     s.video.show_pixel_grid = vid_pixel_grid_->isChecked();
     s.video.show_alpha_checkerboard = vid_alpha_checker_->isChecked();
     s.video.frame_cache_mb = vid_cache_mb_->value();

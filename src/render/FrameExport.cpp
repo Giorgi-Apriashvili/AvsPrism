@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #include <objbase.h>
 #include <wincodec.h>
+#include <windows.h>
 #include <wrl/client.h>
 #endif
 
@@ -45,50 +46,70 @@ std::expected<void, std::string> writeWicFrame(const std::filesystem::path& outp
                                                std::span<std::uint8_t> pixels) {
     ComInitGuard com_guard;
 
-    Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&factory)))) {
-        return std::unexpected("Failed to create Windows Imaging Component (WIC) factory");
+    std::filesystem::path tmp_path = output_path;
+    tmp_path += L".part";
+    struct TempFileGuard {
+        const std::filesystem::path* path = nullptr;
+        bool keep = false;
+        ~TempFileGuard() {
+            if (!keep && path != nullptr) {
+                std::error_code ec;
+                std::filesystem::remove(*path, ec);
+            }
+        }
+    } tmp_guard{&tmp_path, false};
+
+    {
+        Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(&factory)))) {
+            return std::unexpected("Failed to create Windows Imaging Component (WIC) factory");
+        }
+
+        Microsoft::WRL::ComPtr<IWICStream> stream;
+        if (FAILED(factory->CreateStream(&stream))) {
+            return std::unexpected("WIC CreateStream failed");
+        }
+        const std::wstring tmp_wpath = tmp_path.wstring();
+        if (FAILED(stream->InitializeFromFilename(tmp_wpath.c_str(), GENERIC_WRITE))) {
+            return std::unexpected("Could not open output file for writing");
+        }
+
+        Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
+        if (FAILED(factory->CreateEncoder(containerGuidFor(resolved), nullptr, &encoder)) ||
+            FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))) {
+            return std::unexpected("WIC CreateEncoder/Initialize failed");
+        }
+
+        Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame_enc;
+        Microsoft::WRL::ComPtr<IPropertyBag2> props;
+        if (FAILED(encoder->CreateNewFrame(&frame_enc, &props)) ||
+            FAILED(frame_enc->Initialize(props.Get()))) {
+            return std::unexpected("WIC CreateNewFrame failed");
+        }
+        if (FAILED(frame_enc->SetSize(static_cast<UINT>(width), static_cast<UINT>(height)))) {
+            return std::unexpected("WIC SetSize failed");
+        }
+
+        WICPixelFormatGUID actual_fmt = desired_fmt;
+        if (FAILED(frame_enc->SetPixelFormat(&actual_fmt)) ||
+            !IsEqualGUID(actual_fmt, desired_fmt)) {
+            return std::unexpected("WIC encoder rejected requested pixel format");
+        }
+
+        if (FAILED(frame_enc->WritePixels(static_cast<UINT>(height), stride,
+                                          static_cast<UINT>(pixels.size()), pixels.data()))) {
+            return std::unexpected("WIC WritePixels failed");
+        }
+        if (FAILED(frame_enc->Commit()) || FAILED(encoder->Commit())) {
+            return std::unexpected("WIC Commit failed");
+        }
     }
 
-    Microsoft::WRL::ComPtr<IWICStream> stream;
-    if (FAILED(factory->CreateStream(&stream))) {
-        return std::unexpected("WIC CreateStream failed");
+    if (!MoveFileExW(tmp_path.c_str(), output_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        return std::unexpected("Could not finalize output image file");
     }
-    const std::wstring wpath = output_path.wstring();
-    if (FAILED(stream->InitializeFromFilename(wpath.c_str(), GENERIC_WRITE))) {
-        return std::unexpected("Could not open output file for writing");
-    }
-
-    Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
-    if (FAILED(factory->CreateEncoder(containerGuidFor(resolved), nullptr, &encoder)) ||
-        FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))) {
-        return std::unexpected("WIC CreateEncoder/Initialize failed");
-    }
-
-    Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame_enc;
-    Microsoft::WRL::ComPtr<IPropertyBag2> props;
-    if (FAILED(encoder->CreateNewFrame(&frame_enc, &props)) ||
-        FAILED(frame_enc->Initialize(props.Get()))) {
-        return std::unexpected("WIC CreateNewFrame failed");
-    }
-    if (FAILED(frame_enc->SetSize(static_cast<UINT>(width), static_cast<UINT>(height)))) {
-        return std::unexpected("WIC SetSize failed");
-    }
-
-    WICPixelFormatGUID actual_fmt = desired_fmt;
-    if (FAILED(frame_enc->SetPixelFormat(&actual_fmt)) ||
-        !IsEqualGUID(actual_fmt, desired_fmt)) {
-        return std::unexpected("WIC encoder rejected requested pixel format");
-    }
-
-    if (FAILED(frame_enc->WritePixels(static_cast<UINT>(height), stride,
-                                      static_cast<UINT>(pixels.size()), pixels.data()))) {
-        return std::unexpected("WIC WritePixels failed");
-    }
-    if (FAILED(frame_enc->Commit()) || FAILED(encoder->Commit())) {
-        return std::unexpected("WIC Commit failed");
-    }
+    tmp_guard.keep = true;
     return {};
 }
 #endif

@@ -137,6 +137,7 @@ std::expected<void, std::string> AppSettings::save(const std::filesystem::path& 
         out << "default_color_range=" << s.video.default_color_range << '\n';
         out << "default_hdr_output=" << s.video.default_hdr_output << '\n';
         out << "default_tone_map=" << s.video.default_tone_map << '\n';
+        out << "snapshot_bit_depth=" << static_cast<int>(s.video.snapshot_bit_depth) << '\n';
         out << "show_pixel_grid=" << (s.video.show_pixel_grid ? 1 : 0) << '\n';
         out << "show_alpha_checkerboard=" << (s.video.show_alpha_checkerboard ? 1 : 0) << '\n';
         out << "frame_cache_mb=" << s.video.frame_cache_mb << '\n';
@@ -313,6 +314,7 @@ std::expected<AppSettings, std::string> AppSettings::load(const std::filesystem:
             else if (key == "default_color_range") s.video.default_color_range = parseInt(val, 0, 0, 2);
             else if (key == "default_hdr_output") s.video.default_hdr_output = parseInt(val, 0, 0, 2);
             else if (key == "default_tone_map") s.video.default_tone_map = parseInt(val, 1, 0, 3);
+            else if (key == "snapshot_bit_depth") s.video.snapshot_bit_depth = static_cast<SnapshotBitDepth>(parseInt(val, 0, 0, 2));
             else if (key == "show_pixel_grid") s.video.show_pixel_grid = parseBool(val, true);
             else if (key == "show_alpha_checkerboard") s.video.show_alpha_checkerboard = parseBool(val, false);
             else if (key == "frame_cache_mb") s.video.frame_cache_mb = parseInt(val, 512, 64, 8192);
